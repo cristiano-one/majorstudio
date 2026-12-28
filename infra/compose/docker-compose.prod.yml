@@ -39,6 +39,7 @@ x-api-env: &api-env
   PUBLIC_BOOKING_BASE_URL: https://${DOMAIN_BASE}
   # Endpoints internos (X-Internal-Token) — obrigatório em produção (sem default conhecido)
   INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?INTERNAL_API_TOKEN is required}
+  PUBLIC_SIGNUP_ENABLED: ${PUBLIC_SIGNUP_ENABLED:-false}
   # Conexão da aplicação usa role sora_app (NOSUPERUSER + NOBYPASSRLS) para garantir RLS Zero-Leak
   DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
   # Conexão administrativa usada exclusivamente pelo Alembic (migrations DDL)
