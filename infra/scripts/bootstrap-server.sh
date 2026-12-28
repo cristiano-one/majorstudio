@@ -317,6 +317,10 @@ JWT_ACCESS_TOKEN_EXPIRE_MINUTES=15
 JWT_REFRESH_TOKEN_EXPIRE_DAYS=7
 # Token interno dos endpoints internos (X-Internal-Token) — gerado automaticamente.
 INTERNAL_API_TOKEN=$INTERNAL_TOKEN
+# Cadastro público fechado em produção por padrão. Para criar uma clínica
+# controladamente use header X-Internal-Token=$INTERNAL_TOKEN em POST /api/v1/tenants
+# ou altere temporariamente para true.
+PUBLIC_SIGNUP_ENABLED=false
 # Console master /sistema: vazio por padrão (rota responde 503).
 # Preencha manualmente se quiser habilitar; o bootstrap não gera essa senha.
 SYSTEM_ADMIN_PASSWORD=

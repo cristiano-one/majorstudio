@@ -3,6 +3,7 @@
 from uuid import uuid4
 
 import pytest
+from app.core.config import settings
 from app.models import UserRole
 
 pytestmark = [pytest.mark.security, pytest.mark.integration]
@@ -125,6 +126,34 @@ async def test_weak_password_returns_422(auth_client) -> None:
     response = await auth_client.post(TENANTS, json=payload)
 
     assert response.status_code == 422
+
+
+async def test_public_signup_can_be_disabled_with_internal_bypass(
+    auth_client,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "public_signup_enabled", False)
+    monkeypatch.setattr(settings, "internal_api_token", "token-interno-teste")
+    payload = _payload(f"closed-{uuid4().hex[:8]}")
+
+    blocked = await auth_client.post(TENANTS, json=payload)
+    assert blocked.status_code == 403
+    assert "Cadastro público desabilitado" in blocked.json()["detail"]
+
+    wrong = await auth_client.post(
+        TENANTS,
+        headers={"X-Internal-Token": "errado"},
+        json=payload,
+    )
+    assert wrong.status_code == 403
+
+    allowed = await auth_client.post(
+        TENANTS,
+        headers={"X-Internal-Token": "token-interno-teste"},
+        json=payload,
+    )
+    assert allowed.status_code == 201, allowed.text
+    assert allowed.json()["slug"] == payload["slug"]
 
 
 async def test_new_tenants_are_isolated(auth_client) -> None:

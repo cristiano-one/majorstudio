@@ -27,6 +27,9 @@ class Settings(BaseSettings):
     app_name: str = "Sora Studio API"
     app_env: str = "development"
     app_debug: bool = True
+    # Cadastro público de novas clínicas (landing/cadastro). Em produção fica
+    # desligado por padrão; criação controlada via X-Internal-Token ou flag.
+    public_signup_enabled: bool = True
     log_level: str = "DEBUG"
     api_v1_prefix: str = "/api/v1"
     default_tenant_timezone: str = "America/Sao_Paulo"
