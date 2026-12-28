@@ -19,6 +19,8 @@ export const ptBR: Record<string, string> = {
     "Operação financeira para Dono e Administrador: lançamentos, comissões e vendas. Fluxo de caixa, DRE, contas, folha, repasses e dízimo são exclusivos do Dono.",
   "navHint.financeiro.fluxo-caixa":
     "Entradas e saídas efetivamente realizadas no período (regime de caixa); exclusivo do Dono.",
+  "navHint.financeiro.caixa":
+    "Abre e fecha o caixa físico: fundo de troca, movimentos da sessão e apuração de sobra/quebra. Só aparece quando habilitado em Configurações → Financeiro.",
   "navHint.financeiro.dre":
     "Lucro líquido por competência: receitas, deduções, custos, despesas e resultado; exclusivo do Dono.",
   "navHint.financeiro.lancamentos":
@@ -76,6 +78,8 @@ export const enUS: Record<string, string> = {
     "Financial operations for Owner and Administrator: entries, commissions and sales. Cash flow, income statement, accounts, payroll, partner payouts and tithe are Owner-only.",
   "navHint.financeiro.fluxo-caixa":
     "Actual inflows and outflows in the period (cash basis); Owner-only.",
+  "navHint.financeiro.caixa":
+    "Opens and closes the physical cash register: opening float, session movements and overage/shortage calculation. Only shown when enabled in Settings → Finance.",
   "navHint.financeiro.dre":
     "Net profit by accrual basis: revenue, deductions, costs, expenses and result; Owner-only.",
   "navHint.financeiro.lancamentos":
@@ -133,6 +137,8 @@ export const esES: Record<string, string> = {
     "Operación financiera para Dueño y Administrador: movimientos, comisiones y ventas. Flujo de caja, estado de resultados, cuentas, nómina, pagos a socios y diezmo son exclusivos del Dueño.",
   "navHint.financeiro.fluxo-caixa":
     "Entradas y salidas efectivamente realizadas en el periodo (régimen de caja); exclusivo del Dueño.",
+  "navHint.financeiro.caixa":
+    "Abre y cierra la caja física: fondo de cambio, movimientos de la sesión y cálculo de sobrante/faltante. Solo aparece cuando está habilitado en Configuración → Finanzas.",
   "navHint.financeiro.dre":
     "Utilidad neta por competencia: ingresos, deducciones, costos, gastos y resultado; exclusivo del Dueño.",
   "navHint.financeiro.lancamentos":
