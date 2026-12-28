@@ -19,6 +19,14 @@ from app.models import (
     WhatsAppConnectionStatus,
 )
 from app.modules.whatsapp import service as whatsapp_service
+from app.modules.whatsapp.queue import build_inbound_job_id
+from app.workers.queue import (
+    queue_dedupe_key,
+    queue_key,
+)
+from app.workers.queue import (
+    run_once as queue_run_once,
+)
 from sqlalchemy import select
 
 pytestmark = [pytest.mark.security, pytest.mark.integration]
@@ -457,10 +465,15 @@ async def test_signed_webhook_routes_by_phone_and_is_idempotent(
     auth_client,
     tenant_users,
     auth_user,
+    database_urls,
+    redis_url,
+    test_redis,
     webhook_secret,
     monkeypatch,
 ) -> None:
     _patch_meta(monkeypatch)
+    monkeypatch.setattr(settings, "database_url", database_urls["app"])
+    monkeypatch.setattr(settings, "redis_url", redis_url)
     sent: list[dict[str, object]] = []
 
     async def fake_send(**kwargs: object) -> bool:
@@ -498,6 +511,37 @@ async def test_signed_webhook_routes_by_phone_and_is_idempotent(
     assert response.status_code == 200, response.text
     assert response.json() == {"status": "ok"}
 
+    # O webhook responde 200 apenas enfileirando no tenant; nada é processado.
+    queue_name = settings.worker_queue_name
+    tenant_queue = queue_key(tenant_users.tenant_id, queue_name)
+    assert await test_redis.llen(tenant_queue) == 1
+    raw_jobs = await test_redis.lrange(tenant_queue, 0, -1)
+    envelope = json.loads(raw_jobs[0])
+    expected_job_id = build_inbound_job_id(phone_a, "wamid.teste-1")
+    assert envelope["id"] == expected_job_id
+    assert envelope["tenant_id"] == str(tenant_users.tenant_id)
+    assert envelope["type"] == "whatsapp.inbound"
+    assert envelope["payload"] == {
+        "phone": customer_phone,
+        "text": "Oi, quero agendar um horário",
+        "external_id": "wamid.teste-1",
+        "phone_number_id": phone_a,
+    }
+    assert sent == []
+    conversations_before = await auth_client.get(
+        CONVERSATIONS,
+        headers=_auth(owner),
+    )
+    assert conversations_before.status_code == 200
+    assert conversations_before.json() == []
+
+    # Worker consome a fila com sessão real/RLS e envia a resposta uma vez.
+    processed = await queue_run_once(redis=test_redis, max_jobs=5)
+    assert processed.processed == 1
+    assert processed.succeeded == 1
+    assert processed.failed == 0
+    assert await test_redis.llen(tenant_queue) == 0
+
     conversations = await auth_client.get(
         CONVERSATIONS,
         headers=_auth(owner),
@@ -521,9 +565,22 @@ async def test_signed_webhook_routes_by_phone_and_is_idempotent(
     assert credentials.phone_number_id == phone_a
     assert credentials.access_token == "EAAB-token-de-teste"
 
-    # Reenvio do mesmo message_id não duplica a mensagem nem responde de novo.
+    # Reenvio do mesmo message_id: dedupe Redis impede novo job e novo envio.
     replay = await auth_client.post(WEBHOOK, content=body, headers=headers)
     assert replay.status_code == 200
+    assert await test_redis.llen(tenant_queue) == 0
+    assert (
+        await test_redis.exists(
+            queue_dedupe_key(
+                tenant_users.tenant_id,
+                queue_name,
+                expected_job_id,
+            )
+        )
+        == 1
+    )
+    replay_run = await queue_run_once(redis=test_redis, max_jobs=5)
+    assert replay_run.processed == 0
     assert len(sent) == 1
     conversation_id = conversations.json()[0]["id"]
     detail = await auth_client.get(
@@ -538,6 +595,40 @@ async def test_signed_webhook_routes_by_phone_and_is_idempotent(
         and item["content"] == "Oi, quero agendar um horário"
     ]
     assert len(inbound) == 1
+
+    # Mesmo com o dedupe Redis expirado, o external_id no banco evita envio
+    # duplicado quando o job é reprocessado.
+    await test_redis.delete(
+        queue_dedupe_key(
+            tenant_users.tenant_id,
+            queue_name,
+            expected_job_id,
+        )
+    )
+    replay_after_ttl = await auth_client.post(
+        WEBHOOK,
+        content=body,
+        headers=headers,
+    )
+    assert replay_after_ttl.status_code == 200
+    assert await test_redis.llen(tenant_queue) == 1
+    duplicate_run = await queue_run_once(redis=test_redis, max_jobs=5)
+    assert duplicate_run.processed == 1
+    assert duplicate_run.succeeded == 1
+    assert duplicate_run.failed == 0
+    assert len(sent) == 1
+    detail_after = await auth_client.get(
+        f"{CONVERSATIONS}/{conversation_id}",
+        headers=_auth(owner),
+    )
+    assert detail_after.status_code == 200
+    inbound_after = [
+        item
+        for item in detail_after.json()["messages"]
+        if item["direction"] == "INBOUND"
+        and item["content"] == "Oi, quero agendar um horário"
+    ]
+    assert len(inbound_after) == 1
 
 
 async def test_webhook_rejects_invalid_signature_and_ignores_unknown_phone(

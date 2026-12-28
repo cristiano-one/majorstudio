@@ -5,7 +5,7 @@ from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 from app.core.config import settings
-from app.core.whatsapp import send_whatsapp_message
+from app.core.whatsapp import send_whatsapp_message, send_whatsapp_template
 from app.db.rls import set_tenant_context
 from app.models import (
     Appointment,
@@ -16,6 +16,11 @@ from app.models import (
     AutomationTrigger,
     Client,
     Tenant,
+)
+from app.modules.automations.template_params import parse_meta_template_params
+from app.modules.whatsapp.policy import (
+    get_last_inbound_at,
+    is_within_customer_service_window,
 )
 from app.modules.whatsapp.service import get_credentials_for_tenant
 from sqlalchemy import func, select
@@ -125,6 +130,7 @@ async def ensure_default_rules(
                 else 0
             ),
             template=str(item["template"]),
+            meta_template_language="pt_BR",
             is_active=True,
         )
         session.add(rule)
@@ -171,6 +177,22 @@ async def update_rule(
     for field in ("name", "template", "is_active"):
         if field in changes and changes[field] is not None:
             setattr(rule, field, changes[field])
+    if "meta_template_name" in changes:
+        value = changes["meta_template_name"]
+        stripped = str(value).strip() if value is not None else ""
+        rule.meta_template_name = stripped or None
+    if "meta_template_language" in changes:
+        value = changes["meta_template_language"]
+        stripped = str(value).strip() if value is not None else ""
+        rule.meta_template_language = stripped or "pt_BR"
+    if "meta_template_params" in changes:
+        value = changes["meta_template_params"]
+        stripped = str(value).strip() if value is not None else ""
+        if stripped:
+            parse_meta_template_params(stripped)
+            rule.meta_template_params = stripped
+        else:
+            rule.meta_template_params = None
     await session.commit()
     await set_tenant_context(session, rule.tenant_id)
     return rule
@@ -447,13 +469,12 @@ async def schedule_winback_runs(
     return created
 
 
-def _render(
-    template: str,
+def _template_values(
     *,
     client: Client,
     appointment: Appointment | None,
     tenant_slug: str | None = None,
-) -> str:
+) -> dict[str, str]:
     tz = ZoneInfo(settings.default_tenant_timezone)
     display_name = (
         appointment.client_name
@@ -466,7 +487,7 @@ def _render(
         checkin_url = (
             f"{base}/checkin/{tenant_slug}/{appointment.checkin_token}"
         )
-    values = {
+    return {
         "client_name": display_name,
         "first_name": display_name.split(" ")[0],
         "phone": client.phone,
@@ -487,10 +508,41 @@ def _render(
         "checkin_url": checkin_url,
         "checkin_link": checkin_url,
     }
+
+
+def _render(
+    template: str,
+    *,
+    client: Client,
+    appointment: Appointment | None,
+    tenant_slug: str | None = None,
+) -> str:
+    values = _template_values(
+        client=client,
+        appointment=appointment,
+        tenant_slug=tenant_slug,
+    )
     rendered = template
     for key, value in values.items():
-        rendered = rendered.replace("{" + key + "}", str(value))
+        rendered = rendered.replace("{" + key + "}", value)
     return rendered
+
+
+def render_meta_template_parameters(
+    params: str | None,
+    *,
+    client: Client,
+    appointment: Appointment | None,
+    tenant_slug: str | None = None,
+) -> list[str]:
+    """Renderiza os parâmetros do template na ordem configurada."""
+    keys = parse_meta_template_params(params)
+    values = _template_values(
+        client=client,
+        appointment=appointment,
+        tenant_slug=tenant_slug,
+    )
+    return [values[key] for key in keys]
 
 
 async def run_due(
@@ -519,6 +571,7 @@ async def run_due(
         )
     ).all()
     sent = failed = skipped = 0
+    last_inbound_by_phone: dict[str, datetime | None] = {}
     for run in runs:
         rule = await session.get(AutomationRule, run.rule_id)
         client = await session.get(Client, run.client_id)
@@ -591,15 +644,63 @@ async def run_due(
                 run.error = "Check-in já realizado"
                 skipped += 1
                 continue
-        text = _render(
-            rule.template,
-            client=client,
-            appointment=appointment,
-            tenant_slug=tenant_slug,
+        if client.phone not in last_inbound_by_phone:
+            last_inbound_by_phone[client.phone] = await get_last_inbound_at(
+                session,
+                phone=client.phone,
+            )
+        window_open = is_within_customer_service_window(
+            last_inbound_by_phone[client.phone],
+            now=moment,
         )
-        if await send_whatsapp_message(
+        if window_open:
+            text = _render(
+                rule.template,
+                client=client,
+                appointment=appointment,
+                tenant_slug=tenant_slug,
+            )
+            if await send_whatsapp_message(
+                phone=client.phone,
+                text=text,
+                credentials=credentials,
+            ):
+                run.status = AutomationRunStatus.SENT
+                run.sent_at = moment
+                sent += 1
+            else:
+                run.status = AutomationRunStatus.FAILED
+                run.error = "Falha no envio WhatsApp"
+                failed += 1
+            continue
+        template_name = (rule.meta_template_name or "").strip()
+        if not template_name:
+            run.status = AutomationRunStatus.SKIPPED
+            run.error = (
+                "Fora da janela 24h: template aprovado não configurado"
+            )
+            skipped += 1
+            continue
+        try:
+            body_parameters = render_meta_template_parameters(
+                rule.meta_template_params,
+                client=client,
+                appointment=appointment,
+                tenant_slug=tenant_slug,
+            )
+        except ValueError as exc:
+            run.status = AutomationRunStatus.FAILED
+            run.error = f"Template Meta inválido: {exc}"
+            failed += 1
+            continue
+        language_code = (
+            (rule.meta_template_language or "").strip() or "pt_BR"
+        )
+        if await send_whatsapp_template(
             phone=client.phone,
-            text=text,
+            template_name=template_name,
+            language_code=language_code,
+            body_parameters=body_parameters,
             credentials=credentials,
         ):
             run.status = AutomationRunStatus.SENT

@@ -39,6 +39,7 @@ from app.db.rls import set_tenant_context
 from app.db.session import get_session
 from app.models import BusinessProfile, Tenant
 from app.models.user import User, UserRole
+from app.modules.tenants.presets import get_business_profile_preset
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -127,17 +128,21 @@ async def me(
     if user is None:
         raise _invalid_credentials()
     tenant = await session.get(Tenant, principal.tenant_id)
+    business_profile = (
+        tenant.business_profile
+        if tenant is not None
+        else BusinessProfile.GENERAL
+    )
+    preset = get_business_profile_preset(business_profile)
     return MeResponse(
         id=user.id,
         tenant_id=user.tenant_id,
         email=user.email,
         full_name=user.full_name,
         role=user.role,
-        business_profile=(
-            tenant.business_profile
-            if tenant is not None
-            else BusinessProfile.GENERAL
-        ),
+        business_profile=business_profile,
+        capabilities=dict(preset.capabilities),
+        terminology=dict(preset.terminology),
         can_manage_ai_inbox=(
             user.role in (UserRole.OWNER, UserRole.ADMIN)
             or user.can_manage_ai_inbox

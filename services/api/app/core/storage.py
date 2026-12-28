@@ -63,7 +63,10 @@ class S3Storage:
             endpoint_url=settings.storage_endpoint or None,
             aws_access_key_id=settings.storage_access_key_id,
             aws_secret_access_key=settings.storage_secret_access_key,
-            config=Config(signature_version="s3v4"),
+            config=Config(
+                signature_version="s3v4",
+                s3={"addressing_style": "path"},
+            ),
         )
 
     def presign_upload(self, key: str, content_type: str, expires_in: int) -> str:

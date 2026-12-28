@@ -245,6 +245,12 @@ class TenantSettings(Base):
         default=False,
         server_default=text("false"),
     )
+    cash_register_enabled: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=text("false"),
+    )
     tithe_percentage: Mapped[Decimal] = mapped_column(
         Numeric(5, 2),
         nullable=False,

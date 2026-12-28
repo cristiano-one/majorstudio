@@ -48,6 +48,8 @@ from app.models import (
     supports_medical_records,
 )
 from app.modules.clients.service import (
+    WHATSAPP_CONSENT_SOURCE_PANEL,
+    WHATSAPP_CONSENT_TERMS_VERSION,
     ClientInUseError,
     InvalidAttachmentError,
     add_consent,
@@ -70,6 +72,10 @@ from app.modules.credits.service import (
 router = APIRouter(prefix="/clients", tags=["clients"])
 
 _require_manager = require_roles(UserRole.OWNER, UserRole.ADMIN)
+
+
+def _iso_datetime(value: datetime | None) -> str | None:
+    return value.isoformat() if value is not None else None
 
 
 def _client_response(client: Client, role: UserRole) -> ClientResponse:
@@ -102,6 +108,10 @@ def _client_response(client: Client, role: UserRole) -> ClientResponse:
         score=client.score,
         is_blocked=client.is_blocked,
         whatsapp_opt_in=client.whatsapp_opt_in,
+        whatsapp_opt_in_at=client.whatsapp_opt_in_at,
+        whatsapp_opt_out_at=client.whatsapp_opt_out_at,
+        whatsapp_consent_source=client.whatsapp_consent_source,
+        whatsapp_consent_terms_version=client.whatsapp_consent_terms_version,
         automation_paused=client.automation_paused,
     )
 
@@ -193,6 +203,27 @@ async def create_client_endpoint(
         resource_id=client.id,
         ip_address=client_ip(request),
     )
+    if client.whatsapp_opt_in:
+        await record_audit(
+            session,
+            tenant_id=principal.tenant_id,
+            actor=principal,
+            action="client.whatsapp_consent",
+            resource_type="client",
+            resource_id=client.id,
+            ip_address=client_ip(request),
+            details={
+                "whatsapp_opt_in": True,
+                "source": (
+                    client.whatsapp_consent_source
+                    or WHATSAPP_CONSENT_SOURCE_PANEL
+                ),
+                "terms_version": (
+                    client.whatsapp_consent_terms_version
+                    or WHATSAPP_CONSENT_TERMS_VERSION
+                ),
+            },
+        )
     return _client_response(client, principal.role)
 
 
@@ -262,6 +293,12 @@ async def update_client_endpoint(
         and changes[field] != previous_preferences[field]
         for field in preference_fields
     )
+    opt_in_changed = (
+        "whatsapp_opt_in" in changes
+        and changes["whatsapp_opt_in"] is not None
+        and updated.whatsapp_opt_in
+        != previous_preferences["whatsapp_opt_in"]
+    )
     if preferences_changed:
         await record_audit(
             session,
@@ -280,8 +317,42 @@ async def update_client_endpoint(
                 "previous_automation_paused": previous_preferences[
                     "automation_paused"
                 ],
-                "terms_version": "v1",
+                "whatsapp_opt_in_at": _iso_datetime(
+                    updated.whatsapp_opt_in_at
+                ),
+                "whatsapp_opt_out_at": _iso_datetime(
+                    updated.whatsapp_opt_out_at
+                ),
+                "source": updated.whatsapp_consent_source,
+                "terms_version": (
+                    updated.whatsapp_consent_terms_version
+                    or WHATSAPP_CONSENT_TERMS_VERSION
+                ),
                 "purpose": "whatsapp_automations",
+            },
+        )
+    if opt_in_changed:
+        await record_audit(
+            session,
+            tenant_id=principal.tenant_id,
+            actor=principal,
+            action="client.whatsapp_consent",
+            resource_type="client",
+            resource_id=updated.id,
+            ip_address=client_ip(request),
+            details={
+                "whatsapp_opt_in": updated.whatsapp_opt_in,
+                "whatsapp_opt_in_at": _iso_datetime(
+                    updated.whatsapp_opt_in_at
+                ),
+                "whatsapp_opt_out_at": _iso_datetime(
+                    updated.whatsapp_opt_out_at
+                ),
+                "source": updated.whatsapp_consent_source,
+                "terms_version": (
+                    updated.whatsapp_consent_terms_version
+                    or WHATSAPP_CONSENT_TERMS_VERSION
+                ),
             },
         )
     return _client_response(updated, principal.role)

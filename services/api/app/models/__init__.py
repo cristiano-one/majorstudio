@@ -19,6 +19,8 @@ from app.models.client_credit import ClientCredit, ClientCreditUsage
 from app.models.commission import CommissionRule, CommissionTargetType
 from app.models.finance import (
     AccountType,
+    CashRegisterSession,
+    CashSessionStatus,
     FinancialAccount,
     FinancialCategory,
     FinancialEntry,
@@ -84,6 +86,8 @@ __all__ = [
     "AutomationTrigger",
     "BillingCycle",
     "BusinessProfile",
+    "CashRegisterSession",
+    "CashSessionStatus",
     "Client",
     "ClientCredit",
     "ClientCreditUsage",

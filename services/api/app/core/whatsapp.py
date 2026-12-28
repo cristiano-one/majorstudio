@@ -1,6 +1,7 @@
 """Envio de mensagens WhatsApp (mock, número global ou conta do tenant)."""
 
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import httpx
@@ -23,10 +24,9 @@ def _graph_url(path: str) -> str:
     return f"https://graph.facebook.com/{version}/{path.lstrip('/')}"
 
 
-async def _send_with_credentials(
+async def _post_message(
     *,
-    phone: str,
-    text: str,
+    payload: dict[str, object],
     credentials: WhatsAppCredentials,
 ) -> bool:
     try:
@@ -36,12 +36,7 @@ async def _send_with_credentials(
                 headers={
                     "Authorization": f"Bearer {credentials.access_token}",
                 },
-                json={
-                    "messaging_product": "whatsapp",
-                    "to": phone,
-                    "type": "text",
-                    "text": {"body": text},
-                },
+                json=payload,
             )
         if not response.is_success:
             logger.warning(
@@ -54,24 +49,13 @@ async def _send_with_credentials(
         return False
 
 
-async def send_whatsapp_message(
+async def _dispatch_payload(
     *,
-    phone: str,
-    text: str,
-    credentials: WhatsAppCredentials | None = None,
+    payload: dict[str, object],
+    credentials: WhatsAppCredentials | None,
 ) -> bool:
-    """Envia a mensagem pelo provider configurado, sem logar conteúdo/PII.
-
-    Quando a clínica conectou o próprio número (Tech Provider), as
-    ``credentials`` têm prioridade e a cobrança da Meta fica na conta dela.
-    Sem credenciais, mantém o mock ou o número global de desenvolvimento.
-    """
     if credentials is not None:
-        return await _send_with_credentials(
-            phone=phone,
-            text=text,
-            credentials=credentials,
-        )
+        return await _post_message(payload=payload, credentials=credentials)
 
     provider = settings.whatsapp_provider.lower()
     if provider == "mock":
@@ -86,11 +70,68 @@ async def send_whatsapp_message(
         logger.warning("WhatsApp Meta sem token/phone_number_id configurados")
         return False
 
-    return await _send_with_credentials(
-        phone=phone,
-        text=text,
+    return await _post_message(
+        payload=payload,
         credentials=WhatsAppCredentials(
             phone_number_id=phone_number_id,
             access_token=token,
         ),
+    )
+
+
+async def send_whatsapp_message(
+    *,
+    phone: str,
+    text: str,
+    credentials: WhatsAppCredentials | None = None,
+) -> bool:
+    """Envia a mensagem pelo provider configurado, sem logar conteúdo/PII.
+
+    Quando a clínica conectou o próprio número (Tech Provider), as
+    ``credentials`` têm prioridade e a cobrança da Meta fica na conta dela.
+    Sem credenciais, mantém o mock ou o número global de desenvolvimento.
+    """
+    return await _dispatch_payload(
+        payload={
+            "messaging_product": "whatsapp",
+            "to": phone,
+            "type": "text",
+            "text": {"body": text},
+        },
+        credentials=credentials,
+    )
+
+
+async def send_whatsapp_template(
+    *,
+    phone: str,
+    template_name: str,
+    language_code: str,
+    body_parameters: Sequence[str] = (),
+    credentials: WhatsAppCredentials | None = None,
+) -> bool:
+    """Envia template aprovado pela Meta, sem logar conteúdo/PII."""
+    template_payload: dict[str, object] = {
+        "name": template_name,
+        "language": {"code": language_code},
+    }
+    parameters = [str(parameter) for parameter in body_parameters]
+    if parameters:
+        template_payload["components"] = [
+            {
+                "type": "body",
+                "parameters": [
+                    {"type": "text", "text": parameter}
+                    for parameter in parameters
+                ],
+            }
+        ]
+    return await _dispatch_payload(
+        payload={
+            "messaging_product": "whatsapp",
+            "to": phone,
+            "type": "template",
+            "template": template_payload,
+        },
+        credentials=credentials,
     )

@@ -10,6 +10,7 @@ from sqlalchemy import (
     DateTime,
     Enum,
     ForeignKey,
+    Index,
     Numeric,
     String,
     UniqueConstraint,
@@ -51,6 +52,8 @@ class User(Base):
     __tablename__ = "users"
     __table_args__ = (
         UniqueConstraint("tenant_id", "email", name="uq_users_tenant_id_email"),
+        Index("ix_users_tenant_full_name", "tenant_id", "full_name"),
+        Index("ix_users_tenant_is_active", "tenant_id", "is_active"),
     )
 
     id: Mapped[UUID] = mapped_column(

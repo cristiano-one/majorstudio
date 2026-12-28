@@ -1,5 +1,6 @@
 """Testes de clientes, score, LGPD, prontuário, anexos e auditoria."""
 
+from datetime import datetime
 from uuid import UUID, uuid4
 
 import pytest
@@ -43,11 +44,20 @@ def _client_payload(suffix: str) -> dict[str, object]:
     }
 
 
-async def _create_client(auth_client, token: str, suffix: str) -> dict[str, object]:
+async def _create_client(
+    auth_client,
+    token: str,
+    suffix: str,
+    *,
+    whatsapp_opt_in: bool | None = None,
+) -> dict[str, object]:
+    payload = _client_payload(suffix)
+    if whatsapp_opt_in is not None:
+        payload["whatsapp_opt_in"] = whatsapp_opt_in
     response = await auth_client.post(
         CLIENTS,
         headers=_auth(token),
-        json=_client_payload(suffix),
+        json=payload,
     )
     assert response.status_code == 201
     return response.json()
@@ -70,15 +80,32 @@ async def _create_record(
 
 
 async def _audit_actions(database_urls, tenant_id) -> list[str]:
+    rows = await _audit_records(database_urls, tenant_id)
+    return [row.action for row in rows]
+
+
+async def _audit_records(
+    database_urls,
+    tenant_id,
+    *,
+    action: str | None = None,
+):
     engine = create_engine(database_urls["owner"])
     factory = create_session_factory(engine)
-    async with factory() as session:
-        rows = (
-            await session.scalars(
-                select(AuditLog.action).where(AuditLog.tenant_id == tenant_id)
-            )
-        ).all()
-    await engine.dispose()
+    query = select(
+        AuditLog.action,
+        AuditLog.details,
+        AuditLog.actor_user_id,
+        AuditLog.actor_role,
+        AuditLog.resource_id,
+    ).where(AuditLog.tenant_id == tenant_id)
+    if action is not None:
+        query = query.where(AuditLog.action == action)
+    try:
+        async with factory() as session:
+            rows = (await session.execute(query)).all()
+    finally:
+        await engine.dispose()
     return list(rows)
 
 
@@ -362,7 +389,12 @@ async def test_client_automation_preferences_cross_tenant_and_audit(
     database_urls,
 ) -> None:
     owner_token = await _login(auth_client, tenant_users.users[UserRole.OWNER])
-    client = await _create_client(auth_client, owner_token, uuid4().hex[:8])
+    client = await _create_client(
+        auth_client,
+        owner_token,
+        uuid4().hex[:8],
+        whatsapp_opt_in=True,
+    )
     assert client["whatsapp_opt_in"] is True
     assert client["automation_paused"] is False
 
@@ -395,6 +427,135 @@ async def test_client_automation_preferences_cross_tenant_and_audit(
     assert null_preferences.status_code == 200, null_preferences.text
     assert null_preferences.json()["whatsapp_opt_in"] is False
     assert null_preferences.json()["automation_paused"] is True
+
+
+async def test_new_client_defaults_whatsapp_opt_in_false(
+    auth_client,
+    tenant_users,
+    database_urls,
+) -> None:
+    owner_token = await _login(auth_client, tenant_users.users[UserRole.OWNER])
+
+    client = await _create_client(auth_client, owner_token, uuid4().hex[:8])
+
+    assert client["whatsapp_opt_in"] is False
+    assert client["whatsapp_opt_in_at"] is None
+    assert client["whatsapp_opt_out_at"] is None
+    assert client["whatsapp_consent_source"] is None
+    assert client["whatsapp_consent_terms_version"] is None
+    consent_audits = await _audit_records(
+        database_urls,
+        tenant_users.tenant_id,
+        action="client.whatsapp_consent",
+    )
+    assert consent_audits == []
+
+
+async def test_client_created_with_opt_in_records_consent_and_audit(
+    auth_client,
+    tenant_users,
+    database_urls,
+) -> None:
+    owner_token = await _login(auth_client, tenant_users.users[UserRole.OWNER])
+
+    client = await _create_client(
+        auth_client,
+        owner_token,
+        uuid4().hex[:8],
+        whatsapp_opt_in=True,
+    )
+
+    assert client["whatsapp_opt_in"] is True
+    assert client["whatsapp_opt_in_at"] is not None
+    assert client["whatsapp_opt_out_at"] is None
+    assert client["whatsapp_consent_source"] == "PANEL"
+    assert client["whatsapp_consent_terms_version"] == "v1"
+    audits = await _audit_records(
+        database_urls,
+        tenant_users.tenant_id,
+        action="client.whatsapp_consent",
+    )
+    assert len(audits) == 1
+    audit = audits[0]
+    assert audit.resource_id == client["id"]
+    assert dict(audit.details or {}) == {
+        "whatsapp_opt_in": True,
+        "source": "PANEL",
+        "terms_version": "v1",
+    }
+
+
+async def test_client_opt_in_update_records_sources_timestamps_and_audit(
+    auth_client,
+    tenant_users,
+    database_urls,
+) -> None:
+    owner_token = await _login(auth_client, tenant_users.users[UserRole.OWNER])
+    client = await _create_client(
+        auth_client,
+        owner_token,
+        uuid4().hex[:8],
+        whatsapp_opt_in=True,
+    )
+    first_opt_in_at = client["whatsapp_opt_in_at"]
+    assert first_opt_in_at is not None
+
+    disabled = await auth_client.patch(
+        f"{CLIENTS}/{client['id']}",
+        headers=_auth(owner_token),
+        json={"whatsapp_opt_in": False},
+    )
+    assert disabled.status_code == 200, disabled.text
+    disabled_body = disabled.json()
+    assert disabled_body["whatsapp_opt_in"] is False
+    assert datetime.fromisoformat(
+        str(disabled_body["whatsapp_opt_in_at"])
+    ) == datetime.fromisoformat(str(first_opt_in_at))
+    assert disabled_body["whatsapp_opt_out_at"] is not None
+    assert disabled_body["whatsapp_consent_source"] == "PANEL"
+    assert disabled_body["whatsapp_consent_terms_version"] == "v1"
+
+    contact_audits = await _audit_records(
+        database_urls,
+        tenant_users.tenant_id,
+        action="client.contact_preferences",
+    )
+    assert len(contact_audits) == 1
+    details = dict(contact_audits[0].details or {})
+    assert details["source"] == "PANEL"
+    assert details["terms_version"] == "v1"
+    assert datetime.fromisoformat(
+        str(details["whatsapp_opt_in_at"])
+    ) == datetime.fromisoformat(str(first_opt_in_at))
+    assert details["whatsapp_opt_out_at"] is not None
+
+    enabled = await auth_client.patch(
+        f"{CLIENTS}/{client['id']}",
+        headers=_auth(owner_token),
+        json={"whatsapp_opt_in": True},
+    )
+    assert enabled.status_code == 200, enabled.text
+    enabled_body = enabled.json()
+    assert enabled_body["whatsapp_opt_in"] is True
+    assert enabled_body["whatsapp_opt_in_at"] is not None
+    assert enabled_body["whatsapp_opt_out_at"] is None
+    assert enabled_body["whatsapp_consent_source"] == "PANEL"
+    assert enabled_body["whatsapp_consent_terms_version"] == "v1"
+
+    consent_audits = await _audit_records(
+        database_urls,
+        tenant_users.tenant_id,
+        action="client.whatsapp_consent",
+    )
+    assert len(consent_audits) == 3
+    assert any(
+        dict(row.details or {}).get("whatsapp_opt_in") is False
+        for row in consent_audits
+    )
+    assert any(
+        dict(row.details or {}).get("whatsapp_opt_out_at") is not None
+        for row in consent_audits
+    )
 
 
 async def test_admin_can_block_client(auth_client, tenant_users) -> None:

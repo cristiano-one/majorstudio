@@ -47,6 +47,13 @@ class FinancialEntryStatus(enum.StrEnum):
     PAID = "PAID"
 
 
+class CashSessionStatus(enum.StrEnum):
+    """Status da sessão de abertura/fechamento de caixa."""
+
+    OPEN = "OPEN"
+    CLOSED = "CLOSED"
+
+
 class FinancialCategory(enum.StrEnum):
     """Categoria usada no fluxo de caixa e na DRE."""
 
@@ -122,6 +129,122 @@ class FinancialAccount(Base):
         nullable=False,
         server_default=func.now(),
         onupdate=func.now(),
+    )
+
+
+class CashRegisterSession(Base):
+    """Sessão operacional de abertura e fechamento de um caixa físico."""
+
+    __tablename__ = "cash_register_sessions"
+    __table_args__ = (
+        CheckConstraint(
+            "opening_amount >= 0",
+            name="ck_cash_register_sessions_opening_amount",
+        ),
+        CheckConstraint(
+            "counted_amount IS NULL OR counted_amount >= 0",
+            name="ck_cash_register_sessions_counted_amount",
+        ),
+        CheckConstraint(
+            "(status = 'OPEN' AND closed_at IS NULL AND counted_amount IS NULL "
+            "AND difference_amount IS NULL) OR "
+            "(status = 'CLOSED' AND closed_at IS NOT NULL "
+            "AND expected_amount IS NOT NULL AND counted_amount IS NOT NULL "
+            "AND difference_amount IS NOT NULL)",
+            name="ck_cash_register_sessions_state",
+        ),
+        Index(
+            "uq_cash_register_sessions_open_account",
+            "tenant_id",
+            "account_id",
+            unique=True,
+            postgresql_where=text("status = 'OPEN'"),
+        ),
+        Index(
+            "ix_cash_register_sessions_tenant_status_opened",
+            "tenant_id",
+            "status",
+            "opened_at",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        primary_key=True,
+        default=uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    tenant_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    account_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("financial_accounts.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    status: Mapped[CashSessionStatus] = mapped_column(
+        Enum(CashSessionStatus, name="cash_session_status", native_enum=True),
+        nullable=False,
+        default=CashSessionStatus.OPEN,
+        server_default=text("'OPEN'"),
+        index=True,
+    )
+    opened_by: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    opened_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    opening_amount: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2),
+        nullable=False,
+    )
+    closed_by: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    closed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    expected_amount: Mapped[Decimal | None] = mapped_column(
+        Numeric(12, 2),
+        nullable=True,
+    )
+    counted_amount: Mapped[Decimal | None] = mapped_column(
+        Numeric(12, 2),
+        nullable=True,
+    )
+    difference_amount: Mapped[Decimal | None] = mapped_column(
+        Numeric(12, 2),
+        nullable=True,
+    )
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    closing_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+    account: Mapped[FinancialAccount] = relationship(
+        "FinancialAccount",
+        lazy="selectin",
     )
 
 
@@ -209,6 +332,12 @@ class FinancialEntry(Base):
     appointment_id: Mapped[UUID | None] = mapped_column(
         PGUUID(as_uuid=True),
         ForeignKey("appointments.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    cash_session_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("cash_register_sessions.id", ondelete="SET NULL"),
         nullable=True,
         index=True,
     )

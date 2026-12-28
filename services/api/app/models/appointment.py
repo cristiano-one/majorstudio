@@ -63,6 +63,17 @@ class Appointment(Base):
             "status",
             "starts_at",
         ),
+        Index(
+            "ix_appointments_tenant_starts_at",
+            "tenant_id",
+            "starts_at",
+        ),
+        Index(
+            "ix_appointments_tenant_collaborator_starts_at",
+            "tenant_id",
+            "collaborator_id",
+            "starts_at",
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(

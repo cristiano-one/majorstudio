@@ -25,6 +25,34 @@ class TenantAppearanceResponse(BaseModel):
     locale: str
 
 
+class BusinessProfileTerminologyResponse(BaseModel):
+    """Termos de interface localizáveis pelo frontend."""
+
+    service_term: str
+    customer_term: str
+    business_term: str
+
+
+class StarterServiceSuggestionResponse(BaseModel):
+    """Sugestão de serviço inicial para o perfil de negócio."""
+
+    name: str
+    description: str
+    duration_minutes: int
+    buffer_minutes: int
+    price: Decimal
+    cost: Decimal
+
+
+class BusinessProfileResponse(BaseModel):
+    """Preset completo do perfil de negócio do tenant."""
+
+    business_profile: BusinessProfile
+    capabilities: dict[str, bool]
+    terminology: BusinessProfileTerminologyResponse
+    starter_services: list[StarterServiceSuggestionResponse]
+
+
 class TenantCreateRequest(BaseModel):
     """Dados do cadastro de empresa + OWNER inicial."""
 
@@ -85,6 +113,7 @@ class TenantSettingsResponse(BaseModel):
     fiscal_municipality: str | None
     fiscal_service_code: str | None
     fiscal_email: str | None
+    cash_register_enabled: bool
     enable_tithe_and_offering: bool
     tithe_percentage: Decimal
     offering_amount: Decimal
@@ -140,6 +169,7 @@ class TenantSettingsUpdateRequest(BaseModel):
     fiscal_municipality: str | None = Field(default=None, max_length=120)
     fiscal_service_code: str | None = Field(default=None, max_length=60)
     fiscal_email: str | None = Field(default=None, max_length=255)
+    cash_register_enabled: bool | None = None
     enable_tithe_and_offering: bool | None = None
     tithe_percentage: Decimal | None = Field(
         default=None,
