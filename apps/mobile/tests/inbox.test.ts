@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { AiConversation, Me } from "../src/api";
 import {
   canAccessInbox,
+  conversationContactLabel,
   conversationPreview,
   conversationStatusLabel,
   conversationTitle,
@@ -16,6 +17,7 @@ const baseConversation: AiConversation = {
   client_id: null,
   client_name: null,
   phone: "11999998888",
+  channel: "WHATSAPP",
   status: "OPEN",
   needs_approval: false,
   approval_note: null,
@@ -75,6 +77,59 @@ describe("inbox helpers", () => {
     expect(conversationTitle(baseConversation, "COLLABORATOR")).toBe(
       "(11) 9****-8888",
     );
+  });
+
+  it("trata conversa do chat web com telefone nulo", () => {
+    const webConversation: AiConversation = {
+      ...baseConversation,
+      id: "web-1",
+      phone: null,
+      channel: "WEB",
+      last_message: "Oi, vim pelo site",
+    };
+
+    expect(formatPhone(null)).toBe("");
+    expect(formatPhoneForRole(null, "OWNER")).toBe("Chat web");
+    expect(formatPhoneForRole(null, "COLLABORATOR")).toBe("Chat web");
+    expect(conversationContactLabel(webConversation, "OWNER")).toBe("Chat web");
+    expect(conversationContactLabel(webConversation, "COLLABORATOR")).toBe(
+      "Chat web",
+    );
+    expect(conversationTitle(webConversation)).toBe("Chat web");
+    expect(conversationTitle(webConversation, "OWNER")).toBe("Chat web");
+    expect(
+      conversationTitle({ ...webConversation, client_name: "Bia" }),
+    ).toBe("Bia");
+    expect(conversationTitle(webConversation, undefined, "en-US")).toBe(
+      "Web chat",
+    );
+    expect(
+      conversationTitle({ ...baseConversation, phone: null, channel: undefined }),
+    ).toBe("Chat web");
+    expect(
+      conversationTitle({
+        ...baseConversation,
+        phone: "11999998888",
+        channel: "WEB",
+      }),
+    ).toBe("Chat web");
+    expect(conversationPreview(webConversation)).toBe("Oi, vim pelo site");
+    expect(
+      conversationPreview({ ...webConversation, last_message: null }),
+    ).toBe("Sem mensagens ainda.");
+    expect(conversationStatusLabel(webConversation)).toBe("SORA IA");
+    expect(
+      conversationStatusLabel(
+        { ...webConversation, needs_approval: true },
+        "en-US",
+      ),
+    ).toBe("Approval");
+    expect(
+      conversationContactLabel(
+        { ...baseConversation, phone: "11999998888" },
+        "COLLABORATOR",
+      ),
+    ).toBe("(11) 9****-8888");
   });
 
   it("resume status e última mensagem", () => {

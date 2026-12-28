@@ -29,11 +29,12 @@ import {
   type Me,
 } from "../api";
 import {
+  conversationContactLabel,
   conversationPreview,
   conversationStatusLabel,
   conversationStatusTone,
   conversationTitle,
-  formatPhoneForRole,
+  isWebConversation,
   sortConversations,
 } from "../inbox";
 import {
@@ -43,6 +44,7 @@ import {
   todayInTenant,
 } from "../format";
 import { useI18n } from "../I18nProvider";
+import { hasCapability } from "../profiles";
 import { useTheme } from "../ThemeProvider";
 
 function lastMessageLabel(iso: string): string {
@@ -142,6 +144,7 @@ function MessageBubble({
 export function InboxScreen({ me }: { me: Me }) {
   const { colors, ui } = useTheme();
   const { t, locale } = useI18n();
+  const showWaitingRoom = hasCapability(me, "waiting_room");
   const today = todayInTenant();
   const [summary, setSummary] = useState<AiSummary | null>(null);
   const [conversations, setConversations] = useState<AiConversation[]>([]);
@@ -165,7 +168,9 @@ export function InboxScreen({ me }: { me: Me }) {
         const [data, items, agenda] = await Promise.all([
           getAiSummary(today),
           getAiConversations(),
-          getAiCheckins(today),
+          showWaitingRoom
+            ? getAiCheckins(today)
+            : Promise.resolve<AiCheckin[]>([]),
         ]);
         setSummary(data);
         setConversations(items);
@@ -182,7 +187,7 @@ export function InboxScreen({ me }: { me: Me }) {
         setRefreshing(false);
       }
     },
-    [t, today],
+    [showWaitingRoom, t, today],
   );
 
   useEffect(() => {
@@ -356,7 +361,7 @@ export function InboxScreen({ me }: { me: Me }) {
                 {conversationTitle(selected, me.role)}
               </Text>
               <Text style={ui.subtitle}>
-                {formatPhoneForRole(selected.phone, me.role)}
+                {conversationContactLabel(selected, me.role, locale)}
               </Text>
             </View>
             <Text
@@ -447,7 +452,9 @@ export function InboxScreen({ me }: { me: Me }) {
           {selected.status === "HUMAN" ? (
             <View style={{ marginTop: 14 }}>
               <Text style={ui.label}>
-                {t("inbox.replyLabel", "Responder pelo WhatsApp")}
+                {isWebConversation(selected)
+                  ? t("inbox.replyLabelWeb", "Responder pelo chat web")
+                  : t("inbox.replyLabel", "Responder pelo WhatsApp")}
               </Text>
               <TextInput
                 style={[ui.input, { minHeight: 84, textAlignVertical: "top" }]}
@@ -561,50 +568,54 @@ export function InboxScreen({ me }: { me: Me }) {
             />
           </View>
 
-          <Text style={ui.sectionTitle}>
-            {t("inbox.waitingRoom", "Na recepção")}
-          </Text>
-          {checkins.length === 0 ? (
-            <Text style={[ui.empty, { marginBottom: 16 }]}>
-              {t(
-                "inbox.noCheckins",
-                "Nenhum cliente aguardando check-in.",
+          {showWaitingRoom ? (
+            <>
+              <Text style={ui.sectionTitle}>
+                {t("inbox.waitingRoom", "Na recepção")}
+              </Text>
+              {checkins.length === 0 ? (
+                <Text style={[ui.empty, { marginBottom: 16 }]}>
+                  {t(
+                    "inbox.noCheckins",
+                    "Nenhum cliente aguardando check-in.",
+                  )}
+                </Text>
+              ) : (
+                checkins.map((checkin) => (
+                  <View
+                    key={checkin.appointment_id}
+                    style={[ui.card, { flexDirection: "row", gap: 10 }]}
+                  >
+                    <View
+                      style={{
+                        width: 46,
+                        borderRadius: 12,
+                        backgroundColor: colors.successSoft,
+                        alignItems: "center",
+                        justifyContent: "center",
+                        paddingVertical: 8,
+                      }}
+                    >
+                      <Text style={{ color: colors.success, fontSize: 12, fontWeight: "800" }}>
+                        {formatTime(checkin.starts_at)}
+                      </Text>
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ color: colors.text, fontSize: 13, fontWeight: "700" }}>
+                        {checkin.client_name}
+                      </Text>
+                      <Text style={{ color: colors.muted, fontSize: 11 }}>
+                        {checkin.service_name} · {checkin.collaborator_name}
+                      </Text>
+                      <Text style={{ color: colors.success, fontSize: 10, marginTop: 3, fontWeight: "700" }}>
+                        {t("inbox.checkInConfirmed", "Check-in confirmado")}
+                      </Text>
+                    </View>
+                  </View>
+                ))
               )}
-            </Text>
-          ) : (
-            checkins.map((checkin) => (
-              <View
-                key={checkin.appointment_id}
-                style={[ui.card, { flexDirection: "row", gap: 10 }]}
-              >
-                <View
-                  style={{
-                    width: 46,
-                    borderRadius: 12,
-                    backgroundColor: colors.successSoft,
-                    alignItems: "center",
-                    justifyContent: "center",
-                    paddingVertical: 8,
-                  }}
-                >
-                  <Text style={{ color: colors.success, fontSize: 12, fontWeight: "800" }}>
-                    {formatTime(checkin.starts_at)}
-                  </Text>
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={{ color: colors.text, fontSize: 13, fontWeight: "700" }}>
-                    {checkin.client_name}
-                  </Text>
-                  <Text style={{ color: colors.muted, fontSize: 11 }}>
-                    {checkin.service_name} · {checkin.collaborator_name}
-                  </Text>
-                  <Text style={{ color: colors.success, fontSize: 10, marginTop: 3, fontWeight: "700" }}>
-                    {t("inbox.checkInConfirmed", "Check-in confirmado")}
-                  </Text>
-                </View>
-              </View>
-            ))
-          )}
+            </>
+          ) : null}
 
           <Text style={ui.sectionTitle}>
             {t("inbox.conversationsTitle", "Conversas")}
@@ -631,7 +642,7 @@ export function InboxScreen({ me }: { me: Me }) {
                         {conversationTitle(conversation, me.role)}
                       </Text>
                       <Text style={{ color: colors.muted, fontSize: 10, marginTop: 2 }}>
-                        {formatPhoneForRole(conversation.phone, me.role)}
+                        {conversationContactLabel(conversation, me.role, locale)}
                       </Text>
                     </View>
                     <View style={{ alignItems: "flex-end", gap: 4 }}>

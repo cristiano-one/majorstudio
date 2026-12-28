@@ -43,6 +43,7 @@ import {
 import { useI18n } from "../I18nProvider";
 import { interpolate } from "../i18n";
 import { normalizeMoneyInput } from "../money";
+import { terminologyFor } from "../profiles";
 import {
   paymentMethodLabel,
   SALE_PAYMENT_METHODS,
@@ -56,13 +57,20 @@ export function ComandaScreen({
   me,
   initialAppointmentId,
   onInitialAppointmentHandled,
+  onBack,
 }: {
   me: Me;
   initialAppointmentId?: string | null;
   onInitialAppointmentHandled?: () => void;
+  onBack?: () => void;
 }) {
   const { colors, ui } = useTheme();
   const { t, locale } = useI18n();
+  const terminology = terminologyFor(me);
+  const serviceTerm = t(
+    `terms.service.${terminology.service_term}`,
+    terminology.service_term === "PROCEDURE" ? "Procedimento" : "Serviço",
+  ).toLowerCase();
   const [date, setDate] = useState(todayInTenant());
   const [sales, setSales] = useState<Sale[]>([]);
   const [sale, setSale] = useState<Sale | null>(null);
@@ -347,6 +355,24 @@ export function ComandaScreen({
   if (!allowed) {
     return (
       <View style={[ui.screen, { padding: 18 }]}>
+        {onBack ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={onBack}
+            hitSlop={8}
+            style={{ alignSelf: "flex-start", marginBottom: 8 }}
+          >
+            <Text
+              style={{
+                color: colors.primaryText,
+                fontSize: 13,
+                fontWeight: "700",
+              }}
+            >
+              {t("common.back", "← Voltar")}
+            </Text>
+          </Pressable>
+        ) : null}
         <Text style={ui.title}>{t("comanda.title", "Comanda digital")}</Text>
         <Text style={[ui.empty, { marginTop: 12 }]}>
           {t(
@@ -519,11 +545,20 @@ export function ComandaScreen({
         {isOpen ? (
           <>
             <Text style={ui.sectionTitle}>
-              {t("comanda.addService", "Adicionar serviço")}
+              {interpolate(
+                t("comanda.addServiceTerm", "Adicionar {term}"),
+                { term: serviceTerm },
+              )}
             </Text>
             {services.length === 0 ? (
               <Text style={[ui.empty, { marginBottom: 12 }]}>
-                {t("comanda.noServices", "Nenhum serviço ativo no catálogo.")}
+                {interpolate(
+                  t(
+                    "comanda.noServicesTerm",
+                    "Nenhum {term} ativo no catálogo.",
+                  ),
+                  { term: serviceTerm },
+                )}
               </Text>
             ) : (
               <View
@@ -916,6 +951,24 @@ export function ComandaScreen({
       >
         <View style={ui.header}>
           <View style={{ flex: 1 }}>
+            {onBack ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={onBack}
+                hitSlop={8}
+                style={{ alignSelf: "flex-start", marginBottom: 8 }}
+              >
+                <Text
+                  style={{
+                    color: colors.primaryText,
+                    fontSize: 13,
+                    fontWeight: "700",
+                  }}
+                >
+                  {t("common.back", "← Voltar")}
+                </Text>
+              </Pressable>
+            ) : null}
             <Text style={ui.title}>
               {t("comanda.title", "Comanda digital")}
             </Text>

@@ -3,14 +3,11 @@ import { canAccessInbox } from "./inbox";
 
 export type Tab =
   | "home"
-  | "command"
   | "agenda"
   | "inbox"
-  | "comanda"
-  | "finance"
-  | "automations"
   | "clients"
-  | "team"
+  | "management"
+  | "command"
   | "profile";
 
 export type AppTab = {
@@ -40,10 +37,13 @@ export function canAccessTeam(me: Pick<Me, "role">): boolean {
   return isManagerRole(me.role);
 }
 
+export function canAccessManagement(me: Pick<Me, "role">): boolean {
+  return isManagerRole(me.role);
+}
+
 export function getVisibleTabs(me: Me): AppTab[] {
   const tabs: AppTab[] = [
     { key: "home", label: "Início", icon: "⌂" },
-    { key: "command", label: "Comando", icon: "✦" },
     { key: "agenda", label: "Agenda", icon: "▤" },
   ];
   if (canAccessInbox(me)) {
@@ -54,18 +54,14 @@ export function getVisibleTabs(me: Me): AppTab[] {
       wide: true,
     });
   }
-  if (canAccessSales(me)) {
-    tabs.push({ key: "comanda", label: "Comanda", icon: "▣" });
-  }
-  if (canAccessFinance(me)) {
-    tabs.push({ key: "finance", label: "Caixa", icon: "◫" });
-  }
-  if (canAccessAutomations(me)) {
-    tabs.push({ key: "automations", label: "Automações", icon: "⟳", wide: true });
-  }
   tabs.push({ key: "clients", label: "Clientes", icon: "◎" });
-  if (canAccessTeam(me)) {
-    tabs.push({ key: "team", label: "Equipe", icon: "◈" });
+  if (canAccessManagement(me)) {
+    tabs.push({
+      key: "management",
+      label: "Gestão",
+      icon: "▦",
+      wide: true,
+    });
   }
   tabs.push({ key: "profile", label: "Perfil", icon: "◉" });
   return tabs;
