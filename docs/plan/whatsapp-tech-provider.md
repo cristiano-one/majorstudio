@@ -230,12 +230,14 @@ Checklist objetivo (ordem recomendada):
 - [ ] Apontar registros DNS para o IP do servidor:
   - `<domínio>` (apex) e `app.<domínio>` → web/landing e painel;
   - `api.<domínio>` → API/webhook Meta;
+  - `storage.<domínio>` → S3 privado do SeaweedFS para URLs pré-assinadas de
+    anexos no app mobile e no web;
   - opcional `*.<domínio>` → subdomínio por clínica (exige overlay TLS
     wildcard `docker-compose.tls-dns.yml` e `CF_DNS_API_TOKEN` com `DNS:Edit`).
 - [ ] Portas 80 e 443 abertas (Traefik redireciona HTTP → HTTPS; certificado
       Let's Encrypt HTTP-01).
-- [ ] Sem wildcard, certificados separados para `app.<domínio>` e
-      `api.<domínio>` são emitidos pelo Traefik.
+- [ ] Sem wildcard, certificados separados para `app.<domínio>`,
+      `api.<domínio>` e `storage.<domínio>` são emitidos pelo Traefik.
 
 ### 8.2 `.env` obrigatório (produção)
 
@@ -266,6 +268,8 @@ gera todos os segredos aleatórios):
       fase); `PAYMENT_WEBHOOK_SECRET` gerado.
 - [ ] Storage/SeaweedFS: `STORAGE_PROVIDER=s3`, `STORAGE_BUCKET=sora-private`,
       `STORAGE_REGION=us-east-1`, `STORAGE_ENDPOINT=http://seaweedfs:8333`,
+      `STORAGE_PUBLIC_ENDPOINT=https://storage.<domínio>` (URLs pré-assinadas de
+      anexos no celular/web; o compose usa esse valor por padrão),
       `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY` (credenciais S3 do
       SeaweedFS interno); bucket criado no startup pelo entrypoint do `seaweedfs`.
 - [ ] SMTP: `EMAIL_PROVIDER=smtp`, `SMTP_HOST`, `SMTP_PORT` (587),

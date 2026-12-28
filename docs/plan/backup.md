@@ -1,8 +1,9 @@
 # Backup e Restore — Sora Studio
 
-> Estratégia de backup **100% dos dados** (base PostgreSQL + storage S3/MinIO +
-> configurações/segredos), com cópia offsite criptografada, retenção e teste de
-> restore. Inspirado no modelo `amberfy-infra` (restic + healthchecks).
+> Estratégia de backup **100% dos dados** (base PostgreSQL + storage
+> S3/SeaweedFS + configurações/segredos), com cópia offsite criptografada,
+> retenção, teste mensal de restore e runbook de migração de servidor.
+> Inspirado no modelo `amberfy-infra` (restic + healthchecks).
 
 ---
 
@@ -11,12 +12,13 @@
 | Requisito | Como é atendido |
 | :--- | :--- |
 | Base completa (todos os tenants, via RLS) | `pg_dump -Fc` como `POSTGRES_USER` (superuser) captura 100% das tabelas, ignorando RLS |
-| Prontuários/anexos (storage) | `rclone sync` do bucket S3/MinIO para um snapshot local que entra no restic |
-| Configurações e segredos | `.env`, `infra/compose` e `infra/postgres/init` também entram no snapshot restic |
-| Cópia offsite criptografada | restic → S3-compatible (R2/Linode/B2/AWS/MinIO), criptografia AES-256 |
-| Retenção | `--keep-daily 7 --keep-weekly 4 --keep-monthly 6` |
-| Integridade | `pg_restore --list` valida o dump; `restic check` semanal |
-| Restore validado | `test-restore.sh` restaura num PostgreSQL efêmero e confere contagens |
+| Prontuários/anexos (storage) | `rclone sync` do bucket S3/SeaweedFS para um snapshot local que entra no restic |
+| Configurações e segredos | `.env` + `infra/` completa (compose, Traefik, SeaweedFS, scripts, init SQL e Makefile) entram no snapshot restic |
+| Cópia offsite criptografada | restic → S3-compatible (R2/Linode/B2/AWS/Oracle Object Storage/MinIO), criptografia AES-256 |
+| Retenção | `--keep-daily 7 --keep-weekly 4 --keep-monthly 6` (+ retenção local de dumps 7d) |
+| Integridade | `pg_restore --list` valida o dump; `restic check` e `--read-data-subset=5%` aos domingos |
+| Restore validado | `test-restore.sh` restaura o dump em PostgreSQL efêmero, confere contagens e verifica a presença de `.env`, `infra/` e `storage-snapshot` no snapshot |
+| Dados voláteis fora do backup | Redis (sessões JWT, locks, fila/dedupe, cache) não é backup de negócio; banco + storage são a fonte da verdade |
 
 **RPO:** 24h (dump diário às 03:15). **RTO:** minutos a horas (depende do tamanho
 do dump/storage e do cenário — ver §6).
@@ -24,6 +26,10 @@ do dump/storage e do cenário — ver §6).
 > ⚠️ **A base usa criptografia de coluna** (`ENCRYPTION_KEY` no `.env`). Um dump
 > sem o `.env` é **inutilizável** — por isso o `.env` é incluído (criptografado)
 > no snapshot restic. Nunca faça backup só do dump e esqueça os segredos.
+>
+> ⚠️ **Guarde `RESTIC_PASSWORD` e as chaves do bucket offsite em um cofre de
+> senhas fora do servidor.** Se o servidor for perdido e a senha do restic
+> estiver só nele, o backup criptografado é irrecuperável.
 
 ---
 
@@ -72,34 +78,37 @@ Ganhou `BACKUP_HEALTHCHECK_URL` (healthchecks.io, opcional) e mantém
 O `bootstrap-server.sh` já:
 
 1. Instala `restic` e `rclone`.
-2. Instala o cron diário **03:15** apontando para `backup.sh`.
+2. Instala o cron diário **03:15** (`backup.sh`) e o cron **mensal de teste de
+   restore** (1º domingo do mês, `test-restore.sh`) em `/etc/cron.d/sora-backup`.
 3. Copia `restic-env.example` → `/root/.restic-env` (chmod 600) para você preencher.
 
-Passos manuais pós-bootstrap:
+Passos manuais pós-bootstrap (obrigatórios antes dos primeiros clientes):
 
 ```bash
-# 1. Preencha o repositório e a senha
+# 1. Crie o bucket S3-compatible externo (R2/B2/AWS/Oracle Object Storage...)
+# 2. Preencha o repositório, senha e credenciais
 sudo nano /root/.restic-env
+# 3. Guarde RESTIC_PASSWORD/credenciais em cofre fora do servidor!
 
-# 2. Inicialize o repositório (uma única vez)
+# 4. Inicialize o repositório (uma única vez)
 source /root/.restic-env
 restic init
 
-# 3. Valide um backup manual
+# 5. Valide o backup interno + externo completo (base, storage, .env, infra)
 sudo -i /opt/sora/infra/scripts/backup.sh
 
-# 4. (opcional) configure o healthchecks.io
+# 6. Valide o restore (DB efêmero + presença de .env/infra/storage no snapshot)
+sudo -i /opt/sora/infra/scripts/test-restore.sh
+
+# 7. (opcional) configure healthchecks.io e alerta de falha
 #    BACKUP_HEALTHCHECK_URL=https://hc-ping.com/<uuid> no /opt/sora/.env
+#    BACKUP_WEBHOOK_ALERT_URL=https://... no /opt/sora/.env
 ```
 
-> **Backup que nunca foi restaurado não é backup.** Agende o teste mensal:
->
-> ```cron
-> 5 4 1-7 * *  [ "$(date +\%u)" = 7 ] && /opt/sora/infra/scripts/test-restore.sh >> /var/log/sora-test-restore.log 2>&1
-> ```
->
-> (o guard `%u = 7` faz o teste cair no 1º domingo do mês — dia-do-mês e
-> dia-da-semana no cron são OR, não AND).
+> **Backup que nunca foi restaurado não é backup.** O cron mensal já é instalado
+> pelo bootstrap; além dele, valide manualmente login + download de um anexo
+> após o primeiro restore. Para testar um snapshot de outro servidor use
+> `sudo RESTORE_TAG=host-antigo /opt/sora/infra/scripts/test-restore.sh`.
 
 ---
 
@@ -114,10 +123,10 @@ sudo -i /opt/sora/infra/scripts/backup.sh
 O que faz, em ordem:
 
 1. `backup-postgres.sh` → `backups/postgres/sora-<ts>.dump` (validado, retenção local 7d).
-2. `rclone sync` do bucket de storage → `backups/storage-snapshot/` (incremental).
-3. `restic backup` do dump + storage + `.env` + `infra/compose` + `infra/postgres/init`.
-4. `restic forget` (retenção) e `restic check` aos domingos.
-5. Ping de sucesso no healthchecks; falha gera webhook + ping `fail`.
+2. `rclone sync` do bucket de storage (SeaweedFS/S3) → `backups/storage-snapshot/` (incremental; falha se o storage não estiver configurado, salvo `SKIP_STORAGE_BACKUP=1` em dev).
+3. `restic backup` do dump + storage + `.env` + `infra/` completo + `Makefile` (criptografado/deduplicado no bucket externo; exclui `__pycache__`/`acme.json`).
+4. `restic forget` (retenção 7 diários / 4 semanais / 6 mensais) e, aos domingos, `restic check` + amostragem de 5% dos dados.
+5. Confirma que o snapshot desta execução está no repositório offsite; ping de sucesso no healthchecks; falha gera webhook + ping `fail`.
 
 ### Backup sob demanda (para a sua máquina)
 
@@ -179,28 +188,32 @@ contagens de `tenants`, `users` e `clients`.
 
 ## 6. Disaster recovery (servidor inteiro perdido)
 
-1. Provisionar servidor novo: `bootstrap-server.sh` (gera `.env` novo).
-2. Copiar `/root/.restic-env` do cofre para o novo servidor (`chmod 600`).
-3. Baixar o snapshot:
+O procedimento completo, incluindo troca de servidor, congelamento de escrita,
+restore do snapshot, DNS e rollback, está em
+[`migracao-servidor.md`](migracao-servidor.md). Resumo:
 
+1. Provisionar servidor novo (`oracle-always-free.md` / `bootstrap-server.sh`).
+2. Copiar `/root/.restic-env` do cofre para o novo servidor (`chmod 600`) e
+   **restaurar o `.env` antigo** em `/opt/sora/.env` antes do primeiro deploy
+   (mesmo `ENCRYPTION_KEY`/segredos).
+3. Subir a stack (`deploy.sh`/Portainer) e restaurar base + storage do snapshot:
    ```bash
-   source /root/.restic-env
-   restic restore latest --target /tmp/sora-restore
+   sudo RESTORE_TAG=HOSTNAME_ANTIGO /opt/sora/infra/scripts/restore.sh <SNAPSHOT_ID> --yes
    ```
+   (ou `restore.sh latest` se o hostname for o mesmo). Rodar migrations se o
+   snapshot for mais antigo que a release:
+   `docker compose ... run --rm --no-deps api sh -c 'DATABASE_URL="$MIGRATION_DATABASE_URL" alembic upgrade head'`.
+4. Trocar DNS (`dominio`, `app`, `api`, opcional wildcard) para o novo IP
+   reservado; aguardar TTL e emissão do certificado no Traefik.
+5. Validar login, agenda, um prontuário **com anexo** (storage), fila/worker e
+   webhook WhatsApp. Se o domínio mudou, atualizar Callback URL/Allowed domains
+   na Meta e `EMAIL_FROM`/SMTP; usar `change-domain.sh` para alterar `.env`.
+6. Rodar `test-restore.sh` no novo servidor; manter o antigo parado como
+   rollback por alguns dias antes de descartar.
 
-4. Recuperar o `.env` antigo e o dump:
-
-   ```bash
-   cp /tmp/sora-restore/opt/sora/.env /opt/sora/.env   # ajuste o caminho real
-   ```
-
-5. Subir a stack (`deploy.sh` ou Portainer) e restaurar a base via `restore.sh`
-   (ou manualmente com `pg_restore`).
-6. Restaurar o storage (`rclone sync` do snapshot para o bucket).
-7. Validar: login, um prontuário com anexo, uma agenda.
-
-> Atualize as integrações externas: webhooks do WhatsApp/Pix, DNS, certificados,
-> `NEXT_PUBLIC_*` (rebuild do web se o domínio mudar).
+> **O compose sozinho não migra dados.** Volumes nomeados (`sora_pgdata`,
+> `sora_seaweedfsdata`), `.env` e credenciais do restic são obrigatórios;
+> certificados podem ser reemitidos no servidor novo.
 
 ---
 
@@ -212,7 +225,11 @@ contagens de `tenants`, `users` e `clients`.
 - **Consistência do storage vs. base**: a base e o bucket são copiados em
   momentos diferentes (janela de segundos). Anexo criado entre o dump e o
   `rclone sync` pode ficar órfão no snapshot do storage (janela pequena, aceita).
-- **Storage em `local` (disco do container)**: `backup.sh` avisa e não copia.
-  Nesse modo o storage vive no volume da API e precisa de outro caminho de backup.
-- **Versões de `restic`/`rclone`**: o apt pode trazer versões antigas; para
-  produção considere fixar versões via release oficial (documentado no bootstrap).
+- **Storage `s3`/SeaweedFS**: `backup.sh` falha explicitamente se o storage não
+  estiver configurado (`STORAGE_PROVIDER=s3` e `STORAGE_BUCKET`); em dev pode
+  usar `SKIP_STORAGE_BACKUP=1`. O pacote portátil `backup-package.sh` continua
+  sem `.env` (use restic para DR completo com segredos).
+- **Backup de anexos:** o `test-restore.sh` valida a presença do snapshot de
+  storage e o dump; faça também um teste manual de abrir um anexo após restore.
+- **Versões de `restic`/`rclone`**: o bootstrap instala `restic` via release
+  oficial fixada; `rclone` vem do apt. Registre/atualize conforme necessário.
