@@ -1,6 +1,8 @@
 """Endpoints de tenants: cadastro de empresa e leitura do tenant atual."""
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+import hmac
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -23,6 +25,7 @@ from app.core.auth.dependencies import (
     get_tenant_session,
     require_roles,
 )
+from app.core.config import settings
 from app.db.session import get_session
 from app.models import Tenant, UserRole
 from app.modules.tenants.export import export_tenant_data
@@ -53,8 +56,19 @@ _require_owner = require_roles(UserRole.OWNER)
 )
 async def create_tenant(
     body: TenantCreateRequest,
+    x_internal_token: str = Header(default=""),
     session: AsyncSession = Depends(get_session),
 ) -> TenantCreatedResponse:
+    if not settings.public_signup_enabled:
+        expected = settings.internal_api_token
+        if not expected or not hmac.compare_digest(x_internal_token, expected):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=(
+                    "Cadastro público desabilitado. "
+                    "Solicite um convite à equipe Sora."
+                ),
+            )
     try:
         tenant, owner = await create_tenant_with_owner(
             session,

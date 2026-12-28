@@ -279,7 +279,8 @@ Variáveis obrigatórias na stack: `DOMAIN_BASE`, `ACME_EMAIL`, `API_IMAGE`, `WE
 | Variável | Default / origem | Observação |
 | :--- | :--- | :--- |
 | `WEB_BASE_URL` | Compose: `https://app.${DOMAIN_BASE}` | Links de convite/redefinição da API; não precisa declarar no `.env`. |
-| `INTERNAL_API_TOKEN` | Obrigatório; bootstrap gera 48 chars | Header `X-Internal-Token` dos endpoints internos; nunca use o default de dev. |
+| `INTERNAL_API_TOKEN` | Obrigatório; bootstrap gera 48 chars | Header `X-Internal-Token` dos endpoints internos e bypass de criação controlada de tenant; nunca use o default de dev. |
+| `PUBLIC_SIGNUP_ENABLED` | Compose: `${PUBLIC_SIGNUP_ENABLED:-false}` | Em produção fica `false` (cadastro público fechado). Para criar clínica controladamente use `POST /api/v1/tenants` com `X-Internal-Token` ou ligue temporariamente. |
 | `EMAIL_PROVIDER` | Compose: `${EMAIL_PROVIDER:-smtp}` | `.env`/bootstrap usam `smtp`; preencha `SMTP_HOST`/`SMTP_USER`/`SMTP_PASSWORD` para envio real. `EMAIL_FROM` default `noreply@${DOMAIN_BASE}`. |
 | `SYSTEM_ADMIN_PASSWORD` | Opcional (vazio) | Preencha manualmente para habilitar o console master `/sistema`; vazio = `503`. Não é gerada. |
 | `WHATSAPP_*` | `ENABLED=true`, `PROVIDER=meta`, `GRAPH_VERSION=v27.0` | Preencha `WHATSAPP_APP_ID`, `WHATSAPP_APP_SECRET`, `WHATSAPP_CONFIG_ID`; `WHATSAPP_VERIFY_TOKEN` é gerado. `WHATSAPP_TEST_NUMBER_ENABLED` não é habilitado em produção. |
