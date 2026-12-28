@@ -4,8 +4,8 @@
 # ==============================================================================
 # 1. pg_dump validado da base (via backup-postgres.sh, retenção local 7d).
 # 2. Snapshot do bucket de storage (prontuários/anexos) via rclone sync.
-# 3. Snapshot restic (criptografado + deduplicado) de dump + storage + configs
-#    (incluindo o .env, necessário para o ENCRYPTION_KEY das colunas cifradas).
+# 3. Snapshot restic (criptografado + deduplicado) de dump + storage + .env +
+#    infra/ completa (compose, Traefik, SeaweedFS, scripts e init SQL).
 # 4. Retenção (7 diários / 4 semanais / 6 mensais) e `restic check` aos domingos.
 #
 # Uso:
@@ -19,6 +19,8 @@
 # Variáveis (opcionais, lidas do .env ou sobrescritas via ambiente):
 #   RESTIC_ENV_FILE          (padrão: /root/.restic-env)
 #   RETENTION_DAYS           (padrão: 7) — retenção local dos dumps
+#   BACKUP_HOST_TAG          tag restic (padrão: hostname curto)
+#   SKIP_STORAGE_BACKUP      "1" permite backup só da base (dev; produção exige storage)
 #   BACKUP_HEALTHCHECK_URL   URL do healthchecks.io (ping start/fail/success)
 #   BACKUP_WEBHOOK_ALERT_URL Webhook (Slack/Discord/HTTP) para alerta de falha
 # ==============================================================================
@@ -42,10 +44,15 @@ source "$RESTIC_ENV_FILE"
 require_env_file
 cd "$SORA_ROOT"
 
+command -v restic >/dev/null 2>&1 || die "restic não instalado (necessário para o backup offsite)."
+# Falha cedo se o repositório offsite não estiver inicializado/acessível.
+restic snapshots --latest 1 >/dev/null 2>&1 || \
+  die "repositório restic inacessível ou não inicializado (rode 'restic init' após preencher $RESTIC_ENV_FILE)."
+
 BACKUP_DIR="${BACKUP_DIR:-$SORA_ROOT/backups}"
 DUMP_DIR="$BACKUP_DIR/postgres"
 STORAGE_SNAPSHOT_DIR="$BACKUP_DIR/storage-snapshot"
-HOSTNAME_TAG="$(hostname -s 2>/dev/null || echo 'sora-server')"
+HOSTNAME_TAG="${BACKUP_HOST_TAG:-$(hostname -s 2>/dev/null || echo 'sora-server')}"
 
 HEALTHCHECKS_URL="${BACKUP_HEALTHCHECK_URL:-$(env_get BACKUP_HEALTHCHECK_URL)}"
 WEBHOOK_ALERT_URL="${BACKUP_WEBHOOK_ALERT_URL:-$(env_get BACKUP_WEBHOOK_ALERT_URL)}"
@@ -78,32 +85,48 @@ healthcheck start
 log "== 1/4 Dump do PostgreSQL =="
 "$SCRIPT_DIR/backup-postgres.sh"
 
-log "== 2/4 Snapshot do storage (S3/MinIO) =="
+log "== 2/4 Snapshot do storage (S3/SeaweedFS) =="
 STORAGE_PROVIDER="$(env_get STORAGE_PROVIDER)"
 STORAGE_BUCKET="$(env_get STORAGE_BUCKET)"
-if [ "$STORAGE_PROVIDER" = "s3" ] && [ -n "$STORAGE_BUCKET" ]; then
+if [ "${SKIP_STORAGE_BACKUP:-0}" = "1" ]; then
+  log "AVISO: SKIP_STORAGE_BACKUP=1 — storage não será copiado (use só em dev)."
+elif [ "$STORAGE_PROVIDER" = "s3" ] && [ -n "$STORAGE_BUCKET" ]; then
   command -v rclone >/dev/null 2>&1 || die "rclone não instalado (necessário para o backup do storage)."
   rclone_src_env
   install -d -m 700 "$STORAGE_SNAPSHOT_DIR"
+  # remove resíduos de execuções antigas antes do sync completo
   rclone sync "src:${STORAGE_BUCKET}" "$STORAGE_SNAPSHOT_DIR/" \
     --transfers 8 --checkers 16
-  log "storage sincronizado: $(du -sh "$STORAGE_SNAPSHOT_DIR" | cut -f1)"
+  STORAGE_FILES="$(find "$STORAGE_SNAPSHOT_DIR" -type f | wc -l | tr -d ' ')"
+  log "storage sincronizado: $STORAGE_FILES objeto(s), $(du -sh "$STORAGE_SNAPSHOT_DIR" | cut -f1)"
 else
-  log "AVISO: storage não configurado (STORAGE_PROVIDER != s3 ou STORAGE_BUCKET vazio) — apenas a base será copiada."
+  die "storage não configurado (STORAGE_PROVIDER=s3 e STORAGE_BUCKET obrigatórios). Defina SKIP_STORAGE_BACKUP=1 apenas em desenvolvimento."
 fi
 
-log "== 3/4 Snapshot restic (dump + storage + configs) =="
+log "== 3/4 Snapshot restic (dump + storage + configurações/segredos) =="
 RESTIC_TARGETS=()
-for p in "$DUMP_DIR" "$STORAGE_SNAPSHOT_DIR" "$SORA_ENV_FILE" "$SORA_ROOT/infra/compose" "$SORA_ROOT/infra/postgres/init"; do
+for p in "$DUMP_DIR" "$STORAGE_SNAPSHOT_DIR" "$SORA_ENV_FILE" "$SORA_ROOT/infra" "$SORA_ROOT/Makefile"; do
   [ -e "$p" ] && RESTIC_TARGETS+=("$p")
 done
 [ "${#RESTIC_TARGETS[@]}" -gt 0 ] || die "nenhum alvo de backup encontrado."
-restic backup --tag "$HOSTNAME_TAG" "${RESTIC_TARGETS[@]}"
+restic backup \
+  --tag "$HOSTNAME_TAG" \
+  --exclude 'infra/**/__pycache__' \
+  --exclude 'infra/**/*.pyc' \
+  --exclude 'infra/traefik/acme.json' \
+  "${RESTIC_TARGETS[@]}"
 
 log "== 4/4 Retenção e verificação =="
 restic forget --tag "$HOSTNAME_TAG" --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune
 if [ "$(date +%u)" -eq 7 ]; then
   restic check
+fi
+# Confirma que o snapshot desta execução existe no repositório offsite.
+restic snapshots --latest 1 --tag "$HOSTNAME_TAG" >/dev/null || \
+  die "snapshot não encontrado no repositório restic após o backup."
+# Verificação semanal da legibilidade de dados (amostragem de 5%).
+if [ "$(date +%u)" -eq 7 ]; then
+  restic check --read-data-subset=5%
 fi
 
 healthcheck success

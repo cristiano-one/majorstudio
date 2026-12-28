@@ -105,6 +105,9 @@ class Settings(BaseSettings):
     storage_bucket: str = "sora-private"
     storage_region: str = "us-east-1"
     storage_endpoint: str | None = "http://127.0.0.1:9000"
+    # Endpoint público usado SOMENTE para gerar URLs pré-assinadas (celular/web).
+    # Vazio = usa storage_endpoint. Em produção self-hosted: https://storage.<dominio>.
+    storage_public_endpoint: str = ""
     storage_access_key_id: str = "sora_minio"
     storage_secret_access_key: str = "sora_minio_dev_only"
     storage_presigned_url_ttl_seconds: int = 60

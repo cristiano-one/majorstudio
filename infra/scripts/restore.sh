@@ -8,6 +8,8 @@
 #   sudo -i ./infra/scripts/restore.sh            # último snapshot deste host
 #   sudo -i ./infra/scripts/restore.sh <snapshot> # snapshot específico
 #   sudo -i ./infra/scripts/restore.sh latest --yes  # sem confirmação
+#   sudo RESTORE_TAG=host-antigo ./infra/scripts/restore.sh latest --yes
+#     (use RESTORE_TAG ao restaurar em um servidor novo com outro hostname)
 #
 # Antes de dropar a base, faz um dump de segurança do estado atual em
 # backups/pre-restore/. Pode ser dispensado com --no-safety-dump.
@@ -45,6 +47,7 @@ require_env_file
 cd "$SORA_ROOT"
 
 HOSTNAME_TAG="$(hostname -s 2>/dev/null || echo 'sora-server')"
+RESTORE_TAG="${RESTORE_TAG:-$HOSTNAME_TAG}"
 BACKUP_DIR="${BACKUP_DIR:-$SORA_ROOT/backups}"
 install -d -m 700 "$BACKUP_DIR"
 
@@ -78,11 +81,11 @@ EOF
 }
 trap on_exit EXIT
 
-log "Snapshots deste host ($HOSTNAME_TAG):"
-restic snapshots --tag "$HOSTNAME_TAG" --latest 5 || true
+log "Snapshots para a tag $RESTORE_TAG:"
+restic snapshots --tag "$RESTORE_TAG" --latest 5 || true
 
 SNAP_FILTER=()
-[ "$SNAPSHOT" = "latest" ] && SNAP_FILTER=(--tag "$HOSTNAME_TAG")
+[ "$SNAPSHOT" = "latest" ] && SNAP_FILTER=(--tag "$RESTORE_TAG")
 
 if [ "$ASSUME_YES" -ne 1 ]; then
   printf 'Isso substituirá TODOS os dados (base + storage). Digite "RESTAURAR" para continuar: ' >&2

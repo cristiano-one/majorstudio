@@ -85,7 +85,7 @@ if [ "$SKIP_DNS" -eq 0 ]; then
     PUBLIC_IP="$(curl -fsS --max-time 5 https://api.ipify.org 2>/dev/null || true)"
   fi
 
-  for host in "$NEW_DOMAIN" "app.$NEW_DOMAIN" "api.$NEW_DOMAIN"; do
+  for host in "$NEW_DOMAIN" "app.$NEW_DOMAIN" "api.$NEW_DOMAIN" "storage.$NEW_DOMAIN"; do
     ip="$(resolve_ipv4 "$host")"
     [ -n "$ip" ] || die "DNS ainda não resolve: $host. Aponte o registro A antes de trocar."
     log "DNS OK: $host -> $ip"
@@ -112,6 +112,10 @@ fi
 # ------------------------------------------------------------------------------
 # Backup + atualização atômica do .env
 # ------------------------------------------------------------------------------
+OLD_DOMAIN="$(env_get DOMAIN_BASE)"
+OLD_STORAGE_PUBLIC="$(env_get STORAGE_PUBLIC_ENDPOINT)"
+# Backup + atualização atômica do .env
+# ------------------------------------------------------------------------------
 BACKUP="${SORA_ENV_FILE}.bak.$(date '+%Y%m%d-%H%M%S')"
 cp -p "$SORA_ENV_FILE" "$BACKUP"
 chmod 600 "$BACKUP"
@@ -133,6 +137,9 @@ update_env() {
 update_env "DOMAIN_BASE" "$NEW_DOMAIN"
 [ -z "$NEW_EMAIL" ] || update_env "ACME_EMAIL" "$NEW_EMAIL"
 [ -z "$NEW_EMAIL_FROM" ] || update_env "EMAIL_FROM" "$NEW_EMAIL_FROM"
+if [ -n "$OLD_DOMAIN" ] && [ "$OLD_STORAGE_PUBLIC" = "https://storage.$OLD_DOMAIN" ]; then
+  update_env "STORAGE_PUBLIC_ENDPOINT" "https://storage.$NEW_DOMAIN"
+fi
 
 [ "$(stat -c '%a' "$SORA_ENV_FILE")" = "600" ] || chmod 600 "$SORA_ENV_FILE"
 log "DOMAIN_BASE atualizado para: $NEW_DOMAIN"

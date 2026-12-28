@@ -36,11 +36,20 @@ A API padrão é:
 - iOS Simulator: `http://127.0.0.1:8010`
 - Android Emulator: `http://10.0.2.2:8010`
 
-Para aparelho físico, use o IP da máquina:
+Para aparelho físico, use o IP da máquina (ou a URL HTTPS de produção):
 
 ```bash
+cp .env.example .env   # ajuste EXPO_PUBLIC_API_URL
+pnpm start
+# ou pontual:
 EXPO_PUBLIC_API_URL=http://192.168.0.10:8010 pnpm start
 ```
+
+`EXPO_PUBLIC_API_URL` é embutida no bundle em tempo de build: em aparelho
+físico/produção use `https://api.<seu-domínio>` (HTTPS obrigatório para builds
+de produção) e **regenere o build** se o domínio mudar. O servidor Oracle
+hospeda a API, o painel web/PWA e o storage (`storage.<domínio>`), não o
+binário nativo — o app é instalado no aparelho.
 
 O usuário demo (`demo@example.com`) é criado pelo seed de desenvolvimento; a
 senha fica apenas no seed local e **não** é pré-preenchida na tela de login.
@@ -56,16 +65,49 @@ pnpm test
 > O build nativo (`expo prebuild`/EAS) roda fora deste ambiente; a validação
 > aqui é TypeScript + testes + lint.
 
-## Build EAS
+## Build EAS e distribuição
 
 O perfil está em `eas.json` (preview interno e production). Requer login e
-credenciais da Apple/Google:
+credenciais da Apple/Google; o projeto EAS (`extra.eas.projectId`) é criado no
+primeiro `eas build`/`eas init`.
+
+Antes do build de homologação/produção, defina `EXPO_PUBLIC_API_URL` no perfil
+do EAS (`eas.json` → `build.preview.env` / `build.production.env`) ou nas
+variáveis de ambiente do projeto EAS:
+
+```json
+{
+  "build": {
+    "preview": {
+      "distribution": "internal",
+      "env": { "EXPO_PUBLIC_API_URL": "https://api.seu-dominio.com.br" }
+    },
+    "production": {
+      "autoIncrement": true,
+      "env": { "EXPO_PUBLIC_API_URL": "https://api.seu-dominio.com.br" }
+    }
+  }
+}
+```
 
 ```bash
 npx eas-cli login
-npx eas-cli build --profile preview --platform android
+npx eas-cli build --profile preview --platform android   # APK interno p/ teste
+npx eas-cli build --profile production --platform android
 npx eas-cli build --profile production --platform ios
 ```
 
-`app.json` já define `app.sora.studio` como bundle/package. O projeto EAS
-(`extra.eas.projectId`) é criado no primeiro `eas build`/`eas init`.
+- **Android:** o build `preview` gera APK de distribuição interna; para clientes
+  em geral publique na Play Store ou hospede o APK na landing do próprio
+  servidor (download direto).
+- **iOS:** requer conta Apple Developer; teste via TestFlight ou publicação na
+  App Store (não é possível “hospedar” o IPA no VPS para instalação direta).
+- **Validação rápida sem loja:** use Expo Go apontando para uma API acessível
+  pelo celular (LAN ou HTTPS público).
+- O servidor precisa de DNS/HTTPS válidos em `api.<domínio>` (API) e
+  `storage.<domínio>` (URLs pré-assinadas de anexos no prontuário). O painel
+  web/PWA em `app.<domínio>` funciona no celular sem build nativo.
+- Push notifications ainda não estão implementadas no app (dependem de
+  `expo-notifications`/credenciais EAS); login, agenda, clientes, prontuário,
+  financeiro etc. funcionam sem push.
+- Se mudar o domínio, gere novos builds com o novo `EXPO_PUBLIC_API_URL`.
