@@ -186,6 +186,54 @@ async def test_owner_manages_accounts_entries_and_reports(
     assert "attachment" in exported.headers["content-disposition"]
 
 
+async def test_dre_aggregates_all_category_buckets(
+    auth_client,
+    tenant_users,
+) -> None:
+    owner = tenant_users.users[UserRole.OWNER]
+    token = await _login(auth_client, owner)
+    account = await _create_account(auth_client, token)
+
+    entries = (
+        ("INCOME", "SERVICE", "1000.00", "PAID"),
+        ("INCOME", "OTHER_INCOME", "250.50", "PAID"),
+        ("EXPENSE", "TAX", "100.00", "PAID"),
+        ("EXPENSE", "CARD_FEE", "25.50", "PAID"),
+        ("EXPENSE", "SUPPLIES", "40.00", "PAID"),
+        ("EXPENSE", "COMMISSION", "60.00", "PAID"),
+        ("EXPENSE", "PARTNER_PAYOUT", "80.00", "PAID"),
+        ("EXPENSE", "RENT", "200.00", "PAID"),
+        ("EXPENSE", "MARKETING", "30.00", "PAID"),
+        ("INCOME", "PRODUCT", "999.99", "PENDING"),
+    )
+    for entry_type, category, amount, entry_status in entries:
+        response = await _create_entry(
+            auth_client,
+            token,
+            account_id=account["id"],
+            entry_type=entry_type,
+            category=category,
+            amount=amount,
+            status=entry_status,
+            cash_date=DAY.isoformat() if entry_status == "PAID" else None,
+        )
+        assert response.status_code == 201, response.text
+
+    dre = await auth_client.get(
+        DRE,
+        headers=_auth(token),
+        params={"from_date": DAY.isoformat(), "to_date": DAY.isoformat()},
+    )
+    assert dre.status_code == 200, dre.text
+    data = dre.json()
+    assert data["gross_revenue"] == "1250.50"
+    assert data["deductions"] == "125.50"
+    assert data["costs"] == "180.00"
+    assert data["operating_expenses"] == "230.00"
+    assert data["net_profit"] == "715.00"
+    assert data["after_tithe_and_offering"] == "715.00"
+
+
 async def test_paid_entry_requires_cash_date(
     auth_client,
     tenant_users,

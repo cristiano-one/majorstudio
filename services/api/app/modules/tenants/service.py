@@ -7,7 +7,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth.security import hash_password
 from app.db.rls import set_tenant_context
-from app.models import BusinessProfile, TaxRegime, Tenant, User, UserRole
+from app.models import (
+    BusinessProfile,
+    TaxRegime,
+    Tenant,
+    TenantSettings,
+    User,
+    UserRole,
+)
+from app.modules.tenants.presets import get_business_profile_preset
 
 
 class SlugAlreadyExistsError(Exception):
@@ -48,6 +56,13 @@ async def create_tenant_with_owner(
         tax_regime=tax_regime,
         business_profile=business_profile,
     )
+    preset = get_business_profile_preset(business_profile)
+    settings = TenantSettings(
+        tenant_id=tenant_id,
+        theme_primary_color=preset.theme_primary_color,
+        agent_tone=preset.agent_tone,
+        agent_welcome_message=preset.agent_welcome_message,
+    )
     owner = User(
         tenant_id=tenant_id,
         email=owner_email.strip().lower(),
@@ -56,7 +71,7 @@ async def create_tenant_with_owner(
         role=UserRole.OWNER,
         is_active=True,
     )
-    session.add_all([tenant, owner])
+    session.add_all([tenant, owner, settings])
 
     try:
         await session.commit()

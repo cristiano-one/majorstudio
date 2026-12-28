@@ -34,6 +34,8 @@ feature/* ──PR──> develop ──PR──> main
 | :--- | :--- |
 | Compose de desenvolvimento | `infra/compose/docker-compose.dev.yml` |
 | Compose de produção | `infra/compose/docker-compose.prod.yml` |
+| Dockerfile da API | `services/api/Dockerfile` (contexto `./services/api`) |
+| Dockerfile do Web | `apps/web/Dockerfile` (contexto: raiz do monorepo) |
 | Overlay TLS wildcard (Cloudflare) | `infra/compose/docker-compose.tls-dns.yml` |
 | Config estática do Traefik | `infra/traefik/traefik.yml` |
 | Middlewares do Traefik | `infra/traefik/dynamic.yml` |
@@ -59,17 +61,24 @@ Internet
 │ web  │ │ api  │  rede: sora_edge + sora_internal
 └──────┘ └─┬────┘
            │
-   ┌───────┴────────┐
-┌──▼───────┐  ┌─────▼─────┐
-│ postgres │  │   redis   │  rede: sora_internal (sem portas públicas)
-└──────────┘  └───────────┘
+   ┌───────┴────────┬────────────┐
+┌──▼───────┐  ┌─────▼─────┐  ┌───────────┐
+│ postgres │  │   redis   │  │ seaweedfs │  rede: sora_internal
+└──────────┘  └───────────┘  └───────────┘
 ```
 
-- **PostgreSQL e Redis não publicam portas** — acessíveis apenas pela rede interna.
+- **PostgreSQL, Redis e SeaweedFS não publicam portas públicas** — acessíveis apenas
+  pela rede interna. O SeaweedFS (modo `mini` com S3) publica somente
+  `127.0.0.1:8333` em loopback para o backup do host via `rclone`; console,
+  filer e admin não são expostos.
 - **Traefik** é o único serviço exposto (80/443).
 - API em `api.<domínio>` e Web em `app.<domínio>`.
 - `worker` (fila Redis) e `scheduler` (aniversários + automações) ficam apenas
   na rede `sora_internal` e sobem junto com a stack (sem cron externo).
+- O entrypoint do `seaweedfs` gera o config S3 a partir de `STORAGE_*` e cria o
+  bucket privado (`STORAGE_BUCKET`, padrão `sora-private`) de forma idempotente
+  no startup; API, `worker` e `scheduler` aguardam o healthcheck do serviço
+  (`condition: service_healthy`).
 - Subdomínio por clínica (`{clinica}.<domínio>`) exige o overlay de TLS wildcard.
 
 > ⚠️ Os nomes de rede (`sora_edge`, `sora_internal`), volumes e portas 80/443 são fixos.
@@ -84,7 +93,7 @@ cp .env.example .env
 docker compose -f infra/compose/docker-compose.dev.yml up -d
 ```
 
-Sobe Traefik + PostgreSQL 16 (com init do role RLS `sora_app`) + Redis 7 + MinIO (S3 local). API e Web rodam no host:
+Sobe Traefik + PostgreSQL 16 (com init do role RLS `sora_app`) + Redis 7 + storage S3 local do compose de dev. API e Web rodam no host:
 
 - API: `http://api.sora.localhost:8000`
 - Painel Web: `http://app.sora.localhost:8000`
@@ -92,7 +101,7 @@ Sobe Traefik + PostgreSQL 16 (com init do role RLS `sora_app`) + Redis 7 + MinIO
 - Dashboard Traefik: `http://localhost:8081`
 - PostgreSQL: `127.0.0.1:5433` (`sora` p/ migrations DDL | `sora_app` com `NOBYPASSRLS` p/ API)
 - Redis: `127.0.0.1:6380`
-- MinIO S3 (Prontuários / Pre-signed URLs): `http://127.0.0.1:9000` (Console: `http://127.0.0.1:9001`)
+- Storage S3 local (Prontuários / Pre-signed URLs): endpoint e console definidos no `infra/compose/docker-compose.dev.yml`
 
 Atalhos disponíveis na raiz via `Makefile`: `make dev`, `make down`, `make logs`, `make validate-infra`, `make test`, `make test-security`, `make migrate`.
 
@@ -149,9 +158,31 @@ O script é **idempotente** e executa:
    - `POSTGRES_PASSWORD` (owner DDL/migrations — 48 chars) e `POSTGRES_APP_PASSWORD` (role `sora_app` com `NOBYPASSRLS` — 48 chars)
    - `REDIS_PASSWORD` (48 chars)
    - `JWT_SECRET_KEY`, `APP_SECRET_KEY` e `ENCRYPTION_KEY` (64 chars cada)
+   - `INTERNAL_API_TOKEN` (48 chars — obrigatório; sem ele a API usaria um default de dev)
+   - `STORAGE_ACCESS_KEY_ID=sora_storage` e `STORAGE_SECRET_ACCESS_KEY` (48 chars — credenciais S3 do SeaweedFS interno)
    - `PAYMENT_WEBHOOK_SECRET` (48 chars) e `WHATSAPP_VERIFY_TOKEN` (32 chars)
    - Os valores **não são exibidos** no terminal e o arquivo fica com `chmod 600`.
-7. Instala cron diário de backup (03:15) com suporte a alerta de falha via `BACKUP_WEBHOOK_ALERT_URL`.
+7. O `.env` gerado já sai com:
+   - `APP_ENV=production`, `EMAIL_PROVIDER=smtp` e `EMAIL_FROM=noreply@<domínio>`
+   - Storage self-contained: `STORAGE_PROVIDER=s3`, `STORAGE_ENDPOINT=http://seaweedfs:8333`,
+     `STORAGE_BUCKET=sora-private`, `STORAGE_REGION=us-east-1`
+   - WhatsApp Embedded Signup/Tech Provider: `WHATSAPP_ENABLED=true`,
+     `WHATSAPP_PROVIDER=meta`, `WHATSAPP_GRAPH_VERSION=v27.0`, `WHATSAPP_APP_ID=`,
+     `WHATSAPP_APP_SECRET=`, `WHATSAPP_CONFIG_ID=` (preencher manualmente) e
+     `WHATSAPP_VERIFY_TOKEN` gerado. `WHATSAPP_TEST_NUMBER_ENABLED` fica omitido/desligado.
+   - `SYSTEM_ADMIN_PASSWORD=` vazio (preencha manualmente para habilitar o console
+     master `/sistema`; vazio faz a rota responder `503` — o bootstrap **não** gera
+     essa senha para não escondê-la do operador).
+   - `PAYMENT_PROVIDER=mock` (pagamentos continuam mock nesta fase).
+   - `AI_PROVIDER`/`AI_MODEL`/`AI_API_KEY`/`WHISPER_*` vazios: as chaves de IA são
+     cadastradas por tenant na UI e não são geradas pelo bootstrap.
+8. Instala cron diário de backup (03:15) com suporte a alerta de falha via `BACKUP_WEBHOOK_ALERT_URL`.
+
+> Em `.env` gerado por versões anteriores, adicione manualmente (com valores fortes)
+> `INTERNAL_API_TOKEN`, `STORAGE_ACCESS_KEY_ID` (ex.: `sora_storage`), `STORAGE_SECRET_ACCESS_KEY` e
+> ajuste `STORAGE_BUCKET=sora-private`, `STORAGE_REGION=us-east-1`,
+> `STORAGE_ENDPOINT=http://seaweedfs:8333`, `EMAIL_PROVIDER=smtp`, os campos
+> `WHATSAPP_*` atuais e, se for usar o console master, `SYSTEM_ADMIN_PASSWORD`.
 
 > O `.env` existente **nunca é sobrescrito**. Para rotacionar segredos, faça manualmente e reinicie os serviços.
 
@@ -198,6 +229,11 @@ ghcr.io/<owner>/sora-api:<develop|latest|vX.Y.Z|sha-xxxx>
 ghcr.io/<owner>/sora-web:<develop|latest|vX.Y.Z|sha-xxxx>
 ```
 
+As imagens são multi-stage: a API instala dependências com `uv` no builder e
+roda `uvicorn` como usuário não-root; o Web roda `pnpm build` com
+`API_PROXY_TARGET=http://api:8000` (rewrite das chamadas `/api/v1/*` para a API
+na rede interna) e inicia `next start` na porta 3000.
+
 ### Acesso ao GHCR
 
 Se os pacotes forem privados:
@@ -228,9 +264,30 @@ A produção **não** é atualizada pelo GitHub Actions. O deploy é manual:
 | Compose path | `infra/compose/docker-compose.prod.yml` |
 | Environment variables | copiar de `/opt/sora/.env` |
 
-Variáveis obrigatórias na stack: `DOMAIN_BASE`, `ACME_EMAIL`, `API_IMAGE`, `WEB_IMAGE`, `IMAGE_TAG=latest`, `POSTGRES_*`, `REDIS_PASSWORD`, `REDIS_URL`, `DATABASE_URL`, `APP_SECRET_KEY`, `JWT_SECRET_KEY`.
+Variáveis obrigatórias na stack: `DOMAIN_BASE`, `ACME_EMAIL`, `API_IMAGE`, `WEB_IMAGE`, `IMAGE_TAG=latest`, `POSTGRES_*`, `REDIS_PASSWORD`, `REDIS_URL`, `DATABASE_URL`, `APP_SECRET_KEY`, `JWT_SECRET_KEY`, `ENCRYPTION_KEY`, `INTERNAL_API_TOKEN`, `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY`.
+
+| Variável | Default / origem | Observação |
+| :--- | :--- | :--- |
+| `WEB_BASE_URL` | Compose: `https://app.${DOMAIN_BASE}` | Links de convite/redefinição da API; não precisa declarar no `.env`. |
+| `INTERNAL_API_TOKEN` | Obrigatório; bootstrap gera 48 chars | Header `X-Internal-Token` dos endpoints internos; nunca use o default de dev. |
+| `EMAIL_PROVIDER` | Compose: `${EMAIL_PROVIDER:-smtp}` | `.env`/bootstrap usam `smtp`; preencha `SMTP_HOST`/`SMTP_USER`/`SMTP_PASSWORD` para envio real. `EMAIL_FROM` default `noreply@${DOMAIN_BASE}`. |
+| `SYSTEM_ADMIN_PASSWORD` | Opcional (vazio) | Preencha manualmente para habilitar o console master `/sistema`; vazio = `503`. Não é gerada. |
+| `WHATSAPP_*` | `ENABLED=true`, `PROVIDER=meta`, `GRAPH_VERSION=v27.0` | Preencha `WHATSAPP_APP_ID`, `WHATSAPP_APP_SECRET`, `WHATSAPP_CONFIG_ID`; `WHATSAPP_VERIFY_TOKEN` é gerado. `WHATSAPP_TEST_NUMBER_ENABLED` não é habilitado em produção. |
+| `STORAGE_PROVIDER` | `s3` | SeaweedFS interno na rede `sora_internal`; bucket criado no startup. |
+| `STORAGE_BUCKET` | `sora-private` | Pode sobrescrever; o SeaweedFS cria o bucket indicado no startup. |
+| `STORAGE_REGION` | `us-east-1` | Região S3/SeaweedFS. |
+| `STORAGE_ENDPOINT` | `http://seaweedfs:8333` | Endpoint interno Docker (S3 path-style). Para S3 externo, sobrescreva conforme o provedor. |
+| `STORAGE_ACCESS_KEY_ID` / `STORAGE_SECRET_ACCESS_KEY` | Obrigatórios; bootstrap `sora_storage` + secret 48 chars | Também configuram as credenciais S3 do SeaweedFS interno. |
+| `STORAGE_BACKUP_ENDPOINT` | Opcional (vazio) | Endpoint usado pelos scripts de backup no host; vazio reescreve `http://seaweedfs:8333` → `http://127.0.0.1:8333`. |
+| `PAYMENT_PROVIDER` | `mock` | Pagamentos continuam em modo mock nesta fase. |
+| `AI_*` / `WHISPER_*` | Vazios | Chaves de IA são configuradas por tenant na UI; não são geradas. |
 
 > O compose de produção usa **variáveis de ambiente explícitas** (sem `env_file`), justamente para funcionar com o editor de variáveis do Portainer.
+> O serviço `web` recebe `INTERNAL_API_URL=http://api:8000` e `API_PROXY_TARGET=http://api:8000` para o proxy SSR/Route Handlers na rede Docker.
+> O `worker` (fila Redis, incluindo o webhook `whatsapp.inbound`) e o
+> `scheduler` (aniversários/automações) usam a mesma imagem da API e sobem junto
+> com a stack. O checklist de deploy de produção + liberação Meta está em
+> [`docs/plan/whatsapp-tech-provider.md`](../docs/plan/whatsapp-tech-provider.md).
 
 ### TLS wildcard no Portainer
 
@@ -248,6 +305,7 @@ E adicione `CF_DNS_API_TOKEN` às variáveis da stack.
 | :--- | :--- |
 | `sora_pgdata` | Banco PostgreSQL |
 | `sora_redisdata` | Redis (AOF) |
+| `sora_seaweedfsdata` | SeaweedFS (bucket privado de prontuários/anexos) |
 | `sora_acmedata` | Certificados Let's Encrypt |
 
 > Recriar a stack no Portainer **não apaga** esses volumes. Não remova volumes sem backup.
@@ -415,6 +473,15 @@ sudo -i ./infra/scripts/backup.sh
 - Retenção: 7 diários / 4 semanais / 6 mensais; `restic check` aos domingos.
 - Alerta de falha via `BACKUP_WEBHOOK_ALERT_URL` e ping do `BACKUP_HEALTHCHECK_URL`.
 
+> **SeaweedFS self-contained e backup no host:** a API acessa o SeaweedFS por
+> `STORAGE_ENDPOINT=http://seaweedfs:8333` na rede interna, enquanto o `backup.sh`
+> (e `backup-package.sh`/restore) roda no host. O serviço SeaweedFS publica apenas
+> `127.0.0.1:8333` em loopback para esse fim; `common.sh` reescreve
+> automaticamente endpoints `seaweedfs` do Docker para `127.0.0.1`, e
+> `STORAGE_BACKUP_ENDPOINT` pode sobrescrever o endereço. Endpoints S3 externos
+> são usados diretamente, sem rewrite. O bucket é criado no startup pelo
+> entrypoint do `seaweedfs` (verifique os logs do serviço se necessário).
+
 O cron diário (03:15) é instalado pelo bootstrap e roda `backup.sh` como root.
 
 ### Restore
@@ -461,13 +528,19 @@ docker compose --env-file .env -f infra/compose/docker-compose.prod.yml config -
 | Banco não sobe | Permissões do volume `sora_pgdata` e senha nas variáveis da stack. |
 | Aniversários/automações não rodam | `scheduler` está `running`? Logs do `scheduler` e `SCHEDULER_JOBS`/`SCHEDULER_INTERVAL_SECONDS`. |
 | Jobs acumulando na fila | `worker` está `running` e conectado ao Redis? Logs do `worker` e chaves `tenant:*:queue:*`. |
+| Webhook WhatsApp `403`/`503`/`500` | `WHATSAPP_APP_SECRET`/assinatura `X-Hub-Signature-256`, `WHATSAPP_VERIFY_TOKEN` (GET challenge) e Redis/fila disponíveis; em `503` a Meta reenvia e o dedupe evita duplicar. |
+| WhatsApp não responde após webhook `200` | `worker` está `running`? Há job na fila/dead-letter do tenant? Cliente com opt-in/pausa? Janela 24h fechada exige template aprovado configurado na régua. |
+| API não sobe / SeaweedFS | `seaweedfs` saudável em `/readyz`? Credenciais `STORAGE_ACCESS_KEY_ID`/`STORAGE_SECRET_ACCESS_KEY` presentes? Logs do `seaweedfs` sem erro de config/bucket? |
+| Upload/anexo falha | Bucket `STORAGE_BUCKET` existe? Foi criado no startup do `seaweedfs`? `STORAGE_ENDPOINT` aponta para `http://seaweedfs:8333`? |
+| E-mails de convite/redefinição não chegam | `EMAIL_PROVIDER=smtp`, `SMTP_HOST`/`SMTP_USER`/`SMTP_PASSWORD` preenchidos e `EMAIL_FROM` válido? |
+| Console `/sistema` retorna 503 | `SYSTEM_ADMIN_PASSWORD` está vazio? Preencha manualmente no `.env` e recrie a API. |
 
 ---
 
 ## 11. Checklist de Segurança
 
 - [ ] Apenas 22, 80 e 443 abertos no firewall.
-- [ ] PostgreSQL e Redis sem portas publicadas.
+- [ ] PostgreSQL e Redis sem portas publicadas; SeaweedFS apenas em `127.0.0.1:8333` (loopback), sem console/filer/admin expostos.
 - [ ] `.env` e `.ghcr-token` com `chmod 600`.
 - [ ] `acme` em volume nomeado e fora do git.
 - [ ] `DEV_DEPLOY_KNOWN_HOSTS` configurado (sem TOFU).

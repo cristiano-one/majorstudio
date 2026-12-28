@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from app.models import (
     AccountType,
+    CashSessionStatus,
     EmploymentType,
     FinancialCategory,
     FinancialEntryStatus,
@@ -125,6 +126,51 @@ class FinancialEntryResponse(BaseModel):
     cash_date: date | None
     status: FinancialEntryStatus
     appointment_id: UUID | None
+    cash_session_id: UUID | None = None
+
+
+class CashRegisterOpenRequest(BaseModel):
+    """Abertura de caixa físico com o fundo de troca inicial."""
+
+    account_id: UUID
+    opening_amount: Decimal = Field(
+        ge=0,
+        max_digits=12,
+        decimal_places=2,
+    )
+    notes: str | None = Field(default=None, max_length=2000)
+
+
+class CashRegisterCloseRequest(BaseModel):
+    """Fechamento de caixa com a contagem física informada."""
+
+    counted_amount: Decimal = Field(
+        ge=0,
+        max_digits=12,
+        decimal_places=2,
+    )
+    notes: str | None = Field(default=None, max_length=2000)
+
+
+class CashRegisterSessionResponse(BaseModel):
+    """Sessão de caixa aberta ou fechada."""
+
+    id: UUID
+    account_id: UUID
+    account_name: str
+    status: CashSessionStatus
+    opened_by: UUID | None
+    opened_at: datetime
+    opening_amount: Decimal
+    inflows: Decimal
+    outflows: Decimal
+    expected_amount: Decimal
+    counted_amount: Decimal | None
+    difference_amount: Decimal | None
+    closed_by: UUID | None
+    closed_at: datetime | None
+    notes: str | None
+    closing_notes: str | None
 
 
 class CashFlowResponse(BaseModel):

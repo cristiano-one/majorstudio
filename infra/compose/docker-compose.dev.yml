@@ -4,7 +4,7 @@
 # Uso:
 #   docker compose -f infra/compose/docker-compose.dev.yml up -d
 #
-# Sobe Traefik + PostgreSQL 16 (com role RLS sora_app) + Redis 7 + MinIO (S3 local).
+# Sobe Traefik + PostgreSQL 16 (com role RLS sora_app) + Redis 7 + SeaweedFS (S3 local).
 # A API e o Web rodam no host (uvicorn / pnpm dev) com hot-reload e são roteados
 # pelo Traefik via host.docker.internal.
 #
@@ -24,7 +24,7 @@
 #   - Traefik UI:    http://localhost:8081  (TRAEFIK_DASHBOARD_PORT)
 #   - PostgreSQL:    127.0.0.1:5433  (POSTGRES_PORT; owner/migrations: sora | app RLS: sora_app)
 #   - Redis:         127.0.0.1:6380  (REDIS_PORT)
-#   - MinIO S3 API:  http://127.0.0.1:9000 (Console: http://127.0.0.1:9001)
+#   - SeaweedFS S3 API:  http://127.0.0.1:9000 (sem console web exposto)
 #
 # As portas do HOST são parametrizáveis para evitar conflito com outras stacks
 # locais. Dentro da rede Docker os serviços seguem nas portas padrão.
@@ -110,27 +110,29 @@ services:
       start_period: 5s
 
   # Storage S3 compatível local para testar prontuários privados e Pre-signed URLs (60s TTL)
-  minio:
-    image: minio/minio:latest
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.59
     restart: unless-stopped
     environment:
       TZ: UTC
-      MINIO_ROOT_USER: ${STORAGE_ACCESS_KEY_ID:-sora_minio}
-      MINIO_ROOT_PASSWORD: ${STORAGE_SECRET_ACCESS_KEY:-sora_minio_dev_only}
-    command: server /data --console-address ":9001"
+      STORAGE_BUCKET: ${STORAGE_BUCKET:-sora-private}
+      STORAGE_REGION: ${STORAGE_REGION:-us-east-1}
+      STORAGE_ACCESS_KEY_ID: ${STORAGE_ACCESS_KEY_ID:-sora_minio}
+      STORAGE_SECRET_ACCESS_KEY: ${STORAGE_SECRET_ACCESS_KEY:-sora_minio_dev_only}
     ports:
-      - "127.0.0.1:9000:9000"
-      - "127.0.0.1:9001:9001"
+      - "127.0.0.1:9000:8333"
     volumes:
-      - miniodata:/data
+      - seaweeddata:/data
+      - ../seaweedfs/entrypoint.sh:/etc/seaweedfs/entrypoint.sh:ro
+    entrypoint: ["/bin/sh", "/etc/seaweedfs/entrypoint.sh"]
     networks:
       - dev
     healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8333/readyz"]
       interval: 15s
       timeout: 5s
       retries: 5
-      start_period: 10s
+      start_period: 15s
 
   # ----------------------------------------------------------------------------
   # Workers opcionais em container (perfil "workers").
@@ -199,5 +201,5 @@ volumes:
     name: sora_dev_pgdata
   redisdata:
     name: sora_dev_redisdata
-  miniodata:
-    name: sora_dev_miniodata
+  seaweeddata:
+    name: sora_dev_seaweeddata

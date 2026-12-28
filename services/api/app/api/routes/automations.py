@@ -44,6 +44,9 @@ def _rule_response(rule: AutomationRule) -> AutomationRuleResponse:
         template=rule.template,
         delay_minutes=rule.delay_minutes,
         is_active=rule.is_active,
+        meta_template_name=rule.meta_template_name,
+        meta_template_language=rule.meta_template_language,
+        meta_template_params=rule.meta_template_params,
     )
 
 

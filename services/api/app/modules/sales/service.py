@@ -21,6 +21,7 @@ from app.models import (
     Client,
     ClientCredit,
     ClientCreditUsage,
+    FinancialAccount,
     FinancialCategory,
     FinancialEntry,
     FinancialEntryStatus,
@@ -43,6 +44,7 @@ from app.modules.credits.service import (
     remaining_amount,
     use_credit,
 )
+from app.modules.finance.service import require_open_cash_session
 
 CENT = Decimal("0.01")
 
@@ -345,6 +347,20 @@ async def close_sale(
                 f"Estoque insuficiente para {inventory.name}"
             )
 
+    account = await session.get(FinancialAccount, body.account_id)
+    if account is None:
+        raise SaleValidationError("Conta/caixa não encontrada")
+    cash_session_id: UUID | None = None
+    if sale.total > 0:
+        open_cash = await require_open_cash_session(
+            session,
+            tenant_id=sale.tenant_id,
+            account=account,
+            for_update=True,
+        )
+        if open_cash is not None:
+            cash_session_id = open_cash.id
+
     sale.status = SaleStatus.PAID
     sale.payment_method = body.payment_method
     sale.account_id = body.account_id
@@ -365,6 +381,7 @@ async def close_sale(
             cash_date=today,
             status=FinancialEntryStatus.PAID,
             appointment_id=sale.appointment_id,
+            cash_session_id=cash_session_id,
             created_by=actor_id,
         )
         session.add(entry)

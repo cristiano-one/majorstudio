@@ -1,0 +1,490 @@
+import { translate, type Locale } from "../../i18n";
+
+const DEFAULT_LOCALE: Locale = "pt-BR";
+
+const ptBR: Record<string, string> = {
+  "finance.back": "← Voltar",
+  "finance.section.summary": "Resumo",
+  "finance.section.entries": "Lançamentos",
+  "finance.section.accounts": "Contas",
+  "finance.section.dre": "DRE",
+  "finance.section.sales": "Vendas",
+  "finance.section.commissions": "Comissões",
+  "finance.summary.adminHint":
+    "Fluxo de caixa e saldos são exclusivos do dono (OWNER). O caixa do dia continua disponível para gestores.",
+  "finance.ownerSectionOnly": "Esta seção é exclusiva do dono (OWNER).",
+
+  "finance.entries.editTitle": "Editar lançamento",
+  "finance.entries.edit": "Editar",
+  "finance.entries.delete": "Excluir",
+  "finance.entries.markPaid": "Marcar como pago",
+  "finance.entries.updated": "Lançamento atualizado.",
+  "finance.entries.saveError": "Não foi possível salvar o lançamento.",
+  "finance.entries.deleted": "Lançamento excluído.",
+  "finance.entries.deleteError": "Não foi possível excluir o lançamento.",
+  "finance.entries.markPaidNotice": "Lançamento marcado como pago.",
+  "finance.entries.markPaidError":
+    "Não foi possível marcar o lançamento como pago.",
+  "finance.entries.cancelEdit": "Cancelar edição",
+  "finance.entries.saveChanges": "Salvar alterações",
+  "finance.entries.saving": "Salvando…",
+  "finance.entries.deleteTitle": "Excluir lançamento",
+  "finance.entries.deleteConfirm":
+    'Excluir o lançamento "{description}"?',
+  "finance.entries.competence": "Competência (AAAA-MM-DD)",
+  "finance.entries.cashDate": "Data de pagamento (AAAA-MM-DD)",
+  "finance.entries.cashDateShort": "Pago em {date}",
+  "finance.entries.datePlaceholder": "AAAA-MM-DD",
+  "finance.entries.filtersTitle": "Filtros",
+  "finance.entries.filterStatusAll": "Todos os status",
+  "finance.entries.filterTypeAll": "Todos os tipos",
+  "finance.entries.filterAccountAll": "Todas as contas",
+  "finance.entries.searchPlaceholder": "Buscar descrição ou categoria",
+  "finance.entries.count": "{count} lançamento(s)",
+  "finance.entries.filteredEmpty":
+    "Nenhum lançamento encontrado com os filtros atuais.",
+  "finance.entries.totals":
+    "Entradas {income} · Saídas {expense} · Saldo {net}",
+  "finance.entries.typeLocked":
+    "O tipo não pode ser alterado em um lançamento existente.",
+  "finance.entries.invalidDate":
+    "Informe uma data válida no formato AAAA-MM-DD.",
+  "finance.entries.invalidCategory":
+    "Categoria incompatível com o tipo do lançamento.",
+  "finance.entries.clearFilters": "Limpar filtros",
+
+  "finance.accounts.title": "Contas e caixas",
+  "finance.accounts.newTitle": "Nova conta/caixa",
+  "finance.accounts.editTitle": "Editar conta/caixa",
+  "finance.accounts.name": "Nome",
+  "finance.accounts.namePlaceholder": "Ex.: Caixa principal",
+  "finance.accounts.type": "Tipo",
+  "finance.accounts.typeCash": "Caixa",
+  "finance.accounts.typeBank": "Banco",
+  "finance.accounts.initialBalance": "Saldo inicial (R$)",
+  "finance.accounts.balance": "Saldo atual",
+  "finance.accounts.active": "Ativa",
+  "finance.accounts.inactive": "Inativa",
+  "finance.accounts.activate": "Ativar",
+  "finance.accounts.deactivate": "Desativar",
+  "finance.accounts.edit": "Editar",
+  "finance.accounts.delete": "Excluir",
+  "finance.accounts.create": "Cadastrar conta",
+  "finance.accounts.saveChanges": "Salvar alterações",
+  "finance.accounts.saving": "Salvando…",
+  "finance.accounts.cancelEdit": "Cancelar edição",
+  "finance.accounts.created": "Conta cadastrada.",
+  "finance.accounts.updated": "Conta atualizada.",
+  "finance.accounts.deleted": "Conta excluída.",
+  "finance.accounts.saveError": "Não foi possível salvar a conta.",
+  "finance.accounts.deleteError": "Não foi possível excluir a conta.",
+  "finance.accounts.deleteTitle": "Excluir conta/caixa",
+  "finance.accounts.deleteConfirm":
+    'Excluir a conta "{name}"? Contas com lançamentos não podem ser excluídas.',
+  "finance.accounts.editNote":
+    "Tipo e saldo inicial não podem ser alterados após o cadastro.",
+  "finance.accounts.empty": "Nenhuma conta/caixa cadastrada.",
+  "finance.accounts.count": "{count} conta(s)",
+  "finance.accounts.invalidName":
+    "Informe um nome com pelo menos 2 caracteres.",
+  "finance.accounts.invalidInitialBalance":
+    "Informe um saldo inicial válido (igual ou maior que zero).",
+  "finance.accounts.ownerOnly":
+    "Contas e caixas são exclusivas do dono (OWNER).",
+  "finance.accounts.status": "Status",
+
+  "finance.dre.title": "DRE simplificada",
+  "finance.dre.titheActive": "Dízimo/oferta ativos",
+  "finance.dre.titheNote":
+    "Dízimo de {percentage}% sobre o lucro líquido positivo.",
+  "finance.dre.ownerOnly": "O DRE é exclusivo do dono (OWNER).",
+  "finance.dre.empty": "Sem dados para o período.",
+  "finance.dre.row.grossRevenue": "Receita bruta",
+  "finance.dre.row.deductions": "(-) Deduções e taxas",
+  "finance.dre.row.costs": "(-) Custos e insumos",
+  "finance.dre.row.operatingExpenses": "(-) Despesas operacionais",
+  "finance.dre.row.netProfit": "(=) Lucro líquido",
+  "finance.dre.row.commissionsAccrued": "Comissões apuradas",
+  "finance.dre.row.tithe": "Dízimo",
+  "finance.dre.row.offering": "Oferta",
+  "finance.dre.row.afterTithe": "Após dízimo/oferta",
+
+  "finance.sales.title": "Vendas e atendimentos concluídos",
+  "finance.sales.grossTotal": "Bruto total",
+  "finance.sales.netTotal": "Líquido total",
+  "finance.sales.gross": "Bruto",
+  "finance.sales.cost": "Custo",
+  "finance.sales.commission": "Comissão",
+  "finance.sales.net": "Líquido",
+  "finance.sales.empty": "Nenhum atendimento concluído no período.",
+  "finance.sales.collaborator": "Profissional",
+
+  "finance.commissions.formTitle": "Lançar despesa de comissão",
+  "finance.commissions.account": "Conta / caixa",
+  "finance.commissions.select": "Selecione uma conta/caixa.",
+  "finance.commissions.professional": "Profissional (opcional)",
+  "finance.commissions.unlinked": "Sem vínculo",
+  "finance.commissions.description": "Descrição (opcional)",
+  "finance.commissions.descriptionPlaceholder":
+    "Ex.: comissão de atendimentos",
+  "finance.commissions.defaultDescription": "Comissão",
+  "finance.commissions.autoDescription": "Comissão - {name}",
+  "finance.commissions.amount": "Valor (R$)",
+  "finance.commissions.competence": "Competência (AAAA-MM-DD)",
+  "finance.commissions.status": "Status",
+  "finance.commissions.cashDate": "Data de pagamento (AAAA-MM-DD)",
+  "finance.commissions.submit": "Registrar comissão",
+  "finance.commissions.submitting": "Registrando…",
+  "finance.commissions.createdNotice": "Despesa de comissão registrada.",
+  "finance.commissions.createError":
+    "Não foi possível registrar a comissão.",
+  "finance.commissions.periodTitle": "Lançamentos de comissão do período",
+  "finance.commissions.periodCount": "{count} lançamento(s)",
+  "finance.commissions.periodEmpty":
+    "Nenhuma despesa de comissão no período.",
+  "finance.commissions.markPaid": "Marcar como paga",
+  "finance.commissions.delete": "Excluir",
+  "finance.commissions.deleteTitle": "Excluir comissão",
+  "finance.commissions.deleteConfirm":
+    'Excluir a despesa de comissão "{description}"?',
+  "finance.commissions.deleted": "Comissão excluída.",
+  "finance.commissions.deleteError": "Não foi possível excluir a comissão.",
+  "finance.commissions.markPaidNotice": "Comissão marcada como paga.",
+  "finance.commissions.markPaidError":
+    "Não foi possível marcar a comissão como paga.",
+  "finance.commissions.edit": "Editar",
+  "finance.commissions.needAccount":
+    "Selecione uma conta/caixa para a comissão.",
+  "finance.commissions.invalidAmount":
+    "Informe um valor válido e maior que zero.",
+  "finance.commissions.invalidDate":
+    "Informe uma data válida no formato AAAA-MM-DD.",
+};
+
+const enUS: Record<string, string> = {
+  "finance.back": "← Back",
+  "finance.section.summary": "Summary",
+  "finance.section.entries": "Entries",
+  "finance.section.accounts": "Accounts",
+  "finance.section.dre": "P&L",
+  "finance.section.sales": "Sales",
+  "finance.section.commissions": "Commissions",
+  "finance.summary.adminHint":
+    "Cash flow and balances are owner-only (OWNER). Daily cash register remains available to managers.",
+  "finance.ownerSectionOnly": "This section is restricted to the owner (OWNER).",
+
+  "finance.entries.editTitle": "Edit entry",
+  "finance.entries.edit": "Edit",
+  "finance.entries.delete": "Delete",
+  "finance.entries.markPaid": "Mark as paid",
+  "finance.entries.updated": "Entry updated.",
+  "finance.entries.saveError": "Could not save the entry.",
+  "finance.entries.deleted": "Entry deleted.",
+  "finance.entries.deleteError": "Could not delete the entry.",
+  "finance.entries.markPaidNotice": "Entry marked as paid.",
+  "finance.entries.markPaidError": "Could not mark the entry as paid.",
+  "finance.entries.cancelEdit": "Cancel edit",
+  "finance.entries.saveChanges": "Save changes",
+  "finance.entries.saving": "Saving…",
+  "finance.entries.deleteTitle": "Delete entry",
+  "finance.entries.deleteConfirm": 'Delete the entry "{description}"?',
+  "finance.entries.competence": "Competence (YYYY-MM-DD)",
+  "finance.entries.cashDate": "Payment date (YYYY-MM-DD)",
+  "finance.entries.cashDateShort": "Paid on {date}",
+  "finance.entries.datePlaceholder": "YYYY-MM-DD",
+  "finance.entries.filtersTitle": "Filters",
+  "finance.entries.filterStatusAll": "All statuses",
+  "finance.entries.filterTypeAll": "All types",
+  "finance.entries.filterAccountAll": "All accounts",
+  "finance.entries.searchPlaceholder": "Search description or category",
+  "finance.entries.count": "{count} entry(ies)",
+  "finance.entries.filteredEmpty":
+    "No entries found with the current filters.",
+  "finance.entries.totals":
+    "Inflows {income} · Outflows {expense} · Balance {net}",
+  "finance.entries.typeLocked":
+    "The type cannot be changed on an existing entry.",
+  "finance.entries.invalidDate": "Enter a valid date in YYYY-MM-DD format.",
+  "finance.entries.invalidCategory":
+    "Category is incompatible with the entry type.",
+  "finance.entries.clearFilters": "Clear filters",
+
+  "finance.accounts.title": "Accounts and cash registers",
+  "finance.accounts.newTitle": "New account/cash register",
+  "finance.accounts.editTitle": "Edit account/cash register",
+  "finance.accounts.name": "Name",
+  "finance.accounts.namePlaceholder": "E.g.: Main cash register",
+  "finance.accounts.type": "Type",
+  "finance.accounts.typeCash": "Cash",
+  "finance.accounts.typeBank": "Bank",
+  "finance.accounts.initialBalance": "Opening balance (R$)",
+  "finance.accounts.balance": "Current balance",
+  "finance.accounts.active": "Active",
+  "finance.accounts.inactive": "Inactive",
+  "finance.accounts.activate": "Activate",
+  "finance.accounts.deactivate": "Deactivate",
+  "finance.accounts.edit": "Edit",
+  "finance.accounts.delete": "Delete",
+  "finance.accounts.create": "Create account",
+  "finance.accounts.saveChanges": "Save changes",
+  "finance.accounts.saving": "Saving…",
+  "finance.accounts.cancelEdit": "Cancel edit",
+  "finance.accounts.created": "Account created.",
+  "finance.accounts.updated": "Account updated.",
+  "finance.accounts.deleted": "Account deleted.",
+  "finance.accounts.saveError": "Could not save the account.",
+  "finance.accounts.deleteError": "Could not delete the account.",
+  "finance.accounts.deleteTitle": "Delete account/cash register",
+  "finance.accounts.deleteConfirm":
+    'Delete the account "{name}"? Accounts with entries cannot be deleted.',
+  "finance.accounts.editNote":
+    "Type and opening balance cannot be changed after creation.",
+  "finance.accounts.empty": "No account/cash register registered.",
+  "finance.accounts.count": "{count} account(s)",
+  "finance.accounts.invalidName":
+    "Enter a name with at least 2 characters.",
+  "finance.accounts.invalidInitialBalance":
+    "Enter a valid opening balance (zero or greater).",
+  "finance.accounts.ownerOnly":
+    "Accounts and cash registers are restricted to the owner (OWNER).",
+  "finance.accounts.status": "Status",
+
+  "finance.dre.title": "Simplified income statement",
+  "finance.dre.titheActive": "Tithe/offering enabled",
+  "finance.dre.titheNote":
+    "Tithe of {percentage}% on positive net profit.",
+  "finance.dre.ownerOnly": "The income statement is restricted to the owner (OWNER).",
+  "finance.dre.empty": "No data for the period.",
+  "finance.dre.row.grossRevenue": "Gross revenue",
+  "finance.dre.row.deductions": "(-) Deductions and fees",
+  "finance.dre.row.costs": "(-) Costs and supplies",
+  "finance.dre.row.operatingExpenses": "(-) Operating expenses",
+  "finance.dre.row.netProfit": "(=) Net profit",
+  "finance.dre.row.commissionsAccrued": "Accrued commissions",
+  "finance.dre.row.tithe": "Tithe",
+  "finance.dre.row.offering": "Offering",
+  "finance.dre.row.afterTithe": "After tithe/offering",
+
+  "finance.sales.title": "Completed sales and appointments",
+  "finance.sales.grossTotal": "Gross total",
+  "finance.sales.netTotal": "Net total",
+  "finance.sales.gross": "Gross",
+  "finance.sales.cost": "Cost",
+  "finance.sales.commission": "Commission",
+  "finance.sales.net": "Net",
+  "finance.sales.empty": "No completed appointment in the period.",
+  "finance.sales.collaborator": "Professional",
+
+  "finance.commissions.formTitle": "Record commission expense",
+  "finance.commissions.account": "Account / cash register",
+  "finance.commissions.select": "Select an account/cash register.",
+  "finance.commissions.professional": "Professional (optional)",
+  "finance.commissions.unlinked": "Unlinked",
+  "finance.commissions.description": "Description (optional)",
+  "finance.commissions.descriptionPlaceholder":
+    "E.g.: commission for appointments",
+  "finance.commissions.defaultDescription": "Commission",
+  "finance.commissions.autoDescription": "Commission - {name}",
+  "finance.commissions.amount": "Amount (R$)",
+  "finance.commissions.competence": "Competence (YYYY-MM-DD)",
+  "finance.commissions.status": "Status",
+  "finance.commissions.cashDate": "Payment date (YYYY-MM-DD)",
+  "finance.commissions.submit": "Record commission",
+  "finance.commissions.submitting": "Recording…",
+  "finance.commissions.createdNotice": "Commission expense recorded.",
+  "finance.commissions.createError": "Could not record the commission.",
+  "finance.commissions.periodTitle": "Commission entries for the period",
+  "finance.commissions.periodCount": "{count} entry(ies)",
+  "finance.commissions.periodEmpty":
+    "No commission expense in the period.",
+  "finance.commissions.markPaid": "Mark as paid",
+  "finance.commissions.delete": "Delete",
+  "finance.commissions.deleteTitle": "Delete commission",
+  "finance.commissions.deleteConfirm":
+    'Delete the commission expense "{description}"?',
+  "finance.commissions.deleted": "Commission deleted.",
+  "finance.commissions.deleteError": "Could not delete the commission.",
+  "finance.commissions.markPaidNotice": "Commission marked as paid.",
+  "finance.commissions.markPaidError": "Could not mark the commission as paid.",
+  "finance.commissions.edit": "Edit",
+  "finance.commissions.needAccount":
+    "Select an account/cash register for the commission.",
+  "finance.commissions.invalidAmount":
+    "Enter a valid amount greater than zero.",
+  "finance.commissions.invalidDate": "Enter a valid date in YYYY-MM-DD format.",
+};
+
+const esES: Record<string, string> = {
+  "finance.back": "← Volver",
+  "finance.section.summary": "Resumen",
+  "finance.section.entries": "Registros",
+  "finance.section.accounts": "Cuentas",
+  "finance.section.dre": "DRE",
+  "finance.section.sales": "Ventas",
+  "finance.section.commissions": "Comisiones",
+  "finance.summary.adminHint":
+    "El flujo de caja y los saldos son exclusivos del dueño (OWNER). La caja del día sigue disponible para gestores.",
+  "finance.ownerSectionOnly": "Esta sección es exclusiva del dueño (OWNER).",
+
+  "finance.entries.editTitle": "Editar registro",
+  "finance.entries.edit": "Editar",
+  "finance.entries.delete": "Excluir",
+  "finance.entries.markPaid": "Marcar como pagado",
+  "finance.entries.updated": "Registro actualizado.",
+  "finance.entries.saveError": "No se pudo guardar el registro.",
+  "finance.entries.deleted": "Registro excluido.",
+  "finance.entries.deleteError": "No se pudo excluir el registro.",
+  "finance.entries.markPaidNotice": "Registro marcado como pagado.",
+  "finance.entries.markPaidError":
+    "No se pudo marcar el registro como pagado.",
+  "finance.entries.cancelEdit": "Cancelar edición",
+  "finance.entries.saveChanges": "Guardar cambios",
+  "finance.entries.saving": "Guardando…",
+  "finance.entries.deleteTitle": "Excluir registro",
+  "finance.entries.deleteConfirm": '¿Excluir el registro "{description}"?',
+  "finance.entries.competence": "Competencia (AAAA-MM-DD)",
+  "finance.entries.cashDate": "Fecha de pago (AAAA-MM-DD)",
+  "finance.entries.cashDateShort": "Pagado el {date}",
+  "finance.entries.datePlaceholder": "AAAA-MM-DD",
+  "finance.entries.filtersTitle": "Filtros",
+  "finance.entries.filterStatusAll": "Todos los estados",
+  "finance.entries.filterTypeAll": "Todos los tipos",
+  "finance.entries.filterAccountAll": "Todas las cuentas",
+  "finance.entries.searchPlaceholder": "Buscar descripción o categoría",
+  "finance.entries.count": "{count} registro(s)",
+  "finance.entries.filteredEmpty":
+    "Ningún registro encontrado con los filtros actuales.",
+  "finance.entries.totals":
+    "Entradas {income} · Salidas {expense} · Saldo {net}",
+  "finance.entries.typeLocked":
+    "El tipo no se puede cambiar en un registro existente.",
+  "finance.entries.invalidDate":
+    "Informe una fecha válida en formato AAAA-MM-DD.",
+  "finance.entries.invalidCategory":
+    "Categoría incompatible con el tipo del registro.",
+  "finance.entries.clearFilters": "Limpiar filtros",
+
+  "finance.accounts.title": "Cuentas y cajas",
+  "finance.accounts.newTitle": "Nueva cuenta/caja",
+  "finance.accounts.editTitle": "Editar cuenta/caja",
+  "finance.accounts.name": "Nombre",
+  "finance.accounts.namePlaceholder": "Ej.: Caja principal",
+  "finance.accounts.type": "Tipo",
+  "finance.accounts.typeCash": "Caja",
+  "finance.accounts.typeBank": "Banco",
+  "finance.accounts.initialBalance": "Saldo inicial (R$)",
+  "finance.accounts.balance": "Saldo actual",
+  "finance.accounts.active": "Activa",
+  "finance.accounts.inactive": "Inactiva",
+  "finance.accounts.activate": "Activar",
+  "finance.accounts.deactivate": "Desactivar",
+  "finance.accounts.edit": "Editar",
+  "finance.accounts.delete": "Excluir",
+  "finance.accounts.create": "Registrar cuenta",
+  "finance.accounts.saveChanges": "Guardar cambios",
+  "finance.accounts.saving": "Guardando…",
+  "finance.accounts.cancelEdit": "Cancelar edición",
+  "finance.accounts.created": "Cuenta registrada.",
+  "finance.accounts.updated": "Cuenta actualizada.",
+  "finance.accounts.deleted": "Cuenta excluida.",
+  "finance.accounts.saveError": "No se pudo guardar la cuenta.",
+  "finance.accounts.deleteError": "No se pudo excluir la cuenta.",
+  "finance.accounts.deleteTitle": "Excluir cuenta/caja",
+  "finance.accounts.deleteConfirm":
+    '¿Excluir la cuenta "{name}"? Las cuentas con registros no se pueden excluir.',
+  "finance.accounts.editNote":
+    "El tipo y el saldo inicial no se pueden cambiar después del registro.",
+  "finance.accounts.empty": "Ninguna cuenta/caja registrada.",
+  "finance.accounts.count": "{count} cuenta(s)",
+  "finance.accounts.invalidName":
+    "Informe un nombre con al menos 2 caracteres.",
+  "finance.accounts.invalidInitialBalance":
+    "Informe un saldo inicial válido (cero o mayor).",
+  "finance.accounts.ownerOnly":
+    "Las cuentas y cajas son exclusivas del dueño (OWNER).",
+  "finance.accounts.status": "Estado",
+
+  "finance.dre.title": "DRE simplificado",
+  "finance.dre.titheActive": "Diezmo/ofrenda activos",
+  "finance.dre.titheNote":
+    "Diezmo del {percentage}% sobre el lucro líquido positivo.",
+  "finance.dre.ownerOnly": "El DRE es exclusivo del dueño (OWNER).",
+  "finance.dre.empty": "Sin datos para el período.",
+  "finance.dre.row.grossRevenue": "Ingresos brutos",
+  "finance.dre.row.deductions": "(-) Deducciones y tasas",
+  "finance.dre.row.costs": "(-) Costos e insumos",
+  "finance.dre.row.operatingExpenses": "(-) Gastos operativos",
+  "finance.dre.row.netProfit": "(=) Lucro neto",
+  "finance.dre.row.commissionsAccrued": "Comisiones acumuladas",
+  "finance.dre.row.tithe": "Diezmo",
+  "finance.dre.row.offering": "Ofrenda",
+  "finance.dre.row.afterTithe": "Después de diezmo/ofrenda",
+
+  "finance.sales.title": "Ventas y atenciones concluidas",
+  "finance.sales.grossTotal": "Bruto total",
+  "finance.sales.netTotal": "Líquido total",
+  "finance.sales.gross": "Bruto",
+  "finance.sales.cost": "Costo",
+  "finance.sales.commission": "Comisión",
+  "finance.sales.net": "Líquido",
+  "finance.sales.empty": "Ninguna atención concluida en el período.",
+  "finance.sales.collaborator": "Profesional",
+
+  "finance.commissions.formTitle": "Registrar gasto de comisión",
+  "finance.commissions.account": "Cuenta / caja",
+  "finance.commissions.select": "Seleccione una cuenta/caja.",
+  "finance.commissions.professional": "Profesional (opcional)",
+  "finance.commissions.unlinked": "Sin vínculo",
+  "finance.commissions.description": "Descripción (opcional)",
+  "finance.commissions.descriptionPlaceholder":
+    "Ej.: comisión de atenciones",
+  "finance.commissions.defaultDescription": "Comisión",
+  "finance.commissions.autoDescription": "Comisión - {name}",
+  "finance.commissions.amount": "Valor (R$)",
+  "finance.commissions.competence": "Competencia (AAAA-MM-DD)",
+  "finance.commissions.status": "Estado",
+  "finance.commissions.cashDate": "Fecha de pago (AAAA-MM-DD)",
+  "finance.commissions.submit": "Registrar comisión",
+  "finance.commissions.submitting": "Registrando…",
+  "finance.commissions.createdNotice": "Gasto de comisión registrado.",
+  "finance.commissions.createError": "No se pudo registrar la comisión.",
+  "finance.commissions.periodTitle": "Registros de comisión del período",
+  "finance.commissions.periodCount": "{count} registro(s)",
+  "finance.commissions.periodEmpty":
+    "Ningún gasto de comisión en el período.",
+  "finance.commissions.markPaid": "Marcar como pagada",
+  "finance.commissions.delete": "Excluir",
+  "finance.commissions.deleteTitle": "Excluir comisión",
+  "finance.commissions.deleteConfirm":
+    '¿Excluir el gasto de comisión "{description}"?',
+  "finance.commissions.deleted": "Comisión excluida.",
+  "finance.commissions.deleteError": "No se pudo excluir la comisión.",
+  "finance.commissions.markPaidNotice": "Comisión marcada como pagada.",
+  "finance.commissions.markPaidError":
+    "No se pudo marcar la comisión como pagada.",
+  "finance.commissions.edit": "Editar",
+  "finance.commissions.needAccount":
+    "Seleccione una cuenta/caja para la comisión.",
+  "finance.commissions.invalidAmount":
+    "Informe un valor válido y mayor que cero.",
+  "finance.commissions.invalidDate":
+    "Informe una fecha válida en formato AAAA-MM-DD.",
+};
+
+const LOCAL_DICTIONARIES: Record<Locale, Record<string, string>> = {
+  "pt-BR": ptBR,
+  "en-US": enUS,
+  "es-ES": esES,
+};
+
+export function financeTranslate(
+  locale: Locale,
+  key: string,
+  fallback?: string,
+): string {
+  return (
+    LOCAL_DICTIONARIES[locale]?.[key] ??
+    LOCAL_DICTIONARIES[DEFAULT_LOCALE]?.[key] ??
+    translate(locale, key, fallback)
+  );
+}

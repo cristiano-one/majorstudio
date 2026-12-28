@@ -50,7 +50,8 @@ class AiConversationResponse(BaseModel):
     id: UUID
     client_id: UUID | None
     client_name: str | None
-    phone: str
+    phone: str | None
+    channel: str = "WHATSAPP"
     status: ConversationStatus
     needs_approval: bool
     approval_note: str | None

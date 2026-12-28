@@ -8,7 +8,11 @@ from app.core.meta_signature import (
     verify_meta_signature,
     verify_meta_verify_token,
 )
-from app.core.whatsapp import WhatsAppCredentials, send_whatsapp_message
+from app.core.whatsapp import (
+    WhatsAppCredentials,
+    send_whatsapp_message,
+    send_whatsapp_template,
+)
 
 pytestmark = [pytest.mark.security]
 
@@ -23,6 +27,158 @@ async def test_meta_without_credentials_fails_safely(monkeypatch) -> None:
     monkeypatch.setattr(settings, "whatsapp_meta_token", "")
     monkeypatch.setattr(settings, "whatsapp_meta_phone_number_id", "")
     assert not await send_whatsapp_message(phone="5511999999999", text="oi")
+
+
+async def test_mock_provider_accepts_template(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "whatsapp_provider", "mock")
+    assert await send_whatsapp_template(
+        phone="5511999999999",
+        template_name="lembrete_agendamento",
+        language_code="pt_BR",
+        body_parameters=["Ana", "Corte"],
+    )
+
+
+async def test_template_requires_credentials_when_meta_provider(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "whatsapp_provider", "meta")
+    monkeypatch.setattr(settings, "whatsapp_meta_token", "")
+    monkeypatch.setattr(settings, "whatsapp_meta_phone_number_id", "")
+    assert not await send_whatsapp_template(
+        phone="5511999999999",
+        template_name="lembrete_agendamento",
+        language_code="pt_BR",
+    )
+
+
+async def test_template_payload_has_body_parameters_in_order(monkeypatch) -> None:
+    import app.core.whatsapp as whatsapp_module
+
+    _FakeAsyncClient.calls = []
+    monkeypatch.setattr(
+        whatsapp_module.httpx,
+        "AsyncClient",
+        _FakeAsyncClient,
+    )
+    sent = await send_whatsapp_template(
+        phone="5511999999999",
+        template_name="lembrete_agendamento",
+        language_code="pt_BR",
+        body_parameters=["Ana", "Corte"],
+        credentials=WhatsAppCredentials(
+            phone_number_id="123456",
+            access_token="token-da-clinica",
+        ),
+    )
+    assert sent
+    call = _FakeAsyncClient.calls[-1]
+    assert "123456/messages" in str(call["url"])
+    assert call["headers"] == {
+        "Authorization": "Bearer token-da-clinica",
+    }
+    assert call["json"] == {
+        "messaging_product": "whatsapp",
+        "to": "5511999999999",
+        "type": "template",
+        "template": {
+            "name": "lembrete_agendamento",
+            "language": {"code": "pt_BR"},
+            "components": [
+                {
+                    "type": "body",
+                    "parameters": [
+                        {"type": "text", "text": "Ana"},
+                        {"type": "text", "text": "Corte"},
+                    ],
+                }
+            ],
+        },
+    }
+
+
+async def test_template_payload_omits_components_without_parameters(
+    monkeypatch,
+) -> None:
+    import app.core.whatsapp as whatsapp_module
+
+    _FakeAsyncClient.calls = []
+    monkeypatch.setattr(
+        whatsapp_module.httpx,
+        "AsyncClient",
+        _FakeAsyncClient,
+    )
+    assert await send_whatsapp_template(
+        phone="5511999999999",
+        template_name="aviso",
+        language_code="pt_BR",
+        credentials=WhatsAppCredentials(
+            phone_number_id="123456",
+            access_token="token-da-clinica",
+        ),
+    )
+    payload = _FakeAsyncClient.calls[-1]["json"]
+    assert isinstance(payload, dict)
+    template = payload["template"]
+    assert isinstance(template, dict)
+    assert "components" not in template
+
+
+async def test_template_failure_logs_do_not_leak_pii(
+    monkeypatch,
+    caplog,
+) -> None:
+    import logging
+
+    import app.core.whatsapp as whatsapp_module
+
+    class _RejectedResponse:
+        is_success = False
+        status_code = 400
+
+    class _RejectingClient:
+        def __init__(self, *, timeout: float) -> None:
+            del timeout
+
+        async def __aenter__(self) -> "_RejectingClient":
+            return self
+
+        async def __aexit__(self, *args: object) -> None:
+            return None
+
+        async def post(
+            self,
+            url: str,
+            *,
+            headers: dict[str, str],
+            json: dict[str, object],
+        ) -> _RejectedResponse:
+            del url, headers, json
+            return _RejectedResponse()
+
+    monkeypatch.setattr(
+        whatsapp_module.httpx,
+        "AsyncClient",
+        _RejectingClient,
+    )
+    caplog.set_level(logging.WARNING)
+    sent = await send_whatsapp_template(
+        phone="5511999999999",
+        template_name="template_secreto",
+        language_code="pt_BR",
+        body_parameters=["Maria Secreta", "CPF 529.982.247-25"],
+        credentials=WhatsAppCredentials(
+            phone_number_id="123456",
+            access_token="token-da-clinica",
+        ),
+    )
+    assert not sent
+    for secret in (
+        "5511999999999",
+        "template_secreto",
+        "Maria Secreta",
+        "529.982.247-25",
+        "token-da-clinica",
+    ):
+        assert secret not in caplog.text
 
 
 def _signature(secret: str, body: bytes) -> str:

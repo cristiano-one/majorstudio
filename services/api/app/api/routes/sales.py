@@ -33,6 +33,7 @@ from app.models import (
     User,
     UserRole,
 )
+from app.modules.finance.service import CashRegisterConflictError
 from app.modules.fiscal.service import (
     FiscalValidationError,
     cancel_invoice,
@@ -67,6 +68,11 @@ def _map_error(exc: Exception) -> HTTPException:
         return HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Comanda não encontrada",
+        )
+    if isinstance(exc, CashRegisterConflictError):
+        return HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
         )
     return HTTPException(
         status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -359,7 +365,7 @@ async def close_sale_endpoint(
             body=body,
             today=_today(),
         )
-    except (SaleNotFoundError, SaleValidationError) as exc:
+    except (SaleNotFoundError, SaleValidationError, CashRegisterConflictError) as exc:
         raise _map_error(exc) from exc
     await record_audit(
         session,

@@ -62,7 +62,11 @@ class AiConversation(Base):
         nullable=True,
         index=True,
     )
-    phone: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
+    phone: Mapped[str | None] = mapped_column(
+        String(20),
+        nullable=True,
+        index=True,
+    )
     channel: Mapped[str] = mapped_column(
         String(30),
         nullable=False,
@@ -88,6 +92,11 @@ class AiConversation(Base):
         DateTime(timezone=True),
         nullable=False,
         server_default=func.now(),
+        index=True,
+    )
+    last_inbound_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
         index=True,
     )
     created_at: Mapped[datetime] = mapped_column(

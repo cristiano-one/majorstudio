@@ -11,6 +11,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.schemas.finance import (
     AccountBalanceResponse,
     CashFlowResponse,
+    CashRegisterCloseRequest,
+    CashRegisterOpenRequest,
+    CashRegisterSessionResponse,
     CommissionSummaryResponse,
     DreResponse,
     FinancialAccountCreateRequest,
@@ -32,14 +35,22 @@ from app.core.auth.dependencies import (
     get_tenant_session,
     require_roles,
 )
-from app.models import FinancialEntryStatus, TitheDelivery, UserRole
+from app.models import (
+    CashSessionStatus,
+    FinancialEntryStatus,
+    TitheDelivery,
+    UserRole,
+)
 from app.modules.finance.service import (
+    CashRegisterConflictError,
+    CashRegisterNotFoundError,
     FinanceConflictError,
     FinanceInUseError,
     FinanceNotFoundError,
     FinanceValidationError,
     account_balances,
     cash_flow,
+    close_cash_session,
     commission_summary,
     create_account,
     create_entry,
@@ -53,8 +64,10 @@ from app.modules.finance.service import (
     get_entry,
     list_account_options,
     list_accounts,
+    list_cash_sessions,
     list_entries,
     list_tithe_deliveries,
+    open_cash_session,
     sales,
     update_account,
     update_entry,
@@ -80,10 +93,20 @@ def _period(from_date: date, to_date: date) -> None:
 
 
 def _map_error(exc: Exception) -> HTTPException:
+    if isinstance(exc, CashRegisterNotFoundError):
+        return HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Caixa não encontrado",
+        )
     if isinstance(exc, FinanceNotFoundError):
         return HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Registro financeiro não encontrado",
+        )
+    if isinstance(exc, CashRegisterConflictError):
+        return HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
         )
     if isinstance(exc, FinanceConflictError):
         return HTTPException(
@@ -246,6 +269,7 @@ async def list_entries_endpoint(
         alias="status",
     ),
     account_id: UUID | None = Query(default=None),
+    cash_session_id: UUID | None = Query(default=None),
     principal: Principal = Depends(_require_manager),
     session: AsyncSession = Depends(get_tenant_session),
 ) -> list[FinancialEntryResponse]:
@@ -257,6 +281,7 @@ async def list_entries_endpoint(
         to_date=to_date,
         entry_status=entry_status,
         account_id=account_id,
+        cash_session_id=cash_session_id,
     )
 
 
@@ -279,7 +304,11 @@ async def create_entry_endpoint(
             created_by=principal.user_id,
             body=body,
         )
-    except (FinanceNotFoundError, FinanceValidationError) as exc:
+    except (
+        FinanceNotFoundError,
+        FinanceValidationError,
+        CashRegisterConflictError,
+    ) as exc:
         raise _map_error(exc) from exc
     await record_audit(
         session,
@@ -312,7 +341,11 @@ async def update_entry_endpoint(
             entry=entry,
             changes=body.model_dump(exclude_unset=True),
         )
-    except (FinanceNotFoundError, FinanceValidationError) as exc:
+    except (
+        FinanceNotFoundError,
+        FinanceValidationError,
+        CashRegisterConflictError,
+    ) as exc:
         raise _map_error(exc) from exc
     await record_audit(
         session,
@@ -340,7 +373,7 @@ async def delete_entry_endpoint(
     try:
         entry = await get_entry(session, entry_id)
         await delete_entry(session, entry=entry)
-    except FinanceNotFoundError as exc:
+    except (FinanceNotFoundError, CashRegisterConflictError) as exc:
         raise _map_error(exc) from exc
     await record_audit(
         session,
@@ -366,6 +399,111 @@ async def cash_flow_endpoint(
 ) -> CashFlowResponse:
     _period(from_date, to_date)
     return await cash_flow(session, from_date=from_date, to_date=to_date)
+
+
+@router.get(
+    "/cash-sessions",
+    response_model=list[CashRegisterSessionResponse],
+    summary="Lista sessões de abertura/fechamento de caixa",
+)
+async def list_cash_sessions_endpoint(
+    session_status: CashSessionStatus | None = Query(
+        default=None,
+        alias="status",
+    ),
+    account_id: UUID | None = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=200),
+    principal: Principal = Depends(_require_manager),
+    session: AsyncSession = Depends(get_tenant_session),
+) -> list[CashRegisterSessionResponse]:
+    return await list_cash_sessions(
+        session,
+        status_filter=session_status,
+        account_id=account_id,
+        limit=limit,
+    )
+
+
+@router.post(
+    "/cash-sessions",
+    response_model=CashRegisterSessionResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Abre uma sessão de caixa",
+)
+async def open_cash_session_endpoint(
+    body: CashRegisterOpenRequest,
+    request: Request,
+    principal: Principal = Depends(_require_manager),
+    session: AsyncSession = Depends(get_tenant_session),
+) -> CashRegisterSessionResponse:
+    try:
+        opened = await open_cash_session(
+            session,
+            tenant_id=principal.tenant_id,
+            actor_id=principal.user_id,
+            body=body,
+        )
+    except (
+        FinanceNotFoundError,
+        FinanceValidationError,
+        CashRegisterConflictError,
+    ) as exc:
+        raise _map_error(exc) from exc
+    await record_audit(
+        session,
+        tenant_id=principal.tenant_id,
+        actor=principal,
+        action="finance.cash_session.open",
+        resource_type="cash_register_session",
+        resource_id=opened.id,
+        ip_address=client_ip(request),
+        details={
+            "account_id": str(opened.account_id),
+            "opening_amount": str(opened.opening_amount),
+        },
+    )
+    return opened
+
+
+@router.post(
+    "/cash-sessions/{session_id}/close",
+    response_model=CashRegisterSessionResponse,
+    summary="Fecha uma sessão de caixa e apura sobra/quebra",
+)
+async def close_cash_session_endpoint(
+    session_id: UUID,
+    body: CashRegisterCloseRequest,
+    request: Request,
+    principal: Principal = Depends(_require_manager),
+    session: AsyncSession = Depends(get_tenant_session),
+) -> CashRegisterSessionResponse:
+    try:
+        closed = await close_cash_session(
+            session,
+            session_id=session_id,
+            actor_id=principal.user_id,
+            body=body,
+        )
+    except (
+        CashRegisterNotFoundError,
+        CashRegisterConflictError,
+    ) as exc:
+        raise _map_error(exc) from exc
+    await record_audit(
+        session,
+        tenant_id=principal.tenant_id,
+        actor=principal,
+        action="finance.cash_session.close",
+        resource_type="cash_register_session",
+        resource_id=closed.id,
+        ip_address=client_ip(request),
+        details={
+            "expected_amount": str(closed.expected_amount),
+            "counted_amount": str(closed.counted_amount),
+            "difference_amount": str(closed.difference_amount),
+        },
+    )
+    return closed
 
 
 @router.get(

@@ -79,6 +79,7 @@ def _system_prompt(
     intent: str,
     base_reply: str,
     vault: PiiVault | None = None,
+    channel: str = "WHATSAPP",
 ) -> str:
     def safe(value: str) -> str:
         return vault.redact_text(value) if vault is not None else value
@@ -90,11 +91,12 @@ def _system_prompt(
     agent_name = safe(tenant_settings.agent_name or "Sora")
     tenant_label = safe(tenant_name)
     tone = safe(tenant_settings.agent_tone or "acolhedor")
+    formato = "chat web" if channel.upper() == "WEB" else "WhatsApp"
     return (
         f"Você é {agent_name}, atendente virtual da "
         f"{tenant_label}.\n"
         f"Tom de voz: {tone}.\n"
-        "Responda em português do Brasil, em texto simples para WhatsApp, "
+        f"Responda em português do Brasil, em texto simples para {formato}, "
         "com no máximo 3 parágrafos curtos.\n\n"
         "REGRAS INVIOLÁVEIS:\n"
         "- Use somente fatos da RESPOSTA BASE e do CONHECIMENTO.\n"
@@ -142,6 +144,7 @@ async def compose_reply(
     redis: Redis | None = None,
     conversation_id: UUID | None = None,
     client: Client | None = None,
+    channel: str = "WHATSAPP",
 ) -> str | None:
     """Gera uma versão natural da resposta base; falha fechada para o motor."""
     if intent not in LLM_INTENTS or tenant_settings.ai_provider != "groq":
@@ -153,6 +156,8 @@ async def compose_reply(
     except ValueError:
         logger.error("Chave de IA inválida para o tenant")
         return None
+
+    scope = "web" if channel.upper() == "WEB" else "wa"
 
     booking_url: str | None = None
     if intent == "booking":
@@ -169,13 +174,13 @@ async def compose_reply(
                 vault = await PiiVault.load(
                     redis,
                     tenant_id=tenant_settings.tenant_id,
-                    scope="wa",
+                    scope=scope,
                     session_id=str(conversation_id),
                 )
             else:
                 vault = PiiVault.ephemeral(
                     tenant_id=tenant_settings.tenant_id,
-                    scope="wa",
+                    scope=scope,
                     session_id=str(conversation_id or "ephemeral"),
                 )
             register_client_entities(vault, client)
@@ -210,6 +215,7 @@ async def compose_reply(
                         intent=intent,
                         base_reply=prompt_base,
                         vault=vault,
+                        channel=channel,
                     ),
                 },
                 {"role": "user", "content": safe_user},

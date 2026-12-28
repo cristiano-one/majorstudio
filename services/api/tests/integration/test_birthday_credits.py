@@ -1,11 +1,12 @@
 """Créditos de aniversário: idempotência, RBAC e isolamento."""
 
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 import pytest
-from app.models import UserRole
+from app.db.rls import set_tenant_context
+from app.models import AiConversation, ConversationStatus, UserRole
 
 pytestmark = [pytest.mark.security, pytest.mark.integration]
 
@@ -49,6 +50,7 @@ async def _birthday_client(auth_client, token: str) -> dict[str, object]:
             "birth_date": (TODAY + timedelta(days=2))
             .replace(year=1995)
             .isoformat(),
+            "whatsapp_opt_in": True,
         },
     )
     assert response.status_code == 201, response.text
@@ -62,6 +64,28 @@ async def _set_credit_amount(auth_client, token: str, amount: str) -> None:
         json={"birthday_credit_amount": amount},
     )
     assert response.status_code == 200, response.text
+
+
+async def _seed_inbound(
+    session,
+    *,
+    tenant_id,
+    phone: str,
+    last_inbound_at: datetime | None,
+) -> None:
+    await set_tenant_context(session, tenant_id)
+    session.add(
+        AiConversation(
+            tenant_id=tenant_id,
+            phone=phone,
+            channel="WHATSAPP",
+            status=ConversationStatus.OPEN,
+            last_message_at=last_inbound_at or datetime.now(UTC),
+            last_inbound_at=last_inbound_at,
+        )
+    )
+    await session.commit()
+    await set_tenant_context(session, tenant_id)
 
 
 async def test_birthday_credits_are_idempotent(
@@ -99,6 +123,7 @@ async def test_birthday_credits_are_idempotent(
 async def test_birthday_notification_respects_lgpd_opt_out_and_pause(
     auth_client,
     tenant_users,
+    app_session,
     monkeypatch,
 ) -> None:
     owner = tenant_users.users[UserRole.OWNER]
@@ -109,6 +134,12 @@ async def test_birthday_notification_respects_lgpd_opt_out_and_pause(
     opted_out = await _birthday_client(auth_client, token)
     paused = await _birthday_client(auth_client, token)
     blocked = await _birthday_client(auth_client, token)
+    await _seed_inbound(
+        app_session,
+        tenant_id=tenant_users.tenant_id,
+        phone=str(opted_in["phone"]),
+        last_inbound_at=datetime.now(UTC) - timedelta(minutes=5),
+    )
     for client, payload in (
         (opted_out, {"whatsapp_opt_in": False}),
         (paused, {"automation_paused": True}),
@@ -139,6 +170,49 @@ async def test_birthday_notification_respects_lgpd_opt_out_and_pause(
     assert opted_out["phone"] not in sent
     assert paused["phone"] not in sent
     assert blocked["phone"] not in sent
+
+
+async def test_birthday_notification_skips_free_text_outside_window(
+    auth_client,
+    tenant_users,
+    app_session,
+    monkeypatch,
+) -> None:
+    owner = tenant_users.users[UserRole.OWNER]
+    token = await _login(auth_client, owner)
+    await _set_credit_amount(auth_client, token, "20.00")
+    client = await _birthday_client(auth_client, token)
+    expired = await _birthday_client(auth_client, token)
+    started_now = await _birthday_client(auth_client, token)
+    await _seed_inbound(
+        app_session,
+        tenant_id=tenant_users.tenant_id,
+        phone=str(expired["phone"]),
+        last_inbound_at=datetime.now(UTC) - timedelta(hours=25),
+    )
+    await _seed_inbound(
+        app_session,
+        tenant_id=tenant_users.tenant_id,
+        phone=str(started_now["phone"]),
+        last_inbound_at=datetime.now(UTC) - timedelta(minutes=5),
+    )
+    sent: list[str] = []
+
+    async def fake_send(*, phone: str, text: str, credentials: object) -> bool:
+        del text, credentials
+        sent.append(phone)
+        return True
+
+    from app.modules.ai import service as ai_service
+
+    monkeypatch.setattr(ai_service, "send_whatsapp_message", fake_send)
+
+    response = await auth_client.post(RUN, headers=_auth(token))
+    assert response.status_code == 200, response.text
+    assert response.json()["created"] == 3
+    assert client["phone"] not in sent
+    assert expired["phone"] not in sent
+    assert sent == [started_now["phone"]]
 
 
 async def test_birthday_credits_disabled_by_default(

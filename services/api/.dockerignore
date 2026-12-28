@@ -1,0 +1,31 @@
+# Ambiente virtual e caches Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+.dmypy.json
+
+# Testes e ferramentas de desenvolvimento (não entram na imagem de runtime)
+tests/
+.python-version
+
+# Segredos e arquivos locais (nunca enviar ao contexto de build)
+.env
+.env.*
+!.env.example
+.git/
+.gitignore
+.env.bak.*
+
+# Artefatos do Docker
+Dockerfile
+.dockerignore

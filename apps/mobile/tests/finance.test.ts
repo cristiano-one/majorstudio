@@ -2,8 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import {
   accountTypeLabel,
+  cashDifferenceKind,
+  cashDifferenceLabel,
+  cashSessionDifferenceText,
   categoriesForType,
   EXPENSE_CATEGORIES,
+  filterCashAccounts,
   financeCategoryLabel,
   financeEntryStatusLabel,
   financeEntryTypeLabel,
@@ -59,5 +63,29 @@ describe("finance helpers", () => {
     expect(financeEntryTypeLabel("INCOME")).toBe("Entrada");
     expect(accountTypeLabel("CASH")).toBe("Caixa");
     expect(accountTypeLabel("BANK")).toBe("Banco");
+  });
+
+  it("seleciona caixas físicos ativos e classifica sobra/quebra", () => {
+    expect(
+      filterCashAccounts([
+        { id: "1", name: "Caixa", type: "CASH", is_active: true },
+        { id: "2", name: "Inativo", type: "CASH", is_active: false },
+        { id: "3", name: "Banco", type: "BANK", is_active: true },
+      ]).map((account) => account.id),
+    ).toEqual(["1"]);
+    expect(cashDifferenceKind(null)).toBe("none");
+    expect(cashDifferenceKind("0.00")).toBe("zero");
+    expect(cashDifferenceKind("5.00")).toBe("positive");
+    expect(cashDifferenceKind("-5.00")).toBe("negative");
+    expect(cashDifferenceLabel("5.00")).toBe("Sobra");
+    expect(cashDifferenceLabel("-5.00")).toBe("Quebra");
+    expect(cashDifferenceLabel("0.00")).toBe("Sem diferença");
+    expect(cashDifferenceLabel("5.00", "en-US")).toBe("Overage");
+    expect(
+      cashSessionDifferenceText(
+        { difference_amount: "-10.25" },
+        (value) => `R$ ${value}`,
+      ),
+    ).toBe("− R$ 10.25");
   });
 });

@@ -318,6 +318,138 @@ export const ptBR: Record<string, string> = {
   "checkin.doneAt": "Check-in realizado às {time}.",
   "checkin.confirming": "Confirmando…",
   "checkin.confirm": "Confirmar que cheguei",
+
+  // Canal público PWA (/cliente)
+  "clinic.brandTag": "Atendimento online",
+  "clinic.loading": "Carregando a clínica…",
+  "clinic.notFoundTitle": "Clínica não encontrada ou indisponível",
+  "clinic.notFoundMessage":
+    "Confira o endereço ou peça um novo link para a clínica.",
+  "clinic.loadErrorTitle": "Não foi possível abrir a página da clínica",
+  "clinic.loadErrorFallback":
+    "Tente novamente em instantes ou fale com a clínica.",
+  "clinic.retry": "Tentar novamente",
+  "clinic.heroTitle": "O que você precisa hoje?",
+  "clinic.heroSubtitle":
+    "Escolha uma opção para agendar seu horário ou falar com a equipe.",
+  "clinic.bookOptionTitle": "Agendar horário",
+  "clinic.bookOptionDescription":
+    "Veja serviços, profissionais e horários disponíveis.",
+  "clinic.chatOptionTitle": "Conversar no chat",
+  "clinic.chatOptionDescription":
+    "Tire dúvidas e fale com a SORA IA ou com a equipe.",
+  "clinic.optionUnavailable": "Indisponível no momento",
+  "clinic.bookingDisabled":
+    "O agendamento online está indisponível no momento.",
+  "clinic.chatDisabled": "O chat está indisponível no momento.",
+  "clinic.footerNote":
+    "Seus dados são tratados com segurança, conforme a LGPD.",
+  "clinic.redirectingMagic": "Abrindo seus agendamentos…",
+  "clinic.continueMagic": "Continuar para meus agendamentos",
+  "clinic.backToClinic": "Voltar para a clínica",
+  "clinic.bookingTitle": "Agendar horário",
+  "clinic.bookingSubtitle":
+    "Escolha o serviço, o profissional e o melhor horário para você.",
+  "clinic.bookingNoServices":
+    "A clínica ainda não disponibilizou serviços para agendamento online.",
+  "clinic.phone": "Telefone / WhatsApp",
+  "clinic.phonePlaceholder": "(11) 99999-9999",
+  "clinic.phoneInvalid": "Informe um telefone válido com DDD.",
+  "clinic.consentLabel":
+    "Autorizo o contato da clínica sobre este agendamento e o tratamento dos meus dados conforme a LGPD.",
+  "clinic.lgpdNote":
+    "Usamos seus dados apenas para agendar e confirmar este atendimento, conforme a LGPD.",
+  "clinic.bookingFillRequired":
+    "Escolha serviço, profissional, data e horário, informe nome e telefone e aceite o aviso de privacidade.",
+  "clinic.bookingConflict":
+    "Esse horário acabou de ficar indisponível. Escolha outro horário.",
+  "clinic.bookingInvalid":
+    "Confira os dados informados e tente novamente.",
+  "clinic.bookingRateLimited":
+    "Muitas tentativas em pouco tempo. Aguarde alguns instantes e tente novamente.",
+  "clinic.bookingError":
+    "Não foi possível concluir o agendamento. Tente novamente.",
+  "clinic.bookingStepOf": "Etapa {current} de {total}",
+  "clinic.bookingSuccessTitle": "Horário reservado!",
+  "clinic.paymentPendingTitle": "Pague o sinal para confirmar",
+  "clinic.paymentPendingSubtitle":
+    "Escaneie o QR Code ou copie o código Pix. A confirmação libera o seu horário.",
+  "clinic.paymentPaid": "Pagamento confirmado.",
+  "clinic.confirmationLink": "Link de confirmação",
+  "clinic.copyLink": "Copiar link",
+  "clinic.linkCopied": "Link copiado",
+  "clinic.openLink": "Abrir link",
+  "clinic.confirmationTitle": "Seu agendamento",
+  "clinic.confirmationTag": "Confirmação de agendamento",
+  "clinic.confirmationSubtitle":
+    "Olá, {name}. Confira os detalhes do seu atendimento.",
+  "clinic.confirmationLoading": "Carregando agendamento…",
+  "clinic.confirmationNotFoundTitle":
+    "Agendamento não encontrado ou indisponível",
+  "clinic.confirmationNotFoundMessage":
+    "Confira o link ou fale com a clínica.",
+  "clinic.confirmationLoadError":
+    "Não foi possível carregar o agendamento. Tente novamente.",
+  "clinic.confirmPresence": "Confirmar presença",
+  "clinic.confirmedPresence": "Presença confirmada!",
+  "clinic.confirmPresenceError":
+    "Não foi possível confirmar a presença. Tente novamente.",
+  "clinic.client": "Cliente",
+  "clinic.chatTitle": "Conversar no chat",
+  "clinic.chatSubtitle": "Fale com a SORA IA ou com a equipe da clínica.",
+  "clinic.chatLoading": "Carregando conversa…",
+  "clinic.chatEmpty": "Envie uma mensagem para começar.",
+  "clinic.chatStatusOpen": "SORA IA",
+  "clinic.chatStatusHuman": "Atendimento humano",
+  "clinic.chatStatusClosed": "Conversa encerrada",
+  "clinic.chatClosedNote":
+    "Esta conversa foi encerrada. Se precisar de ajuda, agende um horário ou volte mais tarde.",
+  "clinic.chatRateLimited":
+    "Muitas mensagens em pouco tempo. Aguarde um instante e tente novamente.",
+  "clinic.chatSessionError":
+    "Não foi possível iniciar a conversa. Tente novamente.",
+  "clinic.chatSendError":
+    "Não foi possível enviar a mensagem. Tente novamente.",
+  "clinic.chatSessionRenewed":
+    "Sessão renovada. Envie sua mensagem novamente.",
+  "clinic.chatMessageTooLong":
+    "A mensagem deve ter até 2000 caracteres.",
+  "clinic.chatInputLabel": "Mensagem",
+  "clinic.chatInputPlaceholder": "Escreva sua mensagem…",
+  "clinic.chatSend": "Enviar",
+  "clinic.chatSending": "Enviando…",
+  "clinic.chatPrivacyNote":
+    "Use este chat apenas para dúvidas e agendamentos.",
+  "clinic.chatOpenBooking": "Agendar horário",
+  "clinic.chatOpenLink": "Abrir link",
+  "clinic.nextAppointmentTitle": "Meu próximo agendamento",
+  "clinic.lastAppointmentTitle": "Meu último agendamento",
+  "clinic.savedAppointmentHint":
+    "Toque para ver os detalhes e confirmar sua presença.",
+  "clinic.viewAppointment": "Ver detalhes",
+  "clinic.removeSavedAppointment": "Remover",
+  "pwa.installTitle": "Instalar o aplicativo",
+  "pwa.installDescription":
+    "Acesse a clínica direto da tela inicial, como um aplicativo.",
+  "pwa.installButton": "Instalar aplicativo",
+  "pwa.iosHint":
+    "No iPhone: toque em Compartilhar e depois em Adicionar à Tela de Início.",
+  "pwa.bookingTitle": "Acompanhe seu agendamento na tela inicial",
+  "pwa.bookingDescription":
+    "Adicione o atalho do Sora para abrir seu horário, confirmar presença e acompanhar as informações do atendimento.",
+  "pwa.bookingButton": "Adicionar à tela inicial",
+  "pwa.genericHint":
+    "Abra o menu do navegador e escolha “Instalar app” ou “Adicionar à tela inicial”.",
+  "pwa.dismiss": "Agora não",
+  "clinic.installGateTitle": "Adicionar o Sora à tela inicial?",
+  "clinic.installGateDescription":
+    "Para acompanhar seu agendamento e confirmar presença mais rápido, adicione o atalho do Sora à tela inicial. Você também pode continuar sem adicionar.",
+  "clinic.installGateAddAndContinue":
+    "Adicionar à tela inicial e continuar",
+  "clinic.installGateSkip": "Continuar sem adicionar",
+  "clinic.installGateContinueBooking": "Continuar para o agendamento",
+  "clinic.installGateIosSteps":
+    "No iPhone: toque em Compartilhar, escolha “Adicionar à Tela de Início” e depois abra o ícone do Sora. Você pode continuar o agendamento agora.",
 };
 
 export const enUS: Record<string, string> = {
@@ -640,6 +772,134 @@ export const enUS: Record<string, string> = {
   "checkin.doneAt": "Check-in completed at {time}.",
   "checkin.confirming": "Confirming…",
   "checkin.confirm": "Confirm I have arrived",
+
+  // Public PWA channel (/cliente)
+  "clinic.brandTag": "Online service",
+  "clinic.loading": "Loading the clinic…",
+  "clinic.notFoundTitle": "Clinic not found or unavailable",
+  "clinic.notFoundMessage":
+    "Check the address or ask the clinic for a new link.",
+  "clinic.loadErrorTitle": "Could not open the clinic page",
+  "clinic.loadErrorFallback":
+    "Try again in a moment or contact the clinic.",
+  "clinic.retry": "Try again",
+  "clinic.heroTitle": "How can we help today?",
+  "clinic.heroSubtitle":
+    "Choose an option to book your appointment or talk to the team.",
+  "clinic.bookOptionTitle": "Book an appointment",
+  "clinic.bookOptionDescription":
+    "See services, professionals and available times.",
+  "clinic.chatOptionTitle": "Chat with us",
+  "clinic.chatOptionDescription":
+    "Ask questions and talk to SORA AI or the team.",
+  "clinic.optionUnavailable": "Unavailable right now",
+  "clinic.bookingDisabled": "Online booking is unavailable right now.",
+  "clinic.chatDisabled": "Chat is unavailable right now.",
+  "clinic.footerNote":
+    "Your data is handled securely in accordance with privacy laws.",
+  "clinic.redirectingMagic": "Opening your appointments…",
+  "clinic.continueMagic": "Continue to my appointments",
+  "clinic.backToClinic": "Back to the clinic",
+  "clinic.bookingTitle": "Book an appointment",
+  "clinic.bookingSubtitle":
+    "Choose the service, professional and best time for you.",
+  "clinic.bookingNoServices":
+    "The clinic has not enabled online booking services yet.",
+  "clinic.phone": "Phone / WhatsApp",
+  "clinic.phonePlaceholder": "(555) 555-0123",
+  "clinic.phoneInvalid": "Enter a valid phone number with area code.",
+  "clinic.consentLabel":
+    "I authorize the clinic to contact me about this appointment and to process my data in accordance with privacy laws.",
+  "clinic.lgpdNote":
+    "We use your data only to book and confirm this appointment, in accordance with privacy laws.",
+  "clinic.bookingFillRequired":
+    "Choose service, professional, date and time, enter your name and phone and accept the privacy notice.",
+  "clinic.bookingConflict":
+    "That time was just taken. Please choose another time.",
+  "clinic.bookingInvalid":
+    "Check the information provided and try again.",
+  "clinic.bookingRateLimited":
+    "Too many attempts in a short time. Wait a moment and try again.",
+  "clinic.bookingError":
+    "Could not complete the booking. Please try again.",
+  "clinic.bookingStepOf": "Step {current} of {total}",
+  "clinic.bookingSuccessTitle": "Time slot reserved!",
+  "clinic.paymentPendingTitle": "Pay the deposit to confirm",
+  "clinic.paymentPendingSubtitle":
+    "Scan the QR code or copy the Pix code. Confirmation releases your time slot.",
+  "clinic.paymentPaid": "Payment confirmed.",
+  "clinic.confirmationLink": "Confirmation link",
+  "clinic.copyLink": "Copy link",
+  "clinic.linkCopied": "Link copied",
+  "clinic.openLink": "Open link",
+  "clinic.confirmationTitle": "Your appointment",
+  "clinic.confirmationTag": "Appointment confirmation",
+  "clinic.confirmationSubtitle":
+    "Hello, {name}. Check your appointment details below.",
+  "clinic.confirmationLoading": "Loading appointment…",
+  "clinic.confirmationNotFoundTitle":
+    "Appointment not found or unavailable",
+  "clinic.confirmationNotFoundMessage":
+    "Check the link or contact the clinic.",
+  "clinic.confirmationLoadError":
+    "Could not load the appointment. Please try again.",
+  "clinic.confirmPresence": "Confirm attendance",
+  "clinic.confirmedPresence": "Attendance confirmed!",
+  "clinic.confirmPresenceError":
+    "Could not confirm attendance. Please try again.",
+  "clinic.client": "Client",
+  "clinic.chatTitle": "Chat with us",
+  "clinic.chatSubtitle": "Talk to SORA AI or the clinic team.",
+  "clinic.chatLoading": "Loading conversation…",
+  "clinic.chatEmpty": "Send a message to get started.",
+  "clinic.chatStatusOpen": "SORA AI",
+  "clinic.chatStatusHuman": "Human service",
+  "clinic.chatStatusClosed": "Conversation closed",
+  "clinic.chatClosedNote":
+    "This conversation has been closed. If you need help, book an appointment or come back later.",
+  "clinic.chatRateLimited":
+    "Too many messages in a short time. Wait a moment and try again.",
+  "clinic.chatSessionError":
+    "Could not start the conversation. Please try again.",
+  "clinic.chatSendError": "Could not send the message. Please try again.",
+  "clinic.chatSessionRenewed":
+    "Session renewed. Please send your message again.",
+  "clinic.chatMessageTooLong":
+    "The message must be up to 2000 characters.",
+  "clinic.chatInputLabel": "Message",
+  "clinic.chatInputPlaceholder": "Write your message…",
+  "clinic.chatSend": "Send",
+  "clinic.chatSending": "Sending…",
+  "clinic.chatPrivacyNote":
+    "Use this chat only for questions and appointments.",
+  "clinic.chatOpenBooking": "Book an appointment",
+  "clinic.chatOpenLink": "Open link",
+  "clinic.nextAppointmentTitle": "My next appointment",
+  "clinic.lastAppointmentTitle": "My last appointment",
+  "clinic.savedAppointmentHint":
+    "Tap to see the details and confirm your attendance.",
+  "clinic.viewAppointment": "View details",
+  "clinic.removeSavedAppointment": "Remove",
+  "pwa.installTitle": "Install the app",
+  "pwa.installDescription":
+    "Access the clinic from your home screen like an app.",
+  "pwa.installButton": "Install app",
+  "pwa.iosHint": "On iPhone: tap Share and then Add to Home Screen.",
+  "pwa.bookingTitle": "Track your appointment from your home screen",
+  "pwa.bookingDescription":
+    "Add the Sora shortcut to open your appointment, confirm attendance and follow service updates.",
+  "pwa.bookingButton": "Add to home screen",
+  "pwa.genericHint":
+    "Open the browser menu and choose “Install app” or “Add to Home screen”.",
+  "pwa.dismiss": "Not now",
+  "clinic.installGateTitle": "Add Sora to your home screen?",
+  "clinic.installGateDescription":
+    "To track your appointment and confirm attendance faster, add the Sora shortcut to your home screen. You can also continue without adding.",
+  "clinic.installGateAddAndContinue": "Add to home screen and continue",
+  "clinic.installGateSkip": "Continue without adding",
+  "clinic.installGateContinueBooking": "Continue to booking",
+  "clinic.installGateIosSteps":
+    "On iPhone: tap Share, choose “Add to Home Screen”, then open the Sora icon. You can continue booking now.",
 };
 
 export const esES: Record<string, string> = {
@@ -972,4 +1232,135 @@ export const esES: Record<string, string> = {
   "checkin.doneAt": "Check-in realizado a las {time}.",
   "checkin.confirming": "Confirmando…",
   "checkin.confirm": "Confirmar que llegué",
+
+  // Canal público PWA (/cliente)
+  "clinic.brandTag": "Atención online",
+  "clinic.loading": "Cargando la clínica…",
+  "clinic.notFoundTitle": "Clínica no encontrada o no disponible",
+  "clinic.notFoundMessage":
+    "Revise la dirección o solicite un nuevo enlace a la clínica.",
+  "clinic.loadErrorTitle": "No se pudo abrir la página de la clínica",
+  "clinic.loadErrorFallback":
+    "Inténtelo de nuevo en unos instantes o hable con la clínica.",
+  "clinic.retry": "Intentar de nuevo",
+  "clinic.heroTitle": "¿Qué necesita hoy?",
+  "clinic.heroSubtitle":
+    "Elija una opción para reservar su horario o hablar con el equipo.",
+  "clinic.bookOptionTitle": "Reservar horario",
+  "clinic.bookOptionDescription":
+    "Vea servicios, profesionales y horarios disponibles.",
+  "clinic.chatOptionTitle": "Conversar en el chat",
+  "clinic.chatOptionDescription":
+    "Resuelva dudas y hable con SORA IA o con el equipo.",
+  "clinic.optionUnavailable": "No disponible en este momento",
+  "clinic.bookingDisabled":
+    "La reserva online no está disponible en este momento.",
+  "clinic.chatDisabled": "El chat no está disponible en este momento.",
+  "clinic.footerNote":
+    "Sus datos se tratan de forma segura, conforme a la LGPD.",
+  "clinic.redirectingMagic": "Abriendo sus citas…",
+  "clinic.continueMagic": "Continuar a mis citas",
+  "clinic.backToClinic": "Volver a la clínica",
+  "clinic.bookingTitle": "Reservar horario",
+  "clinic.bookingSubtitle":
+    "Elija el servicio, el profesional y el mejor horario para usted.",
+  "clinic.bookingNoServices":
+    "La clínica aún no habilitó servicios para reserva online.",
+  "clinic.phone": "Teléfono / WhatsApp",
+  "clinic.phonePlaceholder": "(11) 99999-9999",
+  "clinic.phoneInvalid": "Informe un teléfono válido con prefijo.",
+  "clinic.consentLabel":
+    "Autorizo el contacto de la clínica sobre esta cita y el tratamiento de mis datos conforme a la LGPD.",
+  "clinic.lgpdNote":
+    "Usamos sus datos solo para reservar y confirmar esta cita, conforme a la LGPD.",
+  "clinic.bookingFillRequired":
+    "Elija servicio, profesional, fecha y horario, informe nombre y teléfono y acepte el aviso de privacidad.",
+  "clinic.bookingConflict":
+    "Ese horario acaba de ocuparse. Elija otro horario.",
+  "clinic.bookingInvalid":
+    "Revise los datos informados e inténtelo de nuevo.",
+  "clinic.bookingRateLimited":
+    "Demasiados intentos en poco tiempo. Espere un momento e inténtelo de nuevo.",
+  "clinic.bookingError":
+    "No se pudo completar la reserva. Inténtelo de nuevo.",
+  "clinic.bookingStepOf": "Paso {current} de {total}",
+  "clinic.bookingSuccessTitle": "¡Horario reservado!",
+  "clinic.paymentPendingTitle": "Pague la señal para confirmar",
+  "clinic.paymentPendingSubtitle":
+    "Escanee el código QR o copie el código Pix. La confirmación libera su horario.",
+  "clinic.paymentPaid": "Pago confirmado.",
+  "clinic.confirmationLink": "Enlace de confirmación",
+  "clinic.copyLink": "Copiar enlace",
+  "clinic.linkCopied": "Enlace copiado",
+  "clinic.openLink": "Abrir enlace",
+  "clinic.confirmationTitle": "Su cita",
+  "clinic.confirmationTag": "Confirmación de cita",
+  "clinic.confirmationSubtitle":
+    "Hola, {name}. Revise los detalles de su cita.",
+  "clinic.confirmationLoading": "Cargando cita…",
+  "clinic.confirmationNotFoundTitle":
+    "Cita no encontrada o no disponible",
+  "clinic.confirmationNotFoundMessage":
+    "Revise el enlace o hable con la clínica.",
+  "clinic.confirmationLoadError":
+    "No se pudo cargar la cita. Inténtelo de nuevo.",
+  "clinic.confirmPresence": "Confirmar asistencia",
+  "clinic.confirmedPresence": "¡Asistencia confirmada!",
+  "clinic.confirmPresenceError":
+    "No se pudo confirmar la asistencia. Inténtelo de nuevo.",
+  "clinic.client": "Cliente",
+  "clinic.chatTitle": "Conversar en el chat",
+  "clinic.chatSubtitle": "Hable con SORA IA o con el equipo de la clínica.",
+  "clinic.chatLoading": "Cargando conversación…",
+  "clinic.chatEmpty": "Envíe un mensaje para comenzar.",
+  "clinic.chatStatusOpen": "SORA IA",
+  "clinic.chatStatusHuman": "Atención humana",
+  "clinic.chatStatusClosed": "Conversación cerrada",
+  "clinic.chatClosedNote":
+    "Esta conversación fue cerrada. Si necesita ayuda, reserve un horario o vuelva más tarde.",
+  "clinic.chatRateLimited":
+    "Demasiados mensajes en poco tiempo. Espere un momento e inténtelo de nuevo.",
+  "clinic.chatSessionError":
+    "No se pudo iniciar la conversación. Inténtelo de nuevo.",
+  "clinic.chatSendError":
+    "No se pudo enviar el mensaje. Inténtelo de nuevo.",
+  "clinic.chatSessionRenewed":
+    "Sesión renovada. Envíe su mensaje nuevamente.",
+  "clinic.chatMessageTooLong":
+    "El mensaje debe tener hasta 2000 caracteres.",
+  "clinic.chatInputLabel": "Mensaje",
+  "clinic.chatInputPlaceholder": "Escriba su mensaje…",
+  "clinic.chatSend": "Enviar",
+  "clinic.chatSending": "Enviando…",
+  "clinic.chatPrivacyNote": "Use este chat solo para dudas y citas.",
+  "clinic.chatOpenBooking": "Reservar horario",
+  "clinic.chatOpenLink": "Abrir enlace",
+  "clinic.nextAppointmentTitle": "Mi próxima cita",
+  "clinic.lastAppointmentTitle": "Mi última cita",
+  "clinic.savedAppointmentHint":
+    "Toque para ver los detalles y confirmar su asistencia.",
+  "clinic.viewAppointment": "Ver detalles",
+  "clinic.removeSavedAppointment": "Quitar",
+  "pwa.installTitle": "Instalar la aplicación",
+  "pwa.installDescription":
+    "Acceda a la clínica desde la pantalla de inicio, como una aplicación.",
+  "pwa.installButton": "Instalar aplicación",
+  "pwa.iosHint":
+    "En iPhone: toque Compartir y luego Añadir a pantalla de inicio.",
+  "pwa.bookingTitle": "Siga su cita desde la pantalla de inicio",
+  "pwa.bookingDescription":
+    "Agregue el acceso directo de Sora para abrir su horario, confirmar asistencia y seguir la información de la atención.",
+  "pwa.bookingButton": "Añadir a pantalla de inicio",
+  "pwa.genericHint":
+    "Abra el menú del navegador y elija “Instalar app” o “Añadir a pantalla de inicio”.",
+  "pwa.dismiss": "Ahora no",
+  "clinic.installGateTitle": "¿Añadir Sora a la pantalla de inicio?",
+  "clinic.installGateDescription":
+    "Para seguir su cita y confirmar asistencia más rápido, añada el acceso directo de Sora a la pantalla de inicio. También puede continuar sin añadir.",
+  "clinic.installGateAddAndContinue":
+    "Añadir a pantalla de inicio y continuar",
+  "clinic.installGateSkip": "Continuar sin añadir",
+  "clinic.installGateContinueBooking": "Continuar a la reserva",
+  "clinic.installGateIosSteps":
+    "En iPhone: toque Compartir, elija “Añadir a pantalla de inicio” y luego abra el ícono de Sora. Puede continuar la reserva ahora.",
 };

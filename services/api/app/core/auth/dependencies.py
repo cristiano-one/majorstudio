@@ -58,10 +58,15 @@ async def get_current_principal(
     except InvalidTokenError as exc:
         raise _unauthorized() from exc
 
-    if await redis.exists(denylist_key(payload.tenant_id, payload.jti)):
+    async with redis.pipeline(transaction=False) as pipeline:
+        pipeline.exists(denylist_key(payload.tenant_id, payload.jti))
+        pipeline.get(revoked_at_key(payload.tenant_id, payload.user_id))
+        results = await pipeline.execute()
+
+    if results[0]:
         raise _unauthorized()
 
-    revoked_at = await redis.get(revoked_at_key(payload.tenant_id, payload.user_id))
+    revoked_at = results[1]
     if revoked_at is not None and payload.issued_at_ms < int(revoked_at):
         raise _unauthorized()
 

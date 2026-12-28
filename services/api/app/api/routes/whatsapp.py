@@ -34,8 +34,11 @@ from app.models import (
     WhatsAppConnectionStatus,
     WhatsAppRegistrationStatus,
 )
-from app.modules.agenda.public_service import PublicBookingError
-from app.modules.ai.service import AiTenantNotFoundError, handle_tenant_message
+from app.modules.whatsapp.queue import (
+    WHATSAPP_INBOUND_JOB_TYPE,
+    build_inbound_job_id,
+    build_inbound_payload,
+)
 from app.modules.whatsapp.service import (
     WhatsAppAlreadyConnectedError,
     WhatsAppConnectionNotFoundError,
@@ -47,6 +50,7 @@ from app.modules.whatsapp.service import (
     test_connection_enabled,
 )
 from app.modules.whatsapp.webhook import parse_inbound_messages
+from app.workers.queue import enqueue_job
 
 logger = logging.getLogger(__name__)
 
@@ -297,6 +301,7 @@ async def receive_webhook_endpoint(
             detail="Payload inválido",
         ) from exc
 
+    enqueue_failed = False
     for message in parse_inbound_messages(payload):
         tenant_id = await resolve_tenant_id_by_phone_number_id(
             session,
@@ -306,24 +311,31 @@ async def receive_webhook_endpoint(
             logger.info("Webhook WhatsApp sem tenant para o phone_number_id")
             continue
         try:
-            await handle_tenant_message(
-                session,
+            await enqueue_job(
                 redis,
-                tenant_id=tenant_id,
-                phone=message.phone,
-                text=message.text,
-                external_id=message.external_id,
+                tenant_id,
+                WHATSAPP_INBOUND_JOB_TYPE,
+                build_inbound_payload(message),
+                job_id=build_inbound_job_id(
+                    message.phone_number_id,
+                    message.external_id,
+                ),
+                dedupe=True,
             )
-        except (AiTenantNotFoundError, PublicBookingError):
-            await session.rollback()
-            logger.info("Webhook WhatsApp ignorado para o tenant %s", tenant_id)
         except Exception:
-            await session.rollback()
+            enqueue_failed = True
             logger.exception(
-                "Falha ao processar webhook WhatsApp (message_id=%s)",
-                message.external_id,
+                "Falha ao enfileirar webhook WhatsApp do tenant %s",
+                tenant_id,
             )
 
-    # A Meta exige 200 rápido; falhas de um tenant não devem gerar retry em
-    # cascata para os demais.
+    if enqueue_failed:
+        # 503 sinaliza à Meta para reenviar; o dedupe evita duplicar as
+        # mensagens que já entraram na fila.
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Fila indisponível; tente novamente.",
+        )
+
+    # A Meta exige 200 rápido: o processamento (IA/envio) ocorre no worker.
     return {"status": "ok"}

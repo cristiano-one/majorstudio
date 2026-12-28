@@ -31,7 +31,11 @@ import { useI18n } from "../I18nProvider";
 import { interpolate } from "../i18n";
 import { useTheme } from "../ThemeProvider";
 
-export function AutomationsScreen() {
+export function AutomationsScreen({
+  onBack,
+}: {
+  onBack?: () => void;
+} = {}) {
   const { colors, ui } = useTheme();
   const { t, locale } = useI18n();
   const [rules, setRules] = useState<AutomationRule[]>([]);
@@ -197,6 +201,24 @@ export function AutomationsScreen() {
     >
       <View style={ui.header}>
         <View style={{ flex: 1 }}>
+          {onBack ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={onBack}
+              hitSlop={8}
+              style={{ alignSelf: "flex-start", marginBottom: 8 }}
+            >
+              <Text
+                style={{
+                  color: colors.primaryText,
+                  fontSize: 13,
+                  fontWeight: "700",
+                }}
+              >
+                {t("common.back", "← Voltar")}
+              </Text>
+            </Pressable>
+          ) : null}
           <Text style={ui.title}>{t("automations.title", "Automações")}</Text>
           <Text style={ui.subtitle}>
             {t(

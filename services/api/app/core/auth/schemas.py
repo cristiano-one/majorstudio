@@ -46,6 +46,8 @@ class MeResponse(BaseModel):
     full_name: str
     role: UserRole
     business_profile: BusinessProfile
+    capabilities: dict[str, bool]
+    terminology: dict[str, str]
     can_manage_ai_inbox: bool
     whatsapp_enabled: bool
 

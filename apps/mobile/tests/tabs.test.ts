@@ -4,6 +4,7 @@ import type { Me } from "../src/api";
 import {
   canAccessAutomations,
   canAccessFinance,
+  canAccessManagement,
   canAccessSales,
   canAccessTeam,
   getVisibleTabs,
@@ -38,45 +39,56 @@ describe("RBAC de abas", () => {
 
     expect(canAccessTeam(user({ role: "ADMIN" }))).toBe(true);
     expect(canAccessTeam(user({}))).toBe(false);
+
+    expect(canAccessManagement(user({ role: "OWNER" }))).toBe(true);
+    expect(canAccessManagement(user({ role: "ADMIN" }))).toBe(true);
+    expect(canAccessManagement(user({}))).toBe(false);
   });
 
-  it("monta as abas do owner com financeiro, comanda e automações", () => {
+  it("mantém a barra enxuta com o hub de gestão para owner", () => {
     const keys = getVisibleTabs(user({ role: "OWNER" })).map((tab) => tab.key);
     expect(keys).toEqual([
       "home",
-      "command",
       "agenda",
       "inbox",
-      "comanda",
-      "finance",
-      "automations",
       "clients",
-      "team",
+      "management",
+      "profile",
+    ]);
+    // Comanda, financeiro, automações e equipe migraram para o hub Gestão;
+    // comando segue acessível pelo atalho da Home.
+    expect(keys).not.toContain("command");
+  });
+
+  it("inclui o hub Gestão para admin", () => {
+    const keys = getVisibleTabs(user({ role: "ADMIN" })).map((tab) => tab.key);
+    expect(keys).toContain("management");
+    expect(keys).toEqual([
+      "home",
+      "agenda",
+      "inbox",
+      "clients",
+      "management",
       "profile",
     ]);
   });
 
-  it("inclui financeiro para admin mantendo comanda e automações", () => {
-    const keys = getVisibleTabs(user({ role: "ADMIN" })).map((tab) => tab.key);
-    expect(keys).toContain("comanda");
-    expect(keys).toContain("finance");
-    expect(keys).toContain("automations");
-    expect(keys).toContain("team");
-  });
-
-  it("respeita permissão de inbox para colaborador", () => {
+  it("respeita permissão de inbox para colaborador e oculta o hub", () => {
     const withoutInbox = getVisibleTabs(user({})).map((tab) => tab.key);
+    expect(withoutInbox).toEqual(["home", "agenda", "clients", "profile"]);
     expect(withoutInbox).not.toContain("inbox");
-    expect(withoutInbox).not.toContain("comanda");
-    expect(withoutInbox).not.toContain("automations");
-    expect(withoutInbox).not.toContain("finance");
-    expect(withoutInbox).not.toContain("team");
+    expect(withoutInbox).not.toContain("management");
 
     const withInbox = getVisibleTabs(
       user({ can_manage_ai_inbox: true }),
     ).map((tab) => tab.key);
-    expect(withInbox).toContain("inbox");
-    expect(withInbox).not.toContain("comanda");
-    expect(withInbox).not.toContain("finance");
+    expect(withInbox).toEqual([
+      "home",
+      "agenda",
+      "inbox",
+      "clients",
+      "profile",
+    ]);
+    expect(withInbox).not.toContain("management");
   });
 });

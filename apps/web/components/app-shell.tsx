@@ -11,7 +11,10 @@ import {
   getTenantSettings,
   logout,
   type Me,
+  type ProfileCapability,
+  type TenantSettings,
 } from "@/lib/api";
+import { hasCapability, terminologyFor } from "@/lib/profiles";
 import { buildThemeVariables } from "@/lib/theme";
 import { useTheme } from "@/components/theme-provider";
 import { useI18n } from "@/components/i18n-provider";
@@ -37,7 +40,35 @@ function navHintKey(href: string): string {
   return `navHint.${href.replace(/^\//, "").replaceAll("/", ".")}`;
 }
 
-const SECTIONS = [
+type NavChild = {
+  href: string;
+  label: string;
+  ownerOnly?: boolean;
+  titheOnly?: boolean;
+  cashRegisterOnly?: boolean;
+  whatsappOnly?: boolean;
+  capability?: ProfileCapability;
+  hint?: string;
+};
+
+type NavItem = {
+  href: string;
+  label: string;
+  icon: string;
+  manager: boolean;
+  inbox?: boolean;
+  ownerOnly?: boolean;
+  capability?: ProfileCapability;
+  hint?: string;
+  children?: NavChild[];
+};
+
+type NavSection = {
+  label: string;
+  items: NavItem[];
+};
+
+const SECTIONS: NavSection[] = [
   {
     label: "Visão geral",
     items: [{ href: "/dashboard", label: "Painel", icon: "◫", manager: false }],
@@ -67,6 +98,7 @@ const SECTIONS = [
         icon: "▤",
         manager: false,
         inbox: true,
+        capability: "waiting_room",
         hint: "Painel para TV com check-ins do dia, nomes abreviados e sem detalhes clínicos do procedimento.",
       },
       {
@@ -88,7 +120,11 @@ const SECTIONS = [
         manager: true,
         children: [
           { href: "/catalogo/servicos", label: "Serviços" },
-          { href: "/catalogo/pacotes", label: "Pacotes" },
+          {
+            href: "/catalogo/pacotes",
+            label: "Pacotes",
+            capability: "packages",
+          },
         ],
       },
       {
@@ -117,12 +153,29 @@ const SECTIONS = [
         label: "Assinaturas",
         icon: "☆",
         manager: true,
+        capability: "subscriptions",
         hint: "Planos recorrentes, assinantes, cotas de uso por ciclo e contratação pelo link público.",
         children: [
-          { href: "/assinaturas/assinantes", label: "Assinantes" },
-          { href: "/assinaturas/planos", label: "Planos" },
-          { href: "/assinaturas/contratar", label: "Contratar para cliente" },
-          { href: "/assinaturas/novo-plano", label: "Novo plano" },
+          {
+            href: "/assinaturas/assinantes",
+            label: "Assinantes",
+            capability: "subscriptions",
+          },
+          {
+            href: "/assinaturas/planos",
+            label: "Planos",
+            capability: "subscriptions",
+          },
+          {
+            href: "/assinaturas/contratar",
+            label: "Contratar para cliente",
+            capability: "subscriptions",
+          },
+          {
+            href: "/assinaturas/novo-plano",
+            label: "Novo plano",
+            capability: "subscriptions",
+          },
         ],
       },
       {
@@ -137,6 +190,12 @@ const SECTIONS = [
             label: "Fluxo de caixa",
             ownerOnly: true,
             hint: "Entradas e saídas efetivamente realizadas no período (regime de caixa).",
+          },
+          {
+            href: "/financeiro/caixa",
+            label: "Caixa do dia",
+            cashRegisterOnly: true,
+            hint: "Abre e fecha o caixa físico: fundo de troca, movimentos da sessão e apuração de sobra/quebra.",
           },
           {
             href: "/financeiro/dre",
@@ -250,6 +309,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Me | null>(null);
   const [theme, setTheme] = useState("#4f46e5");
   const [titheEnabled, setTitheEnabled] = useState(false);
+  const [cashRegisterEnabled, setCashRegisterEnabled] = useState(false);
   const [openMenus, setOpenMenus] = useState<Record<string, boolean>>({});
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
@@ -267,6 +327,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               if (active) {
                 setTheme(settings.theme_primary_color);
                 setTitheEnabled(settings.enable_tithe_and_offering);
+                setCashRegisterEnabled(settings.cash_register_enabled);
               }
             })
             .catch(() => {
@@ -304,8 +365,19 @@ export function AppShell({ children }: { children: ReactNode }) {
       const color = (event as CustomEvent<string>).detail;
       if (color) setTheme(color);
     }
+    function handleSettings(event: Event) {
+      const data = (event as CustomEvent<TenantSettings>).detail;
+      if (!data) return;
+      if (data.theme_primary_color) setTheme(data.theme_primary_color);
+      setTitheEnabled(data.enable_tithe_and_offering);
+      setCashRegisterEnabled(data.cash_register_enabled);
+    }
     window.addEventListener("sora-theme", handleTheme);
-    return () => window.removeEventListener("sora-theme", handleTheme);
+    window.addEventListener("sora-settings", handleSettings);
+    return () => {
+      window.removeEventListener("sora-theme", handleTheme);
+      window.removeEventListener("sora-settings", handleSettings);
+    };
   }, []);
 
   async function handleLogout() {
@@ -343,6 +415,22 @@ export function AppShell({ children }: { children: ReactNode }) {
   const isOwner = me.role === "OWNER";
   const whatsappEnabled = me.whatsapp_enabled;
   const style = buildThemeVariables(theme, resolvedTheme) as CSSProperties;
+  const terms = terminologyFor(me);
+  const customerPlural = t(
+    `terms.customer.plural.${terms.customer_term}`,
+    undefined,
+    t("nav.clientes"),
+  );
+  const servicePlural = t(
+    `terms.service.plural.${terms.service_term}`,
+    undefined,
+    t("nav.catalogo.servicos"),
+  );
+  const navLabel = (href: string, fallback: string): string => {
+    if (href === "/clientes") return customerPlural;
+    if (href === "/catalogo/servicos") return servicePlural;
+    return t(navKey(href), undefined, fallback);
+  };
 
   return (
     <div className="app-shell" style={style}>
@@ -360,11 +448,9 @@ export function AppShell({ children }: { children: ReactNode }) {
             const items = section.items.filter(
               (item) =>
                 (!item.manager || isManager) &&
-                (!("ownerOnly" in item) || !item.ownerOnly || isOwner) &&
-                (!("inbox" in item) ||
-                  !item.inbox ||
-                  isManager ||
-                  me.can_manage_ai_inbox),
+                (!item.ownerOnly || isOwner) &&
+                (!item.inbox || isManager || me.can_manage_ai_inbox) &&
+                (!item.capability || hasCapability(me, item.capability)),
             );
             if (items.length === 0) return null;
             return (
@@ -373,16 +459,10 @@ export function AppShell({ children }: { children: ReactNode }) {
                   {t(SECTION_KEYS[section.label] ?? "", undefined, section.label)}
                 </span>
                 {items.map((item) => {
-                  const children = "children" in item ? item.children : null;
-                  const itemLabel = t(
-                    navKey(item.href),
-                    undefined,
-                    item.label,
-                  );
+                  const children = item.children ?? null;
+                  const itemLabel = navLabel(item.href, item.label);
                   const rawItemHint =
-                    "hint" in item && typeof item.hint === "string"
-                      ? item.hint
-                      : undefined;
+                    typeof item.hint === "string" ? item.hint : undefined;
                   const itemHint = rawItemHint
                     ? t(navHintKey(item.href), undefined, rawItemHint)
                     : undefined;
@@ -429,19 +509,17 @@ export function AppShell({ children }: { children: ReactNode }) {
                             {children
                               .filter(
                                 (child) =>
-                                  (!("ownerOnly" in child) ||
-                                    !child.ownerOnly ||
-                                    isOwner) &&
-                                  (!("titheOnly" in child) ||
-                                    !child.titheOnly ||
-                                    titheEnabled) &&
-                                  (!("whatsappOnly" in child) ||
-                                    !child.whatsappOnly ||
-                                    whatsappEnabled),
+                                  (!child.ownerOnly || isOwner) &&
+                                  (!child.titheOnly || titheEnabled) &&
+                                  (!child.cashRegisterOnly ||
+                                    cashRegisterEnabled) &&
+                                  (!child.whatsappOnly ||
+                                    whatsappEnabled) &&
+                                  (!child.capability ||
+                                    hasCapability(me, child.capability)),
                               )
                               .map((child) => {
                                 const rawChildHint =
-                                  "hint" in child &&
                                   typeof child.hint === "string"
                                     ? child.hint
                                     : undefined;
@@ -452,9 +530,8 @@ export function AppShell({ children }: { children: ReactNode }) {
                                       rawChildHint,
                                     )
                                   : undefined;
-                                const childLabel = t(
-                                  navKey(child.href),
-                                  undefined,
+                                const childLabel = navLabel(
+                                  child.href,
                                   child.label,
                                 );
                                 return (
