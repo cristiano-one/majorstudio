@@ -13,6 +13,8 @@
 #
 # Uso:
 #   sudo -i ./infra/scripts/test-restore.sh
+#   sudo RESTORE_TAG=host-antigo ./infra/scripts/test-restore.sh
+#     (ao validar no servidor novo um backup gerado no servidor antigo)
 # ==============================================================================
 
 set -Eeuo pipefail
@@ -24,8 +26,10 @@ source "$SCRIPT_DIR/common.sh"
 RESTIC_ENV_FILE="${RESTIC_ENV_FILE:-/root/.restic-env}"
 CONTAINER="sora-restore-test"
 HOSTNAME_TAG="$(hostname -s 2>/dev/null || echo 'sora-server')"
+RESTORE_TAG="${RESTORE_TAG:-$HOSTNAME_TAG}"
 
 require_root
+require_env_file
 
 [ -f "$RESTIC_ENV_FILE" ] || die "arquivo $RESTIC_ENV_FILE não encontrado (veja infra/scripts/restic-env.example)."
 # shellcheck source=/dev/null
@@ -54,17 +58,29 @@ fail() {
   exit 1
 }
 
-log "== 1/4 Localizando o último dump no restic =="
-DUMP_PATH="$(restic ls latest --tag "$HOSTNAME_TAG" 2>/dev/null \
+log "== 1/5 Localizando e conferindo o conteúdo do último snapshot ($RESTORE_TAG) =="
+SNAPSHOT_LIST="$(restic ls latest --tag "$RESTORE_TAG" 2>/dev/null || true)"
+[ -n "$SNAPSHOT_LIST" ] || fail "snapshot não encontrado para a tag $RESTORE_TAG."
+DUMP_PATH="$(printf '%s\n' "$SNAPSHOT_LIST" \
   | grep -E '/backups/postgres/sora-[0-9]{8}-[0-9]{6}\.dump$' | head -n1)"
-[ -n "$DUMP_PATH" ] || fail "dump não encontrado no último snapshot de $HOSTNAME_TAG."
+[ -n "$DUMP_PATH" ] || fail "dump PostgreSQL não encontrado no último snapshot de $RESTORE_TAG."
+printf '%s\n' "$SNAPSHOT_LIST" | grep -qE '(^|/)\.env$' \
+  || fail ".env não encontrado no snapshot (backup incompleto)."
+printf '%s\n' "$SNAPSHOT_LIST" | grep -qE '/infra(/|$)' \
+  || fail "diretório infra/ não encontrado no snapshot (backup incompleto)."
+STORAGE_PROVIDER="$(env_get STORAGE_PROVIDER)"
+STORAGE_BUCKET="$(env_get STORAGE_BUCKET)"
+if [ "$STORAGE_PROVIDER" = "s3" ] && [ -n "$STORAGE_BUCKET" ]; then
+  printf '%s\n' "$SNAPSHOT_LIST" | grep -qE '/backups/storage-snapshot/?$' \
+    || fail "snapshot de storage não encontrado (backup incompleto)."
+fi
 
-log "== 2/4 Baixando $DUMP_PATH =="
-restic dump latest --tag "$HOSTNAME_TAG" "$DUMP_PATH" > "$WORK_DIR/sora.dump" \
+log "== 2/5 Baixando $DUMP_PATH =="
+restic dump latest --tag "$RESTORE_TAG" "$DUMP_PATH" > "$WORK_DIR/sora.dump" \
   || fail "restic dump"
 [ -s "$WORK_DIR/sora.dump" ] || fail "dump vazio."
 
-log "== 3/4 Restaurando em PostgreSQL efêmero =="
+log "== 3/5 Restaurando em PostgreSQL efêmero =="
 docker run -d --name "$CONTAINER" -e POSTGRES_PASSWORD=test postgres:16-alpine >/dev/null
 for _ in $(seq 1 30); do
   docker exec "$CONTAINER" pg_isready -U postgres >/dev/null 2>&1 && break
@@ -76,7 +92,7 @@ docker exec "$CONTAINER" createdb -U postgres sora
 docker exec -i "$CONTAINER" pg_restore -U postgres -d sora --no-owner \
   < "$WORK_DIR/sora.dump" || fail "pg_restore retornou erro"
 
-log "== 4/4 Validando contagens =="
+log "== 4/5 Validando contagens =="
 TENANTS="$(docker exec "$CONTAINER" psql -U postgres -d sora -tAc "SELECT count(*) FROM tenants;" | tr -dc '0-9')"
 USERS="$(docker exec "$CONTAINER" psql -U postgres -d sora -tAc "SELECT count(*) FROM users;" | tr -dc '0-9')"
 CLIENTS="$(docker exec "$CONTAINER" psql -U postgres -d sora -tAc "SELECT count(*) FROM clients;" | tr -dc '0-9')"
@@ -84,4 +100,5 @@ CLIENTS="$(docker exec "$CONTAINER" psql -U postgres -d sora -tAc "SELECT count(
 [ "${TENANTS:-0}" -gt 0 ] || fail "tenants vazio ($TENANTS)"
 [ "${USERS:-0}" -gt 0 ] || fail "users vazio ($USERS)"
 
-notify "✅ Teste de restore OK ($HOSTNAME_TAG): $TENANTS tenants, $USERS users, ${CLIENTS:-0} clients."
+log "== 5/5 Verificação concluída =="
+notify "✅ Teste de restore OK ($HOSTNAME_TAG/$RESTORE_TAG): $TENANTS tenants, $USERS users, ${CLIENTS:-0} clients."

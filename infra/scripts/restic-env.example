@@ -13,7 +13,12 @@
 #   - Linode Objects:         s3:https://br-gru-1.linodeobjects.com/<bucket>/<caminho>
 #
 # RESTIC_PASSWORD é EXCLUSIVA deste repositório de backup: sem ela, nada é
-# restaurado. Não reutilize senhas do .env da aplicação.
+# restaurado. Não reutilize senhas do .env da aplicação. Guarde este arquivo
+# (ou ao menos a senha + chaves) em um cofre de senhas FORA do servidor.
+#
+# Para Oracle Cloud / objeto externo, o repositório pode ser:
+#   Oracle Object Storage (S3 compatibility API), Cloudflare R2, Backblaze B2,
+#   AWS S3 ou qualquer endpoint S3-compatible.
 # ==============================================================================
 
 export RESTIC_REPOSITORY="s3:https://CHANGE_ME/bucket/sora-backups"

@@ -53,25 +53,36 @@ class StorageGrant:
 
 
 class S3Storage:
-    """Adaptador S3-compatível (AWS S3 / Cloudflare R2 / MinIO)."""
+    """Adaptador S3-compatível (AWS S3 / R2 / SeaweedFS / MinIO)."""
 
     def __init__(self, *, bucket: str | None = None, region: str | None = None) -> None:
         self.bucket = bucket or settings.storage_bucket
+        client_config = Config(
+            signature_version="s3v4",
+            s3={"addressing_style": "path"},
+        )
+        client_kwargs = {
+            "region_name": region or settings.storage_region,
+            "aws_access_key_id": settings.storage_access_key_id,
+            "aws_secret_access_key": settings.storage_secret_access_key,
+            "config": client_config,
+        }
         self._client = boto3.client(
             "s3",
-            region_name=region or settings.storage_region,
             endpoint_url=settings.storage_endpoint or None,
-            aws_access_key_id=settings.storage_access_key_id,
-            aws_secret_access_key=settings.storage_secret_access_key,
-            config=Config(
-                signature_version="s3v4",
-                s3={"addressing_style": "path"},
-            ),
+            **client_kwargs,
+        )
+        public_endpoint = settings.storage_public_endpoint.strip().rstrip("/")
+        internal_endpoint = (settings.storage_endpoint or "").strip().rstrip("/")
+        self._presign_client = (
+            boto3.client("s3", endpoint_url=public_endpoint, **client_kwargs)
+            if public_endpoint and public_endpoint != internal_endpoint
+            else self._client
         )
 
     def presign_upload(self, key: str, content_type: str, expires_in: int) -> str:
         return str(
-            self._client.generate_presigned_url(
+            self._presign_client.generate_presigned_url(
                 "put_object",
                 Params={
                     "Bucket": self.bucket,
@@ -84,7 +95,7 @@ class S3Storage:
 
     def presign_download(self, key: str, expires_in: int) -> str:
         return str(
-            self._client.generate_presigned_url(
+            self._presign_client.generate_presigned_url(
                 "get_object",
                 Params={"Bucket": self.bucket, "Key": key},
                 ExpiresIn=expires_in,

@@ -104,6 +104,9 @@ x-api-env: &api-env
   STORAGE_BUCKET: ${STORAGE_BUCKET:-sora-private}
   STORAGE_REGION: ${STORAGE_REGION:-us-east-1}
   STORAGE_ENDPOINT: ${STORAGE_ENDPOINT:-http://seaweedfs:8333}
+  # URLs pré-assinadas entregues ao celular/navegador usam o host público
+  # storage.<dominio> (Traefik -> SeaweedFS), nunca o hostname interno Docker.
+  STORAGE_PUBLIC_ENDPOINT: ${STORAGE_PUBLIC_ENDPOINT:-https://storage.${DOMAIN_BASE}}
   STORAGE_ACCESS_KEY_ID: ${STORAGE_ACCESS_KEY_ID:?STORAGE_ACCESS_KEY_ID is required}
   STORAGE_SECRET_ACCESS_KEY: ${STORAGE_SECRET_ACCESS_KEY:?STORAGE_SECRET_ACCESS_KEY is required}
   STORAGE_PRESIGNED_URL_TTL_SECONDS: ${STORAGE_PRESIGNED_URL_TTL_SECONDS:-60}
@@ -293,7 +296,21 @@ services:
       - ../seaweedfs/entrypoint.sh:/etc/seaweedfs/entrypoint.sh:ro
     entrypoint: ["/bin/sh", "/etc/seaweedfs/entrypoint.sh"]
     networks:
+      - edge
       - internal
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: sora_edge
+      # S3 privado para URLs pré-assinadas de anexos no celular/web.
+      # Credenciais/assinatura SigV4 continuam obrigatórias (acesso anônimo negado).
+      traefik.http.routers.sora-storage.rule: Host(`storage.${DOMAIN_BASE}`)
+      traefik.http.routers.sora-storage.entrypoints: websecure
+      traefik.http.routers.sora-storage.priority: "100"
+      traefik.http.routers.sora-storage.tls: "true"
+      traefik.http.routers.sora-storage.tls.certresolver: le
+      traefik.http.routers.sora-storage.middlewares: sec-headers@file,api-rate-limit@file
+      traefik.http.routers.sora-storage.service: sora-storage
+      traefik.http.services.sora-storage.loadbalancer.server.port: "8333"
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8333/readyz"]
       interval: 10s
