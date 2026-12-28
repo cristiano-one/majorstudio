@@ -249,6 +249,9 @@ else
   ENC_KEY="$(gen_alnum 64)"
   WEBHOOK_SECRET="$(gen_alnum 48)"
   VERIFY_TOKEN="$(gen_alnum 32)"
+  INTERNAL_TOKEN="$(gen_alnum 48)"
+  STORAGE_KEY="sora_storage"
+  STORAGE_SECRET="$(gen_alnum 48)"
   PG_USER="sora"
   PG_APP_USER="sora_app"
   PG_DB="sora"
@@ -292,31 +295,47 @@ JWT_SECRET_KEY=$JWT_SECRET
 JWT_ALGORITHM=HS256
 JWT_ACCESS_TOKEN_EXPIRE_MINUTES=15
 JWT_REFRESH_TOKEN_EXPIRE_DAYS=7
+# Token interno dos endpoints internos (X-Internal-Token) — gerado automaticamente.
+INTERNAL_API_TOKEN=$INTERNAL_TOKEN
+# Console master /sistema: vazio por padrão (rota responde 503).
+# Preencha manualmente se quiser habilitar; o bootstrap não gera essa senha.
+SYSTEM_ADMIN_PASSWORD=
 
+# WhatsApp Embedded Signup / Tech Provider (Meta).
+# Preencha APP_ID/APP_SECRET/CONFIG_ID após criar o app na Meta.
+# WHATSAPP_TEST_NUMBER_ENABLED não é habilitado em produção.
 WHATSAPP_ENABLED=true
 WHATSAPP_PROVIDER=meta
-WHATSAPP_PHONE_NUMBER_ID=
-WHATSAPP_ACCESS_TOKEN=
+WHATSAPP_GRAPH_VERSION=v27.0
+WHATSAPP_APP_ID=
+WHATSAPP_APP_SECRET=
+WHATSAPP_CONFIG_ID=
 WHATSAPP_VERIFY_TOKEN=$VERIFY_TOKEN
 
+# Chaves de IA são configuradas por tenant na UI; não são geradas pelo bootstrap.
 AI_PROVIDER=openai
 AI_MODEL=gpt-4o-mini
 AI_API_KEY=
 WHISPER_PROVIDER=groq
 WHISPER_API_KEY=
 
+# Pagamentos permanecem em modo mock nesta fase (Pix real ainda não integrado).
 PAYMENT_PROVIDER=mock
 PAYMENT_API_KEY=
 PAYMENT_WEBHOOK_SECRET=$WEBHOOK_SECRET
 
+# Storage privado self-contained (SeaweedFS interno; bucket criado no startup).
 STORAGE_PROVIDER=s3
-STORAGE_BUCKET=
-STORAGE_REGION=auto
-STORAGE_ENDPOINT=
-STORAGE_ACCESS_KEY_ID=
-STORAGE_SECRET_ACCESS_KEY=
+STORAGE_BUCKET=sora-private
+STORAGE_REGION=us-east-1
+STORAGE_ENDPOINT=http://seaweedfs:8333
+# Opcional: endpoint do backup no host (vazio = rewrite seaweedfs -> 127.0.0.1).
+STORAGE_BACKUP_ENDPOINT=
+STORAGE_ACCESS_KEY_ID=$STORAGE_KEY
+STORAGE_SECRET_ACCESS_KEY=$STORAGE_SECRET
 STORAGE_PRESIGNED_URL_TTL_SECONDS=60
 
+EMAIL_PROVIDER=smtp
 SMTP_HOST=
 SMTP_PORT=587
 SMTP_USER=
@@ -329,7 +348,7 @@ EOF
 
   install -m 600 -o "$DEPLOY_USER" -g "$DEPLOY_USER" "$ENV_TMP" "$ENV_PATH"
   rm -f "$ENV_TMP"
-  unset PG_PASS PG_APP_PASS REDIS_PASS JWT_SECRET APP_SECRET ENC_KEY WEBHOOK_SECRET VERIFY_TOKEN
+  unset PG_PASS PG_APP_PASS REDIS_PASS JWT_SECRET APP_SECRET ENC_KEY WEBHOOK_SECRET VERIFY_TOKEN INTERNAL_TOKEN STORAGE_KEY STORAGE_SECRET
   log "Segredos gravados em $ENV_PATH (chmod 600). Valores não exibidos."
 fi
 
@@ -376,19 +395,25 @@ cat <<EOF
       app.$DOMAIN
       *.$DOMAIN   (opcional: subdomínio por clínica)
 
- 2. GHCR (se os pacotes forem privados):
+ 2. Revise $ENV_PATH e preencha integrações manuais:
+      SMTP_HOST/SMTP_USER/SMTP_PASSWORD (EMAIL_PROVIDER=smtp já ativo)
+      WHATSAPP_APP_ID/WHATSAPP_APP_SECRET/WHATSAPP_CONFIG_ID
+      SYSTEM_ADMIN_PASSWORD (opcional; necessário p/ console master /sistema)
+      STORAGE_* aponta para o SeaweedFS interno (bucket sora-private criado no startup)
+
+ 3. GHCR (se os pacotes forem privados):
       crie um PAT com read:packages e salve em $DEPLOY_PATH/.ghcr-token
       chmod 600 $DEPLOY_PATH/.ghcr-token
 
- 3. GitHub > Settings > Secrets and variables > Actions (ambiente develop):
+ 4. GitHub > Settings > Secrets and variables > Actions (ambiente develop):
       DEV_DEPLOY_HOST, DEV_DEPLOY_USER, DEV_DEPLOY_SSH_KEY,
       DEV_DEPLOY_PORT (opcional), DEV_DEPLOY_PATH (opcional),
       DEV_DEPLOY_KNOWN_HOSTS (recomendado)
 
- 4. Primeiro deploy:
+ 5. Primeiro deploy:
       sudo -u $DEPLOY_USER bash $DEPLOY_PATH/infra/scripts/deploy.sh
 
- 5. Backup offsite (restic):
+ 6. Backup offsite (restic):
       preencha /root/.restic-env e rode: restic init
       depois teste: sudo -i $DEPLOY_PATH/infra/scripts/backup.sh
 
