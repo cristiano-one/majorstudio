@@ -184,6 +184,26 @@ ufw allow 80/tcp comment 'HTTP'
 ufw allow 443/tcp comment 'HTTPS'
 ufw --force enable
 
+# Oracle Cloud (Always Free/OCI) Ubuntu images trazem regras iptables
+# persistentes que podem bloquear 80/443 mesmo com UFW habilitado.
+# Detecta OCI e adiciona regras explícitas no topo do INPUT, persistindo.
+if cat /sys/class/dmi/id/chassis_asset_tag /sys/class/dmi/id/sys_vendor \
+    /sys/class/dmi/id/product_name 2>/dev/null | grep -qiE 'oracle|oci'; then
+  log "Oracle Cloud detectado: adicionando regras iptables para 80/443..."
+  if command -v iptables >/dev/null 2>&1; then
+    for port in 80 443; do
+      iptables -C INPUT -p tcp --dport "$port" -m state --state NEW -j ACCEPT 2>/dev/null \
+        || iptables -I INPUT 1 -p tcp --dport "$port" -m state --state NEW -j ACCEPT
+    done
+  fi
+  if command -v netfilter-persistent >/dev/null 2>&1; then
+    netfilter-persistent save >/dev/null 2>&1 || true
+  elif [ -d /etc/iptables ] && command -v iptables-save >/dev/null 2>&1; then
+    iptables-save > /etc/iptables/rules.v4
+  fi
+  log "AVISO Oracle: libere também TCP 22, 80 e 443 no Security List/NSG da VCN (Ingress)."
+fi
+
 # ------------------------------------------------------------------------------
 # fail2ban e atualizações de segurança automáticas
 # ------------------------------------------------------------------------------
@@ -331,6 +351,9 @@ STORAGE_REGION=us-east-1
 STORAGE_ENDPOINT=http://seaweedfs:8333
 # Opcional: endpoint do backup no host (vazio = rewrite seaweedfs -> 127.0.0.1).
 STORAGE_BACKUP_ENDPOINT=
+# Opcional para S3 externo: endpoint público das URLs pré-assinadas.
+# Vazio no compose self-hosted = https://storage.$DOMAIN.
+STORAGE_PUBLIC_ENDPOINT=
 STORAGE_ACCESS_KEY_ID=$STORAGE_KEY
 STORAGE_SECRET_ACCESS_KEY=$STORAGE_SECRET
 STORAGE_PRESIGNED_URL_TTL_SECONDS=60
@@ -365,11 +388,12 @@ fi
 # Backup diário (cron)
 # ------------------------------------------------------------------------------
 if [ "$ENABLE_BACKUP_CRON" -eq 1 ]; then
-  log "Instalando cron diário de backup (03:15)..."
+  log "Instalando cron diário de backup (03:15) e teste mensal de restore..."
   cat > /etc/cron.d/sora-backup <<EOF
 SHELL=/bin/bash
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 15 3 * * * root cd $DEPLOY_PATH && ./infra/scripts/backup.sh >> /var/log/sora-backup.log 2>&1
+5 4 1-7 * * root [ "\$(date +\%u)" = "7" ] && cd $DEPLOY_PATH && ./infra/scripts/test-restore.sh >> /var/log/sora-test-restore.log 2>&1
 EOF
   chmod 644 /etc/cron.d/sora-backup
 fi
@@ -393,6 +417,7 @@ cat <<EOF
       $DOMAIN
       api.$DOMAIN
       app.$DOMAIN
+      storage.$DOMAIN  (obrigatório p/ anexos no celular e no web)
       *.$DOMAIN   (opcional: subdomínio por clínica)
 
  2. Revise $ENV_PATH e preencha integrações manuais:
@@ -415,7 +440,13 @@ cat <<EOF
 
  6. Backup offsite (restic):
       preencha /root/.restic-env e rode: restic init
-      depois teste: sudo -i $DEPLOY_PATH/infra/scripts/backup.sh
+      depois valide: sudo -i $DEPLOY_PATH/infra/scripts/backup.sh
+      e teste o restore: sudo -i $DEPLOY_PATH/infra/scripts/test-restore.sh
+      Guarde RESTIC_PASSWORD/credenciais do bucket FORA do servidor (cofre/senhas).
+
+ 7. Oracle Cloud Always Free:
+      libere TCP 22/80/443 no Security List/NSG da VCN e use IP público reservado;
+      veja docs/plan/oracle-always-free.md e docs/plan/migracao-servidor.md.
 
  Observação: o usuário $DEPLOY_USER precisa reconectar para usar o Docker
  sem sudo (grupo docker).

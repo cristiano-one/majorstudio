@@ -44,6 +44,8 @@ feature/* ──PR──> develop ──PR──> main
 | Deploy (dev/CLI) | `infra/scripts/deploy.sh` |
 | Troca de domínio (DNS + rollback) | `infra/scripts/change-domain.sh` |
 | Backup / Restore | `infra/scripts/backup.sh`, `restore.sh`, `test-restore.sh`, `backup-postgres.sh` |
+| Runbook Oracle Always Free | [`docs/plan/oracle-always-free.md`](../docs/plan/oracle-always-free.md) |
+| Runbook de migração de servidor/DNS | [`docs/plan/migracao-servidor.md`](../docs/plan/migracao-servidor.md) |
 | CI/CD | `.github/workflows/pipeline.yml` |
 
 > **Supply chain:** as actions usam tags de major (`@v4`). Para produção rígida, fixe cada action em um commit SHA.
@@ -67,12 +69,14 @@ Internet
 └──────────┘  └───────────┘  └───────────┘
 ```
 
-- **PostgreSQL, Redis e SeaweedFS não publicam portas públicas** — acessíveis apenas
-  pela rede interna. O SeaweedFS (modo `mini` com S3) publica somente
-  `127.0.0.1:8333` em loopback para o backup do host via `rclone`; console,
-  filer e admin não são expostos.
+- **PostgreSQL e Redis não publicam portas públicas** — acessíveis apenas
+  pela rede interna. O **SeaweedFS** (`sora_internal` + `sora_edge`) expõe
+  somente o S3 autenticado em `https://storage.<domínio>` via Traefik (para
+  URLs pré-assinadas de anexos no celular/web) e `127.0.0.1:8333` em loopback
+  para o backup do host via `rclone`; console, filer e admin não são expostos.
 - **Traefik** é o único serviço exposto (80/443).
-- API em `api.<domínio>` e Web em `app.<domínio>`.
+- API em `api.<domínio>`, Web em `app.<domínio>` e Storage em
+  `storage.<domínio>` (S3 privado com assinatura SigV4; acesso anônimo negado).
 - `worker` (fila Redis) e `scheduler` (aniversários + automações) ficam apenas
   na rede `sora_internal` e sobem junto com a stack (sem cron externo).
 - O entrypoint do `seaweedfs` gera o config S3 a partir de `STORAGE_*` e cria o
@@ -152,7 +156,10 @@ O script é **idempotente** e executa:
 1. Instala Docker, Compose plugin, UFW, fail2ban e atualizações automáticas.
 2. Configura `/swapfile` de 2 GB (ajustável com `--swap-size`) e tuning de kernel (`vm.swappiness=10`, `vm.overcommit_memory=1`).
 3. Cria o usuário de deploy (`sora`) e replica a chave SSH autorizada do root.
-4. Firewall liberando **apenas** SSH, 80 e 443.
+4. Firewall liberando **apenas** SSH, 80 e 443. Em Oracle Cloud (OCI), detecta
+   a instância e adiciona também ACEITE persistente em `iptables` para 80/443
+   (as imagens Ubuntu da Oracle mantêm regras próprias além do UFW); ainda é
+   obrigatório liberar TCP 22/80/443 no Security List/NSG da VCN.
 5. Clona o repositório em `/opt/sora`.
 6. **Gera `/opt/sora/.env` com senhas alfanuméricas** (CSPRNG) para:
    - `POSTGRES_PASSWORD` (owner DDL/migrations — 48 chars) e `POSTGRES_APP_PASSWORD` (role `sora_app` com `NOBYPASSRLS` — 48 chars)
@@ -176,7 +183,9 @@ O script é **idempotente** e executa:
    - `PAYMENT_PROVIDER=mock` (pagamentos continuam mock nesta fase).
    - `AI_PROVIDER`/`AI_MODEL`/`AI_API_KEY`/`WHISPER_*` vazios: as chaves de IA são
      cadastradas por tenant na UI e não são geradas pelo bootstrap.
-8. Instala cron diário de backup (03:15) com suporte a alerta de falha via `BACKUP_WEBHOOK_ALERT_URL`.
+8. Instala cron diário de backup (03:15) e de teste mensal de restore (1º
+   domingo) em `/etc/cron.d/sora-backup`, com suporte a alerta de falha via
+   `BACKUP_WEBHOOK_ALERT_URL`.
 
 > Em `.env` gerado por versões anteriores, adicione manualmente (com valores fortes)
 > `INTERNAL_API_TOKEN`, `STORAGE_ACCESS_KEY_ID` (ex.: `sora_storage`), `STORAGE_SECRET_ACCESS_KEY` e
@@ -192,6 +201,7 @@ O script é **idempotente** e executa:
 | :--- | :--- |
 | `api.sora.app` | IP do servidor |
 | `app.sora.app` | IP do servidor |
+| `storage.sora.app` | IP do servidor (URLs pré-assinadas de anexos no celular/web) |
 | `*.sora.app` | IP do servidor (opcional, só com overlay wildcard) |
 
 ---
@@ -277,6 +287,7 @@ Variáveis obrigatórias na stack: `DOMAIN_BASE`, `ACME_EMAIL`, `API_IMAGE`, `WE
 | `STORAGE_BUCKET` | `sora-private` | Pode sobrescrever; o SeaweedFS cria o bucket indicado no startup. |
 | `STORAGE_REGION` | `us-east-1` | Região S3/SeaweedFS. |
 | `STORAGE_ENDPOINT` | `http://seaweedfs:8333` | Endpoint interno Docker (S3 path-style). Para S3 externo, sobrescreva conforme o provedor. |
+| `STORAGE_PUBLIC_ENDPOINT` | Compose: `https://storage.${DOMAIN_BASE}` | Endpoint público SOMENTE para gerar URLs pré-assinadas de anexos (celular/navegador). Para S3 externo, aponte para o endpoint público do provedor. |
 | `STORAGE_ACCESS_KEY_ID` / `STORAGE_SECRET_ACCESS_KEY` | Obrigatórios; bootstrap `sora_storage` + secret 48 chars | Também configuram as credenciais S3 do SeaweedFS interno. |
 | `STORAGE_BACKUP_ENDPOINT` | Opcional (vazio) | Endpoint usado pelos scripts de backup no host; vazio reescreve `http://seaweedfs:8333` → `http://127.0.0.1:8333`. |
 | `PAYMENT_PROVIDER` | `mock` | Pagamentos continuam em modo mock nesta fase. |
@@ -325,6 +336,7 @@ O domínio está centralizado em `DOMAIN_BASE`. A troca é simples, mas siga a o
    | `<novo-dominio>` | IP do servidor |
    | `app.<novo-dominio>` | IP do servidor |
    | `api.<novo-dominio>` | IP do servidor |
+   | `storage.<novo-dominio>` | IP do servidor (URLs pré-assinadas de anexos) |
    | `*.<novo-dominio>` | IP do servidor (só se usar subdomínio por clínica) |
 
 2. Confirme a propagação:
@@ -452,8 +464,12 @@ documentada em [`docs/plan/backup.md`](../docs/plan/backup.md). Resumo:
 ### Pré-requisitos
 
 - `restic` e `rclone` instalados (o `bootstrap-server.sh` instala).
+- Imagens GHCR publicadas em **multi-arquitetura (`linux/amd64` + `linux/arm64`)**
+  pelo pipeline — necessário para Oracle Always Free ARM (Ampere A1).
 - `/root/.restic-env` (chmod 600) com `RESTIC_REPOSITORY`, `RESTIC_PASSWORD` e
   as credenciais S3 do bucket de backup — veja `infra/scripts/restic-env.example`.
+  **Guarde a senha do restic e as chaves do bucket em cofre externo**; sem elas
+  o backup criptografado não é recuperável em perda do servidor.
 
 ```bash
 sudo install -m 600 infra/scripts/restic-env.example /root/.restic-env
@@ -465,13 +481,16 @@ source /root/.restic-env && restic init   # uma única vez
 
 ```bash
 sudo -i ./infra/scripts/backup.sh
+sudo -i ./infra/scripts/test-restore.sh   # valida restore do dump + conteúdo do snapshot
 ```
 
 - Dump validado (`pg_restore --list`) em `backups/postgres/sora-<ts>.dump`.
-- Snapshot do bucket de storage (prontuários/anexos) via `rclone sync`.
-- Snapshot restic (criptografado) de dump + storage + `.env` + compose + init SQL.
-- Retenção: 7 diários / 4 semanais / 6 mensais; `restic check` aos domingos.
+- Snapshot do bucket de storage (prontuários/anexos) via `rclone sync` (falha se o storage não estiver configurado; `SKIP_STORAGE_BACKUP=1` só em dev).
+- Snapshot restic (criptografado) de dump + storage + `.env` + **`infra/` completo** (compose, Traefik, SeaweedFS, scripts, init SQL) + `Makefile`.
+- Retenção: 7 diários / 4 semanais / 6 mensais; `restic check` e amostragem de dados aos domingos; confirma o snapshot no repo offsite.
+- `test-restore.sh` restaura o dump em PostgreSQL efêmero, valida contagens e confere `.env`, `infra/` e `storage-snapshot` no snapshot.
 - Alerta de falha via `BACKUP_WEBHOOK_ALERT_URL` e ping do `BACKUP_HEALTHCHECK_URL`.
+- Redis (sessões/locks/fila/cache) não é backup de dados de negócio; banco + storage + `.env` são a fonte da verdade.
 
 > **SeaweedFS self-contained e backup no host:** a API acessa o SeaweedFS por
 > `STORAGE_ENDPOINT=http://seaweedfs:8333` na rede interna, enquanto o `backup.sh`
@@ -482,21 +501,25 @@ sudo -i ./infra/scripts/backup.sh
 > são usados diretamente, sem rewrite. O bucket é criado no startup pelo
 > entrypoint do `seaweedfs` (verifique os logs do serviço se necessário).
 
-O cron diário (03:15) é instalado pelo bootstrap e roda `backup.sh` como root.
+O cron diário (03:15) e o teste mensal de restore (1º domingo) são instalados
+pelo bootstrap e rodam como root; acompanhe `/var/log/sora-backup.log` e
+`/var/log/sora-test-restore.log`.
 
 ### Restore
 
 ```bash
-sudo -i ./infra/scripts/restore.sh            # último snapshot
+sudo -i ./infra/scripts/restore.sh            # último snapshot deste host
 sudo -i ./infra/scripts/restore.sh <snapshot> # snapshot específico
+sudo RESTORE_TAG=host-antigo ./infra/scripts/restore.sh latest --yes  # servidor novo
 ```
 
 Faz dump de segurança do estado atual, para os serviços de aplicação, recria a
 base, restaura o storage e sobe tudo de volta. Exige digitar `RESTAURAR`.
 
-> **Backup que nunca foi restaurado não é backup.** Agende o teste mensal
-> (`test-restore.sh`) e siga o runbook de disaster recovery em
-> [`docs/plan/backup.md`](../docs/plan/backup.md).
+> **Backup que nunca foi restaurado não é backup.** O bootstrap instala o teste
+> mensal (`test-restore.sh`), mas valide também um restore real e siga os
+> runbooks [`docs/plan/backup.md`](../docs/plan/backup.md) e
+> [`docs/plan/migracao-servidor.md`](../docs/plan/migracao-servidor.md).
 
 > Em produção via Portainer, o backup roda no servidor (cron) ou manualmente via SSH.
 
@@ -531,7 +554,7 @@ docker compose --env-file .env -f infra/compose/docker-compose.prod.yml config -
 | Webhook WhatsApp `403`/`503`/`500` | `WHATSAPP_APP_SECRET`/assinatura `X-Hub-Signature-256`, `WHATSAPP_VERIFY_TOKEN` (GET challenge) e Redis/fila disponíveis; em `503` a Meta reenvia e o dedupe evita duplicar. |
 | WhatsApp não responde após webhook `200` | `worker` está `running`? Há job na fila/dead-letter do tenant? Cliente com opt-in/pausa? Janela 24h fechada exige template aprovado configurado na régua. |
 | API não sobe / SeaweedFS | `seaweedfs` saudável em `/readyz`? Credenciais `STORAGE_ACCESS_KEY_ID`/`STORAGE_SECRET_ACCESS_KEY` presentes? Logs do `seaweedfs` sem erro de config/bucket? |
-| Upload/anexo falha | Bucket `STORAGE_BUCKET` existe? Foi criado no startup do `seaweedfs`? `STORAGE_ENDPOINT` aponta para `http://seaweedfs:8333`? |
+| Upload/anexo falha | DNS `storage.<domínio>` aponta para o servidor? Certificado em `https://storage.<domínio>` válido? Bucket `STORAGE_BUCKET` criado no startup do `seaweedfs`? `STORAGE_ENDPOINT` interno e `STORAGE_PUBLIC_ENDPOINT` público corretos? O Traefik precisa preservar o header `Host` (padrão) para a assinatura SigV4. |
 | E-mails de convite/redefinição não chegam | `EMAIL_PROVIDER=smtp`, `SMTP_HOST`/`SMTP_USER`/`SMTP_PASSWORD` preenchidos e `EMAIL_FROM` válido? |
 | Console `/sistema` retorna 503 | `SYSTEM_ADMIN_PASSWORD` está vazio? Preencha manualmente no `.env` e recrie a API. |
 
@@ -544,7 +567,8 @@ docker compose --env-file .env -f infra/compose/docker-compose.prod.yml config -
 - [ ] `.env` e `.ghcr-token` com `chmod 600`.
 - [ ] `acme` em volume nomeado e fora do git.
 - [ ] `DEV_DEPLOY_KNOWN_HOSTS` configurado (sem TOFU).
-- [ ] Backup diário ativo e restore testado.
+- [ ] Backup diário ativo, backup offsite testado/restaurado e credenciais do restic/bucket guardadas em cofre externo.
+- [ ] Em Oracle Cloud, TCP 22 (restrito), 80 e 443 liberados na VCN Security List/NSG e no firewall da instância.
 - [ ] Imagens com tag imutável (não usar `latest` em rollback).
 - [ ] Atualizações de segurança automáticas habilitadas.
 - [ ] Portainer com acesso restrito e registry autenticado.

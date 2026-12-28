@@ -79,6 +79,8 @@ rclone_src_env() {
   [ -n "$secret" ] && export RCLONE_CONFIG_SRC_SECRET_ACCESS_KEY="$secret"
   [ -n "$endpoint" ] && export RCLONE_CONFIG_SRC_ENDPOINT="$endpoint"
   [ -n "$region" ] && export RCLONE_CONFIG_SRC_REGION="$region"
+  # Endpoint S3 self-hosted (SeaweedFS/MinIO) e IPs locais usam path-style.
+  export RCLONE_CONFIG_SRC_FORCE_PATH_STYLE=true
 }
 
 # Monta os argumentos de compose a partir de COMPOSE_FILES (separado por ':').
