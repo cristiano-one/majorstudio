@@ -3,12 +3,18 @@
 from decimal import Decimal
 from uuid import UUID
 
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.schemas.tenants import TenantSettingsResponse
 from app.core.crypto import encrypt_text
 from app.db.rls import set_tenant_context
-from app.models import CommissionBase, TenantSettings
+from app.models import (
+    CashRegisterSession,
+    CashSessionStatus,
+    CommissionBase,
+    TenantSettings,
+)
 
 DEFAULT_THEME_COLOR = "#4f46e5"
 DEFAULT_LOCALE = "pt-BR"
@@ -69,6 +75,9 @@ def settings_response(
         fiscal_municipality=(settings.fiscal_municipality if settings is not None else None),
         fiscal_service_code=(settings.fiscal_service_code if settings is not None else None),
         fiscal_email=(settings.fiscal_email if settings is not None else None),
+        cash_register_enabled=(
+            settings.cash_register_enabled if settings is not None else False
+        ),
         enable_tithe_and_offering=(
             settings.enable_tithe_and_offering if settings is not None else False
         ),
@@ -196,6 +205,19 @@ async def update_tenant_settings(
             )
     if changes.get("fiscal_enabled") is not None:
         settings.fiscal_enabled = bool(changes["fiscal_enabled"])
+    if changes.get("cash_register_enabled") is not None:
+        target = bool(changes["cash_register_enabled"])
+        if not target and settings.cash_register_enabled:
+            open_sessions = await session.scalar(
+                select(func.count())
+                .select_from(CashRegisterSession)
+                .where(CashRegisterSession.status == CashSessionStatus.OPEN)
+            )
+            if open_sessions:
+                raise TenantSettingsValidationError(
+                    "Feche os caixas abertos antes de desativar o controle de caixa."
+                )
+        settings.cash_register_enabled = target
     if changes.get("enable_tithe_and_offering") is not None:
         settings.enable_tithe_and_offering = bool(changes["enable_tithe_and_offering"])
     if changes.get("tithe_percentage") is not None:

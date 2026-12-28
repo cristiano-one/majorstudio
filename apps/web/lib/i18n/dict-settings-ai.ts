@@ -24,6 +24,13 @@ export const ptBR: Record<string, string> = {
     "Provisão opcional de dízimo e oferta exibida na DRE e no painel financeiro.",
   "settings.finance.ownerOnly":
     "A configuração de dízimo e oferta é exclusiva do dono/gestor.",
+  "settings.finance.cashRegisterTitle": "Abertura e fechamento de caixa",
+  "settings.finance.enableCashRegister":
+    "Ativar abertura e fechamento de caixa",
+  "settings.finance.cashRegisterHint":
+    "Quando ativo, contas do tipo Caixa exigem uma sessão aberta para lançamentos pagos e fechamento de comandas. O fechamento compara a contagem física com o esperado e registra sobra ou quebra.",
+  "settings.finance.cashRegisterHelpLabel":
+    "Ajuda sobre abertura e fechamento de caixa",
   "settings.finance.titheTitle": "Dízimo & oferta",
   "settings.finance.enableTithe": "Ativar controle de dízimo e oferta",
   "settings.finance.tithePercentage": "Dízimo (%)",
@@ -138,6 +145,18 @@ export const ptBR: Record<string, string> = {
   "automations.active": "Ativa",
   "automations.inactive": "Inativa",
   "automations.variablesLabel": "Variáveis:",
+  "automations.metaTemplateNameLabel":
+    "Template Meta (fora da janela 24h)",
+  "automations.metaTemplateNamePlaceholder":
+    "Ex.: lembrete_agendamento",
+  "automations.metaTemplateLanguageLabel": "Idioma do template",
+  "automations.metaTemplateLanguagePlaceholder": "pt_BR",
+  "automations.metaTemplateParamsLabel":
+    "Variáveis do template (separadas por vírgula)",
+  "automations.metaTemplateParamsPlaceholder":
+    "first_name,service,date,time",
+  "automations.metaTemplateNote":
+    "Usado somente quando a janela de 24h desde a última mensagem do cliente estiver fechada. Sem template configurado, o envio é ignorado (SKIPPED).",
   "automations.saveRule": "Salvar régua",
   "automations.recentRuns": "Execuções recentes",
   "automations.noRuns": "Nenhuma execução registrada.",
@@ -359,6 +378,7 @@ export const ptBR: Record<string, string> = {
   "ai.simulatorHint":
     "Use um telefone existente para testar “meus agendamentos” ou um novo para testar saudação, preços e link mágico.",
   "ai.conversationsTitle": "Conversas",
+  "ai.channel.WEB": "Chat web",
   "ai.loading": "Carregando…",
   "ai.noConversations": "Nenhuma conversa neste filtro.",
   "ai.approvalPending": "Aprovação pendente",
@@ -493,6 +513,13 @@ export const enUS: Record<string, string> = {
     "Optional tithe and offering provision shown in the income statement and finance panel.",
   "settings.finance.ownerOnly":
     "Tithe and offering settings are restricted to the owner/manager.",
+  "settings.finance.cashRegisterTitle": "Cash register open/close",
+  "settings.finance.enableCashRegister":
+    "Enable cash register open/close",
+  "settings.finance.cashRegisterHint":
+    "When enabled, cash-type accounts require an open session for paid entries and sale closings. Closing compares the physical count with the expected amount and records overage or shortage.",
+  "settings.finance.cashRegisterHelpLabel":
+    "Help about cash register open/close",
   "settings.finance.titheTitle": "Tithe & offering",
   "settings.finance.enableTithe": "Enable tithe and offering tracking",
   "settings.finance.tithePercentage": "Tithe (%)",
@@ -605,6 +632,18 @@ export const enUS: Record<string, string> = {
   "automations.active": "Active",
   "automations.inactive": "Inactive",
   "automations.variablesLabel": "Variables:",
+  "automations.metaTemplateNameLabel":
+    "Meta template (outside the 24h window)",
+  "automations.metaTemplateNamePlaceholder":
+    "e.g. appointment_reminder",
+  "automations.metaTemplateLanguageLabel": "Template language",
+  "automations.metaTemplateLanguagePlaceholder": "pt_BR",
+  "automations.metaTemplateParamsLabel":
+    "Template variables (comma-separated)",
+  "automations.metaTemplateParamsPlaceholder":
+    "first_name,service,date,time",
+  "automations.metaTemplateNote":
+    "Used only when the 24h window since the client's last message is closed. Without a configured template, sending is skipped (SKIPPED).",
   "automations.saveRule": "Save journey",
   "automations.recentRuns": "Recent runs",
   "automations.noRuns": "No runs recorded.",
@@ -824,6 +863,7 @@ export const enUS: Record<string, string> = {
   "ai.simulatorHint":
     "Use an existing phone to test “my appointments” or a new one to test greeting, prices and magic link.",
   "ai.conversationsTitle": "Conversations",
+  "ai.channel.WEB": "Web chat",
   "ai.loading": "Loading…",
   "ai.noConversations": "No conversations in this filter.",
   "ai.approvalPending": "Approval pending",
@@ -956,6 +996,13 @@ export const esES: Record<string, string> = {
     "Provisión opcional de diezmo y ofrenda mostrada en el estado de resultados y en el panel financiero.",
   "settings.finance.ownerOnly":
     "La configuración de diezmo y ofrenda es exclusiva del dueño/gestor.",
+  "settings.finance.cashRegisterTitle": "Apertura y cierre de caja",
+  "settings.finance.enableCashRegister":
+    "Activar apertura y cierre de caja",
+  "settings.finance.cashRegisterHint":
+    "Cuando está activo, las cuentas de tipo Caja exigen una sesión abierta para movimientos pagados y cierre de comandas. El cierre compara el conteo físico con lo esperado y registra sobrante o faltante.",
+  "settings.finance.cashRegisterHelpLabel":
+    "Ayuda sobre apertura y cierre de caja",
   "settings.finance.titheTitle": "Diezmo y ofrenda",
   "settings.finance.enableTithe": "Activar control de diezmo y ofrenda",
   "settings.finance.tithePercentage": "Diezmo (%)",
@@ -1068,6 +1115,18 @@ export const esES: Record<string, string> = {
   "automations.active": "Activa",
   "automations.inactive": "Inactiva",
   "automations.variablesLabel": "Variables:",
+  "automations.metaTemplateNameLabel":
+    "Plantilla Meta (fuera de la ventana de 24h)",
+  "automations.metaTemplateNamePlaceholder":
+    "Ej.: recordatorio_cita",
+  "automations.metaTemplateLanguageLabel": "Idioma de la plantilla",
+  "automations.metaTemplateLanguagePlaceholder": "pt_BR",
+  "automations.metaTemplateParamsLabel":
+    "Variables de la plantilla (separadas por coma)",
+  "automations.metaTemplateParamsPlaceholder":
+    "first_name,service,date,time",
+  "automations.metaTemplateNote":
+    "Se usa solo cuando la ventana de 24h desde el último mensaje del cliente está cerrada. Sin plantilla configurada, el envío se ignora (SKIPPED).",
   "automations.saveRule": "Guardar regla",
   "automations.recentRuns": "Ejecuciones recientes",
   "automations.noRuns": "Ninguna ejecución registrada.",
@@ -1287,6 +1346,7 @@ export const esES: Record<string, string> = {
   "ai.simulatorHint":
     "Use un teléfono existente para probar “mis citas” o uno nuevo para probar saludo, precios y enlace mágico.",
   "ai.conversationsTitle": "Conversaciones",
+  "ai.channel.WEB": "Chat web",
   "ai.loading": "Cargando…",
   "ai.noConversations": "Ninguna conversación en este filtro.",
   "ai.approvalPending": "Aprobación pendiente",

@@ -9,7 +9,6 @@ import {
   type FormEvent,
 } from "react";
 
-import { AppShell } from "@/components/app-shell";
 import { useI18n } from "@/components/i18n-provider";
 import {
   ApiError,
@@ -272,7 +271,7 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
     getMe()
       .then(setMe)
       .catch(() => {
-        // AppShell redireciona para o login.
+        // O shell do painel redireciona para o login.
       });
   }, []);
 
@@ -539,17 +538,14 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
 
   if (me && me.role === "COLLABORATOR") {
     return (
-      <AppShell>
         <div className="page">
           <p className="error">{t("finance.restricted")}</p>
         </div>
-      </AppShell>
     );
   }
 
   if (me && me.role === "ADMIN" && !ADMIN_SECTIONS.includes(section)) {
     return (
-      <AppShell>
         <div className="page">
           <header className="page-header">
             <div>
@@ -559,14 +555,12 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
           </header>
           <p className="error">{t("finance.adminRestrictedSection")}</p>
         </div>
-      </AppShell>
     );
   }
 
   const dreRows = dre ? buildDreRows(dre) : [];
 
   return (
-    <AppShell>
       <div className="page">
         <header className="page-header">
           <div>
@@ -1515,6 +1509,5 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
           </div>
         ) : null}
       </div>
-    </AppShell>
   );
 }

@@ -1,0 +1,22 @@
+# Ignora artefatos locais/segregados se o contexto de build for apps/web.
+# No build do monorepo (contexto raiz), o Dockerfile copia apenas os caminhos
+# necessários de apps/web explicitamente.
+node_modules/
+.pnpm-store/
+.next/
+out/
+coverage/
+dist/
+build/
+.turbo/
+.swc/
+.cache/
+*.tsbuildinfo
+tests/
+vitest.config.ts
+.env
+.env.*
+!.env.example
+.git/
+Dockerfile
+.dockerignore

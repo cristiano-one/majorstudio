@@ -37,8 +37,21 @@ import { FinanceScreen } from "./src/screens/FinanceScreen";
 import { HomeScreen } from "./src/screens/HomeScreen";
 import { InboxScreen } from "./src/screens/InboxScreen";
 import { LoginScreen } from "./src/screens/LoginScreen";
+import { ManagementHubScreen } from "./src/screens/ManagementHubScreen";
 import { ProfileScreen } from "./src/screens/ProfileScreen";
 import { TeamScreen } from "./src/screens/TeamScreen";
+import { CatalogScreen } from "./src/modules/catalog/CatalogScreen";
+import { CommissionRulesScreen } from "./src/modules/commissions/CommissionRulesScreen";
+import { MyCommissionScreen } from "./src/modules/commissions/MyCommissionScreen";
+import { PartnerPayoutsScreen } from "./src/modules/finance/PartnerPayoutsScreen";
+import { PayrollScreen } from "./src/modules/finance/PayrollScreen";
+import { TitheScreen } from "./src/modules/finance/TitheScreen";
+import { InventoryScreen } from "./src/modules/inventory/InventoryScreen";
+import { PaymentsScreen } from "./src/modules/payments/PaymentsScreen";
+import { SoraAdminScreen } from "./src/modules/sora/SoraAdminScreen";
+import { SubscriptionsScreen } from "./src/modules/subscriptions/SubscriptionsScreen";
+import { WaitingRoomScreen } from "./src/modules/waiting/WaitingRoomScreen";
+import type { ManagementModuleKey } from "./src/management";
 import { I18nProvider, useI18n } from "./src/I18nProvider";
 import {
   getActiveLocale,
@@ -48,6 +61,7 @@ import {
   translateBiometricMessage,
 } from "./src/i18n";
 import { ThemeProvider, useTheme } from "./src/ThemeProvider";
+import { terminologyFor } from "./src/profiles";
 import { getVisibleTabs, type Tab } from "./src/tabs";
 import type { ThemeColors } from "./src/theme";
 import type { ChatMessage } from "./src/voice";
@@ -83,6 +97,8 @@ function AppContent() {
   const [bootError, setBootError] = useState<string | null>(null);
   const [bootAttempt, setBootAttempt] = useState(0);
   const [tab, setTab] = useState<Tab>("home");
+  const [managementModule, setManagementModule] =
+    useState<ManagementModuleKey | null>(null);
   const [comandaAppointmentId, setComandaAppointmentId] = useState<
     string | null
   >(null);
@@ -197,6 +213,7 @@ function AppContent() {
     setBootError(null);
     setBiometricLocked(false);
     setTab("home");
+    setManagementModule(null);
     setComandaAppointmentId(null);
     setCommandMessages([]);
     setCommandConversationId(null);
@@ -209,6 +226,7 @@ function AppContent() {
     setBootError(null);
     setBiometricLocked(false);
     setTab("home");
+    setManagementModule(null);
     setComandaAppointmentId(null);
     setCommandMessages([]);
     setCommandConversationId(null);
@@ -252,6 +270,7 @@ function AppContent() {
       setBootError(null);
       setBooting(false);
       setTab("home");
+      setManagementModule(null);
       setComandaAppointmentId(null);
       setCommandMessages([]);
       setCommandConversationId(null);
@@ -265,7 +284,13 @@ function AppContent() {
 
   const handleOpenComanda = useCallback((appointment: Appointment) => {
     setComandaAppointmentId(appointment.id);
-    setTab("comanda");
+    setManagementModule("comandas");
+    setTab("management");
+  }, []);
+
+  const selectTab = useCallback((next: Tab) => {
+    setManagementModule(null);
+    setTab(next);
   }, []);
 
   if (booting) {
@@ -321,6 +346,7 @@ function AppContent() {
   }
 
   const tabs = getVisibleTabs(me);
+  const terminology = terminologyFor(me);
 
   return (
     <SafeAreaView style={safeAreaStyle}>
@@ -329,9 +355,10 @@ function AppContent() {
         {tab === "home" ? (
           <HomeScreen
             me={me}
-            onOpenAgenda={() => setTab("agenda")}
-            onOpenClients={() => setTab("clients")}
-            onOpenProfile={() => setTab("profile")}
+            onOpenAgenda={() => selectTab("agenda")}
+            onOpenClients={() => selectTab("clients")}
+            onOpenProfile={() => selectTab("profile")}
+            onOpenCommand={() => selectTab("command")}
           />
         ) : null}
         {tab === "agenda" ? (
@@ -347,17 +374,23 @@ function AppContent() {
           />
         ) : null}
         {tab === "inbox" ? <InboxScreen me={me} /> : null}
-        {tab === "comanda" ? (
-          <ComandaScreen
-            me={me}
-            initialAppointmentId={comandaAppointmentId}
-            onInitialAppointmentHandled={handleInitialComandaHandled}
-          />
+        {tab === "clients" ? <ClientsScreen me={me} /> : null}
+        {tab === "management" ? (
+          managementModule ? (
+            <ManagementModuleContent
+              module={managementModule}
+              me={me}
+              comandaAppointmentId={comandaAppointmentId}
+              onInitialComandaHandled={handleInitialComandaHandled}
+              onBack={() => setManagementModule(null)}
+            />
+          ) : (
+            <ManagementHubScreen
+              me={me}
+              onOpenModule={(key) => setManagementModule(key)}
+            />
+          )
         ) : null}
-        {tab === "finance" ? <FinanceScreen me={me} /> : null}
-        {tab === "automations" ? <AutomationsScreen /> : null}
-        {tab === "clients" ? <ClientsScreen /> : null}
-        {tab === "team" ? <TeamScreen /> : null}
         {tab === "profile" ? (
           <ProfileScreen me={me} onLoggedOut={handleLoggedOut} />
         ) : null}
@@ -376,7 +409,7 @@ function AppContent() {
                 key={item.key}
                 accessibilityRole="tab"
                 accessibilityState={{ selected: active }}
-                onPress={() => setTab(item.key)}
+                onPress={() => selectTab(item.key)}
                 style={[styles.tab, item.wide ? styles.tabWide : null]}
               >
                 <Text
@@ -397,7 +430,12 @@ function AppContent() {
                     { color: active ? activeTabColor : colors.muted },
                   ]}
                 >
-                  {t(`tab.${item.key}`, item.label)}
+                  {item.key === "clients"
+                    ? t(
+                        `terms.customer.plural.${terminology.customer_term}`,
+                        item.label,
+                      )
+                    : t(`tab.${item.key}`, item.label)}
                 </Text>
               </Pressable>
             );
@@ -406,6 +444,62 @@ function AppContent() {
       </View>
     </SafeAreaView>
   );
+}
+
+function ManagementModuleContent({
+  module,
+  me,
+  comandaAppointmentId,
+  onInitialComandaHandled,
+  onBack,
+}: {
+  module: ManagementModuleKey;
+  me: Me;
+  comandaAppointmentId: string | null;
+  onInitialComandaHandled: () => void;
+  onBack: () => void;
+}) {
+  switch (module) {
+    case "comandas":
+      return (
+        <ComandaScreen
+          me={me}
+          initialAppointmentId={comandaAppointmentId}
+          onInitialAppointmentHandled={onInitialComandaHandled}
+          onBack={onBack}
+        />
+      );
+    case "waiting_room":
+      return <WaitingRoomScreen me={me} onBack={onBack} />;
+    case "payments":
+      return <PaymentsScreen me={me} onBack={onBack} />;
+    case "catalog":
+      return <CatalogScreen me={me} onBack={onBack} />;
+    case "inventory":
+      return <InventoryScreen me={me} onBack={onBack} />;
+    case "team":
+      return <TeamScreen me={me} onBack={onBack} />;
+    case "commissions":
+      return <CommissionRulesScreen me={me} onBack={onBack} />;
+    case "subscriptions":
+      return <SubscriptionsScreen me={me} onBack={onBack} />;
+    case "finance":
+      return <FinanceScreen me={me} onBack={onBack} />;
+    case "payroll":
+      return <PayrollScreen me={me} onBack={onBack} />;
+    case "partner_payouts":
+      return <PartnerPayoutsScreen me={me} onBack={onBack} />;
+    case "tithe":
+      return <TitheScreen me={me} onBack={onBack} />;
+    case "automations":
+      return <AutomationsScreen onBack={onBack} />;
+    case "sora":
+      return <SoraAdminScreen me={me} onBack={onBack} />;
+    case "my_commission":
+      return <MyCommissionScreen me={me} onBack={onBack} />;
+    default:
+      return null;
+  }
 }
 
 function createStyles(colors: ThemeColors) {

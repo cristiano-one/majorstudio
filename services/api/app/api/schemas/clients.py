@@ -32,7 +32,7 @@ class ClientCreateRequest(BaseModel):
         pattern=r"^[A-Z]{2}$",
     )
     notes: str | None = Field(default=None, max_length=5000)
-    whatsapp_opt_in: bool = True
+    whatsapp_opt_in: bool = False
     automation_paused: bool = False
 
 
@@ -85,6 +85,10 @@ class ClientResponse(BaseModel):
     score: int
     is_blocked: bool
     whatsapp_opt_in: bool
+    whatsapp_opt_in_at: datetime | None = None
+    whatsapp_opt_out_at: datetime | None = None
+    whatsapp_consent_source: str | None = None
+    whatsapp_consent_terms_version: str | None = None
     automation_paused: bool
 
 

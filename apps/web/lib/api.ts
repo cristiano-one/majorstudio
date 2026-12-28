@@ -7,6 +7,44 @@ import {
   type TokenPair,
 } from "./tokens";
 import type { BusinessProfile } from "./profiles";
+import { cached, invalidateCache } from "./session-cache";
+
+export type ProfileCapability =
+  | "medical_records"
+  | "packages"
+  | "subscriptions"
+  | "waiting_room"
+  | "inventory"
+  | "fiscal"
+  | "cash_register"
+  | "commissions"
+  | "payroll"
+  | "sora_ai"
+  | "automations"
+  | "payments"
+  | "public_booking";
+
+export type BusinessProfileTerminology = {
+  service_term: "SERVICE" | "PROCEDURE";
+  customer_term: "CLIENT" | "PATIENT";
+  business_term: string;
+};
+
+export type StarterServiceSuggestion = {
+  name: string;
+  description: string;
+  duration_minutes: number;
+  buffer_minutes: number;
+  price: string;
+  cost: string;
+};
+
+export type BusinessProfileResponse = {
+  business_profile: BusinessProfile;
+  capabilities: Record<ProfileCapability, boolean>;
+  terminology: BusinessProfileTerminology;
+  starter_services: StarterServiceSuggestion[];
+};
 
 export type Me = {
   id: string;
@@ -17,6 +55,8 @@ export type Me = {
   business_profile: BusinessProfile;
   can_manage_ai_inbox: boolean;
   whatsapp_enabled: boolean;
+  capabilities?: Record<string, boolean>;
+  terminology?: BusinessProfileTerminology;
 };
 
 export type Service = {
@@ -68,6 +108,10 @@ export type Client = {
   score: number;
   is_blocked: boolean;
   whatsapp_opt_in: boolean;
+  whatsapp_opt_in_at?: string | null;
+  whatsapp_opt_out_at?: string | null;
+  whatsapp_consent_source?: string | null;
+  whatsapp_consent_terms_version?: string | null;
   automation_paused: boolean;
 };
 
@@ -126,6 +170,7 @@ export type TenantSettings = {
   fiscal_municipality: string | null;
   fiscal_service_code: string | null;
   fiscal_email: string | null;
+  cash_register_enabled: boolean;
   enable_tithe_and_offering: boolean;
   tithe_percentage: string;
   offering_amount: string;
@@ -253,6 +298,28 @@ export type FinancialEntry = {
   cash_date: string | null;
   status: FinancialEntryStatus;
   appointment_id: string | null;
+  cash_session_id: string | null;
+};
+
+export type CashSessionStatus = "OPEN" | "CLOSED";
+
+export type CashRegisterSession = {
+  id: string;
+  account_id: string;
+  account_name: string;
+  status: CashSessionStatus;
+  opened_by: string | null;
+  opened_at: string;
+  opening_amount: string;
+  inflows: string;
+  outflows: string;
+  expected_amount: string;
+  counted_amount: string | null;
+  difference_amount: string | null;
+  closed_by: string | null;
+  closed_at: string | null;
+  notes: string | null;
+  closing_notes: string | null;
 };
 
 export type CashFlow = {
@@ -561,6 +628,9 @@ export type AutomationRule = {
   template: string;
   delay_minutes: number;
   is_active: boolean;
+  meta_template_name: string | null;
+  meta_template_language: string;
+  meta_template_params: string | null;
 };
 
 export type AutomationRun = {
@@ -625,7 +695,8 @@ export type AiConversation = {
   id: string;
   client_id: string | null;
   client_name: string | null;
-  phone: string;
+  phone: string | null;
+  channel?: string;
   status: "OPEN" | "HUMAN" | "CLOSED";
   needs_approval: boolean;
   approval_note: string | null;
@@ -820,6 +891,80 @@ export type PublicCredit = {
 export type PublicBenefits = {
   subscription: PublicSubscription | null;
   credits: PublicCredit[];
+};
+
+export type PublicTenantInfo = {
+  tenant_name: string;
+  tenant_slug: string;
+  theme_primary_color: string;
+  locale: "pt-BR" | "en-US" | "es-ES";
+  booking_enabled: boolean;
+  chat_enabled: boolean;
+};
+
+export type PublicGuestContext = {
+  tenant_name: string;
+  tenant_slug: string;
+  theme_primary_color: string;
+  locale: "pt-BR" | "en-US" | "es-ES";
+  services: PublicService[];
+  professionals: PublicProfessional[];
+};
+
+export type PublicGuestAppointmentInput = {
+  service_id: string;
+  collaborator_id: string | null;
+  starts_at: string;
+  full_name: string;
+  phone: string;
+};
+
+export type PublicGuestAppointment = {
+  id: string;
+  starts_at: string;
+  ends_at: string;
+  status: string;
+  service_name: string;
+  collaborator_name: string;
+  deposit_amount: string | null;
+  used_subscription: boolean;
+  payment: PublicPayment | null;
+  booking_token: string;
+  confirmation_url: string;
+};
+
+export type PublicGuestBooking = {
+  tenant_name: string;
+  client_name: string;
+  service_name: string;
+  collaborator_name: string;
+  starts_at: string;
+  ends_at: string;
+  status: string;
+  deposit_amount: string | null;
+  payment: PublicPayment | null;
+  can_confirm: boolean;
+  can_pay: boolean;
+};
+
+export type PublicChatSession = {
+  session_token: string;
+  expires_in: number;
+};
+
+export type PublicChatMessage = {
+  id: string;
+  direction: "INBOUND" | "OUTBOUND";
+  content: string;
+  intent: string | null;
+  created_at: string;
+};
+
+export type PublicChatStatus = "OPEN" | "HUMAN" | "CLOSED";
+
+export type PublicChatMessages = {
+  messages: PublicChatMessage[];
+  status: PublicChatStatus;
 };
 
 export class ApiError extends Error {
@@ -1052,11 +1197,15 @@ export async function logout(): Promise<void> {
 }
 
 export async function getMe(): Promise<Me> {
-  return authenticatedRequest<Me>("/api/v1/auth/me");
+  return cached("me", 60_000, () =>
+    authenticatedRequest<Me>("/api/v1/auth/me"),
+  );
 }
 
 export async function getServices(): Promise<Service[]> {
-  return authenticatedRequest<Service[]>("/api/v1/services");
+  return cached("services", 30_000, () =>
+    authenticatedRequest<Service[]>("/api/v1/services"),
+  );
 }
 
 export async function getClients(): Promise<Client[]> {
@@ -1258,7 +1407,14 @@ export async function getAutomationRules(): Promise<AutomationRule[]> {
 
 export async function updateAutomationRule(
   ruleId: string,
-  changes: { name?: string; template?: string; is_active?: boolean },
+  changes: {
+    name?: string;
+    template?: string;
+    is_active?: boolean;
+    meta_template_name?: string | null;
+    meta_template_language?: string | null;
+    meta_template_params?: string | null;
+  },
 ): Promise<AutomationRule> {
   return authenticatedRequest<AutomationRule>(
     `/api/v1/automations/rules/${ruleId}`,
@@ -1303,7 +1459,9 @@ export async function cancelSaleInvoice(
 }
 
 export async function getUsers(): Promise<UserSummary[]> {
-  return authenticatedRequest<UserSummary[]>("/api/v1/users");
+  return cached("users", 30_000, () =>
+    authenticatedRequest<UserSummary[]>("/api/v1/users"),
+  );
 }
 
 export async function getCommissionRules(params: {
@@ -1340,18 +1498,28 @@ export async function deleteCommissionRule(ruleId: string): Promise<void> {
   });
 }
 
+export async function getTenantProfile(): Promise<BusinessProfileResponse> {
+  return authenticatedRequest<BusinessProfileResponse>(
+    "/api/v1/tenants/profile",
+  );
+}
+
 export async function getTenantSettings(): Promise<TenantSettings> {
-  return authenticatedRequest<TenantSettings>("/api/v1/tenants/settings");
+  return cached("tenant-settings", 60_000, () =>
+    authenticatedRequest<TenantSettings>("/api/v1/tenants/settings"),
+  );
 }
 
 export async function getTenantAppearance(): Promise<{
   theme_primary_color: string;
   locale: "pt-BR" | "en-US" | "es-ES";
 }> {
-  return authenticatedRequest<{
-    theme_primary_color: string;
-    locale: "pt-BR" | "en-US" | "es-ES";
-  }>("/api/v1/tenants/appearance");
+  return cached("tenant-appearance", 60_000, () =>
+    authenticatedRequest<{
+      theme_primary_color: string;
+      locale: "pt-BR" | "en-US" | "es-ES";
+    }>("/api/v1/tenants/appearance"),
+  );
 }
 
 export async function getWhatsAppConnection(): Promise<WhatsAppConnection> {
@@ -1393,10 +1561,16 @@ export async function disconnectWhatsApp(): Promise<WhatsAppConnection> {
 export async function updateTenantSettings(
   changes: TenantSettingsUpdate,
 ): Promise<TenantSettings> {
-  return authenticatedRequest<TenantSettings>("/api/v1/tenants/settings", {
-    method: "PATCH",
-    body: JSON.stringify(changes),
-  });
+  const settings = await authenticatedRequest<TenantSettings>(
+    "/api/v1/tenants/settings",
+    {
+      method: "PATCH",
+      body: JSON.stringify(changes),
+    },
+  );
+  invalidateCache("tenant-settings");
+  invalidateCache("tenant-appearance");
+  return settings;
 }
 
 export async function getAiModels(): Promise<{
@@ -1491,20 +1665,27 @@ type CreateServiceInput = {
 export async function createService(
   input: CreateServiceInput,
 ): Promise<Service> {
-  return authenticatedRequest<Service>("/api/v1/services", {
+  const service = await authenticatedRequest<Service>("/api/v1/services", {
     method: "POST",
     body: JSON.stringify(input),
   });
+  invalidateCache("services");
+  return service;
 }
 
 export async function updateService(
   id: string,
   changes: Partial<CreateServiceInput>,
 ): Promise<Service> {
-  return authenticatedRequest<Service>(`/api/v1/services/${id}`, {
-    method: "PATCH",
-    body: JSON.stringify(changes),
-  });
+  const service = await authenticatedRequest<Service>(
+    `/api/v1/services/${id}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(changes),
+    },
+  );
+  invalidateCache("services");
+  return service;
 }
 
 export type CreatePackageInput = {
@@ -1564,10 +1745,13 @@ type CreateUserInput = {
 };
 
 export async function createUser(input: CreateUserInput): Promise<UserSummary> {
-  return authenticatedRequest<UserSummary>("/api/v1/users", {
+  const user = await authenticatedRequest<UserSummary>("/api/v1/users", {
     method: "POST",
     body: JSON.stringify(input),
   });
+  invalidateCache("users");
+  invalidateCache("me");
+  return user;
 }
 
 export type InviteUserInput = Omit<CreateUserInput, "password">;
@@ -1575,10 +1759,13 @@ export type InviteUserInput = Omit<CreateUserInput, "password">;
 export async function inviteUser(
   input: InviteUserInput,
 ): Promise<UserSummary> {
-  return authenticatedRequest<UserSummary>("/api/v1/users/invite", {
+  const user = await authenticatedRequest<UserSummary>("/api/v1/users/invite", {
     method: "POST",
     body: JSON.stringify(input),
   });
+  invalidateCache("users");
+  invalidateCache("me");
+  return user;
 }
 
 type UpdateUserInput = {
@@ -1596,10 +1783,13 @@ export async function updateUser(
   id: string,
   changes: UpdateUserInput,
 ): Promise<UserSummary> {
-  return authenticatedRequest<UserSummary>(`/api/v1/users/${id}`, {
+  const user = await authenticatedRequest<UserSummary>(`/api/v1/users/${id}`, {
     method: "PATCH",
     body: JSON.stringify(changes),
   });
+  invalidateCache("users");
+  invalidateCache("me");
+  return user;
 }
 
 export async function getSubscriptionPlans(): Promise<SubscriptionPlan[]> {
@@ -1684,12 +1874,15 @@ export async function deleteService(id: string): Promise<void> {
   await authenticatedRequest<void>(`/api/v1/services/${id}`, {
     method: "DELETE",
   });
+  invalidateCache("services");
 }
 
 export async function deleteUser(id: string): Promise<void> {
   await authenticatedRequest<void>(`/api/v1/users/${id}`, {
     method: "DELETE",
   });
+  invalidateCache("users");
+  invalidateCache("me");
 }
 
 export async function deleteSubscriptionPlan(id: string): Promise<void> {
@@ -1836,6 +2029,50 @@ export async function getCashFlow(
   });
   return authenticatedRequest<CashFlow>(
     `/api/v1/finance/cash-flow?${params.toString()}`,
+  );
+}
+
+export async function getCashRegisterSessions(
+  params: {
+    status?: CashSessionStatus;
+    account_id?: string;
+    limit?: number;
+  } = {},
+): Promise<CashRegisterSession[]> {
+  const query = new URLSearchParams();
+  if (params.status) query.set("status", params.status);
+  if (params.account_id) query.set("account_id", params.account_id);
+  if (params.limit) query.set("limit", String(params.limit));
+  const suffix = query.toString();
+  return authenticatedRequest<CashRegisterSession[]>(
+    `/api/v1/finance/cash-sessions${suffix ? `?${suffix}` : ""}`,
+  );
+}
+
+export async function openCashRegisterSession(input: {
+  account_id: string;
+  opening_amount: string;
+  notes?: string | null;
+}): Promise<CashRegisterSession> {
+  return authenticatedRequest<CashRegisterSession>(
+    "/api/v1/finance/cash-sessions",
+    {
+      method: "POST",
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export async function closeCashRegisterSession(
+  sessionId: string,
+  input: { counted_amount: string; notes?: string | null },
+): Promise<CashRegisterSession> {
+  return authenticatedRequest<CashRegisterSession>(
+    `/api/v1/finance/cash-sessions/${sessionId}/close`,
+    {
+      method: "POST",
+      body: JSON.stringify(input),
+    },
   );
 }
 
@@ -2618,6 +2855,114 @@ export async function reschedulePublicOwnAppointment(
     {
       method: "POST",
       body: JSON.stringify({ starts_at: startsAt }),
+    },
+  );
+}
+
+export async function getPublicInfo(slug: string): Promise<PublicTenantInfo> {
+  return request<PublicTenantInfo>(
+    `/api/v1/public/${encodeURIComponent(slug)}/info`,
+  );
+}
+
+export async function getPublicGuestContext(
+  slug: string,
+): Promise<PublicGuestContext> {
+  return request<PublicGuestContext>(
+    `/api/v1/public/${encodeURIComponent(slug)}/guest/context`,
+  );
+}
+
+export async function getPublicGuestAvailability(
+  slug: string,
+  serviceId: string,
+  date: string,
+  collaboratorId: string | null,
+): Promise<Availability> {
+  const params = new URLSearchParams({ service_id: serviceId, date });
+  if (collaboratorId) params.set("collaborator_id", collaboratorId);
+  return request<Availability>(
+    `/api/v1/public/${encodeURIComponent(slug)}/guest/availability?${params.toString()}`,
+  );
+}
+
+export async function createPublicGuestAppointment(
+  slug: string,
+  input: PublicGuestAppointmentInput,
+): Promise<PublicGuestAppointment> {
+  return request<PublicGuestAppointment>(
+    `/api/v1/public/${encodeURIComponent(slug)}/guest/appointments`,
+    {
+      method: "POST",
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export async function getPublicGuestBooking(
+  slug: string,
+  bookingToken: string,
+): Promise<PublicGuestBooking> {
+  return request<PublicGuestBooking>(
+    `/api/v1/public/${encodeURIComponent(slug)}/guest/bookings/${encodeURIComponent(bookingToken)}`,
+  );
+}
+
+export async function confirmPublicGuestBooking(
+  slug: string,
+  bookingToken: string,
+): Promise<PublicGuestBooking> {
+  return request<PublicGuestBooking>(
+    `/api/v1/public/${encodeURIComponent(slug)}/guest/bookings/${encodeURIComponent(bookingToken)}/confirm`,
+    { method: "POST" },
+  );
+}
+
+export async function confirmMockPublicGuestPayment(
+  slug: string,
+  bookingToken: string,
+  paymentId: string,
+): Promise<PublicGuestBooking> {
+  return request<PublicGuestBooking>(
+    `/api/v1/public/${encodeURIComponent(slug)}/guest/bookings/${encodeURIComponent(bookingToken)}/payments/${encodeURIComponent(paymentId)}/mock-confirm`,
+    { method: "POST" },
+  );
+}
+
+export async function createPublicChatSession(
+  slug: string,
+): Promise<PublicChatSession> {
+  return request<PublicChatSession>(
+    `/api/v1/public/${encodeURIComponent(slug)}/chat/sessions`,
+    { method: "POST" },
+  );
+}
+
+function publicChatHeaders(sessionToken: string): Record<string, string> {
+  return { "X-Public-Session": sessionToken };
+}
+
+export async function getPublicChatMessages(
+  slug: string,
+  sessionToken: string,
+): Promise<PublicChatMessages> {
+  return request<PublicChatMessages>(
+    `/api/v1/public/${encodeURIComponent(slug)}/chat/messages`,
+    { headers: publicChatHeaders(sessionToken) },
+  );
+}
+
+export async function sendPublicChatMessage(
+  slug: string,
+  sessionToken: string,
+  text: string,
+): Promise<PublicChatMessages> {
+  return request<PublicChatMessages>(
+    `/api/v1/public/${encodeURIComponent(slug)}/chat/messages`,
+    {
+      method: "POST",
+      headers: publicChatHeaders(sessionToken),
+      body: JSON.stringify({ text }),
     },
   );
 }

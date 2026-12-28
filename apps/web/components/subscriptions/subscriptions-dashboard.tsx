@@ -10,7 +10,6 @@ import {
   type FormEvent,
 } from "react";
 
-import { AppShell } from "@/components/app-shell";
 import { useI18n } from "@/components/i18n-provider";
 import {
   ApiError,
@@ -491,16 +490,13 @@ export function SubscriptionsDashboard({
 
   if (!isManager && me) {
     return (
-      <AppShell>
         <div className="page">
           <p className="error">{t("subs.restricted")}</p>
         </div>
-      </AppShell>
     );
   }
 
   return (
-    <AppShell>
       <div className="page">
         <header className="page-header">
           <div>
@@ -778,6 +774,5 @@ export function SubscriptionsDashboard({
           <div className="subscriptions-grid">{renderPlanForm()}</div>
         ) : null}
       </div>
-    </AppShell>
   );
 }

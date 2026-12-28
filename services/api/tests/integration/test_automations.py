@@ -8,7 +8,7 @@ import pytest
 from app.core.config import settings
 from app.db.rls import set_tenant_context
 from app.db.session import create_engine, create_session_factory
-from app.models import AuditLog, UserRole
+from app.models import AiConversation, AuditLog, ConversationStatus, UserRole
 from app.modules.automations.service import run_due
 from sqlalchemy import select
 
@@ -42,6 +42,28 @@ async def _login(auth_client, user) -> str:
     return response.json()["access_token"]
 
 
+async def _seed_inbound(
+    session,
+    *,
+    tenant_id,
+    phone: str,
+    last_inbound_at: datetime | None,
+) -> None:
+    await set_tenant_context(session, tenant_id)
+    session.add(
+        AiConversation(
+            tenant_id=tenant_id,
+            phone=phone,
+            channel="WHATSAPP",
+            status=ConversationStatus.OPEN,
+            last_message_at=last_inbound_at or datetime.now(UTC),
+            last_inbound_at=last_inbound_at,
+        )
+    )
+    await session.commit()
+    await set_tenant_context(session, tenant_id)
+
+
 async def _appointment(auth_client, token: str, collaborator_id, hour: int) -> dict:
     suffix = uuid4().hex[:6]
     service = await auth_client.post(
@@ -56,12 +78,14 @@ async def _appointment(auth_client, token: str, collaborator_id, hour: int) -> d
         },
     )
     assert service.status_code == 201, service.text
+    phone = f"119{uuid4().int % 10**8:08d}"
     client = await auth_client.post(
         CLIENTS,
         headers=_auth(token),
         json={
             "full_name": "Cliente Automação",
-            "phone": f"119{uuid4().int % 10**8:08d}",
+            "phone": phone,
+            "whatsapp_opt_in": True,
         },
     )
     assert client.status_code == 201
@@ -76,12 +100,13 @@ async def _appointment(auth_client, token: str, collaborator_id, hour: int) -> d
         },
     )
     assert appointment.status_code == 201, appointment.text
-    return appointment.json()
+    return {**appointment.json(), "client_phone": phone}
 
 
 async def test_default_rules_schedule_and_run(
     auth_client,
     tenant_users,
+    app_session,
     monkeypatch,
 ) -> None:
     monkeypatch.setattr(settings, "whatsapp_provider", "mock")
@@ -92,6 +117,12 @@ async def test_default_rules_schedule_and_run(
         token,
         collaborator.user_id,
         hour=10,
+    )
+    await _seed_inbound(
+        app_session,
+        tenant_id=tenant_users.tenant_id,
+        phone=str(appointment["client_phone"]),
+        last_inbound_at=datetime.now(UTC) - timedelta(minutes=5),
     )
 
     rules = await auth_client.get(RULES, headers=_auth(token))
@@ -204,6 +235,7 @@ async def _client_and_service(
         json={
             "full_name": f"Cliente {suffix}",
             "phone": f"119{uuid4().int % 10**8:08d}",
+            "whatsapp_opt_in": True,
         },
     )
     assert client.status_code == 201, client.text
@@ -269,6 +301,12 @@ async def test_checkin_reminder_renders_public_link_and_skips_checked_in(
     assert "{checkin_url}" in checkin_rule["template"]
 
     starts_at = datetime.fromisoformat(appointment["starts_at"]).astimezone(UTC)
+    await _seed_inbound(
+        app_session,
+        tenant_id=tenant_users.tenant_id,
+        phone=str(appointment["client_phone"]),
+        last_inbound_at=starts_at - timedelta(hours=1),
+    )
     await set_tenant_context(app_session, tenant_users.tenant_id)
     executed = await run_due(
         app_session,

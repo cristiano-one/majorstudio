@@ -10,6 +10,7 @@ from sqlalchemy import (
     DateTime,
     Enum,
     ForeignKey,
+    Index,
     Numeric,
     String,
     Text,
@@ -47,6 +48,7 @@ class Service(Base):
             "(commission_percentage >= 0 AND commission_percentage <= 100)",
             name="ck_services_commission_percentage",
         ),
+        Index("ix_services_tenant_name", "tenant_id", "name"),
     )
 
     id: Mapped[UUID] = mapped_column(

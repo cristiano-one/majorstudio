@@ -90,6 +90,7 @@ from app.modules.ai.transcription import (
     AiTranscriptionError,
     transcribe_command_audio,
 )
+from app.modules.whatsapp.policy import WhatsAppWindowClosedError
 
 router = APIRouter(prefix="/ai", tags=["sora-ai"])
 
@@ -477,6 +478,11 @@ async def approve_endpoint(
             status_code=status.HTTP_409_CONFLICT,
             detail="Conversa não está aguardando aprovação",
         ) from exc
+    except WhatsAppWindowClosedError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
     await record_audit(
         session,
         tenant_id=principal.tenant_id,
@@ -513,6 +519,11 @@ async def human_message_endpoint(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Conversa não encontrada",
+        ) from exc
+    except WhatsAppWindowClosedError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
         ) from exc
     await record_audit(
         session,

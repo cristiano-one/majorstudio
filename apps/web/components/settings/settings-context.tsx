@@ -93,6 +93,11 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
             detail: saved.theme_primary_color,
           }),
         );
+        window.dispatchEvent(
+          new CustomEvent<TenantSettings>("sora-settings", {
+            detail: saved,
+          }),
+        );
         return saved;
       } catch (err) {
         setError(

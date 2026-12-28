@@ -12,6 +12,7 @@ from sqlalchemy import (
     DateTime,
     Enum,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -37,6 +38,7 @@ class Client(Base):
     __tablename__ = "clients"
     __table_args__ = (
         CheckConstraint("score >= 0 AND score <= 100", name="ck_clients_score"),
+        Index("ix_clients_tenant_full_name", "tenant_id", "full_name"),
     )
 
     id: Mapped[UUID] = mapped_column(
@@ -99,8 +101,24 @@ class Client(Base):
     whatsapp_opt_in: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,
-        default=True,
-        server_default=text("true"),
+        default=False,
+        server_default=text("false"),
+    )
+    whatsapp_opt_in_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    whatsapp_opt_out_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    whatsapp_consent_source: Mapped[str | None] = mapped_column(
+        String(32),
+        nullable=True,
+    )
+    whatsapp_consent_terms_version: Mapped[str | None] = mapped_column(
+        String(50),
+        nullable=True,
     )
     automation_paused: Mapped[bool] = mapped_column(
         Boolean,

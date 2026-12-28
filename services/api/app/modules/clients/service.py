@@ -1,5 +1,6 @@
 """Regras de clientes, score, LGPD e prontuário."""
 
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -19,6 +20,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 ALLOWED_MIME_TYPES = frozenset({"image/jpeg", "image/png", "application/pdf"})
 MAX_ATTACHMENT_SIZE = 10 * 1024 * 1024
+WHATSAPP_CONSENT_TERMS_VERSION = "v1"
+WHATSAPP_CONSENT_SOURCE_PANEL = "PANEL"
+WHATSAPP_CONSENT_SOURCE_WHATSAPP = "WHATSAPP"
 
 
 class InvalidAttachmentError(Exception):
@@ -36,6 +40,8 @@ async def create_client(
     body: ClientCreateRequest,
 ) -> Client:
     """Cria um cliente no tenant atual (RLS já aplicada)."""
+    now = datetime.now(UTC)
+    whatsapp_opt_in = body.whatsapp_opt_in
     client = Client(
         tenant_id=tenant_id,
         full_name=body.full_name.strip(),
@@ -68,7 +74,15 @@ async def create_client(
         notes_encrypted=(
             encrypt_text(body.notes.strip()) if body.notes else None
         ),
-        whatsapp_opt_in=body.whatsapp_opt_in,
+        whatsapp_opt_in=whatsapp_opt_in,
+        whatsapp_opt_in_at=now if whatsapp_opt_in else None,
+        whatsapp_opt_out_at=None,
+        whatsapp_consent_source=(
+            WHATSAPP_CONSENT_SOURCE_PANEL if whatsapp_opt_in else None
+        ),
+        whatsapp_consent_terms_version=(
+            WHATSAPP_CONSENT_TERMS_VERSION if whatsapp_opt_in else None
+        ),
         automation_paused=body.automation_paused,
     )
     session.add(client)
@@ -84,6 +98,7 @@ async def update_client(
 ) -> Client:
     """Aplica alterações parciais no cliente."""
     changes = dict(changes)
+    previous_whatsapp_opt_in = client.whatsapp_opt_in
     notes_provided = "notes" in changes
     notes = changes.pop("notes", None)
     if notes_provided:
@@ -125,6 +140,18 @@ async def update_client(
             if field == "address_state" and isinstance(value, str):
                 value = value.upper()
             setattr(client, field, value)
+    if client.whatsapp_opt_in != previous_whatsapp_opt_in:
+        now = datetime.now(UTC)
+        if client.whatsapp_opt_in:
+            client.whatsapp_opt_in_at = now
+            client.whatsapp_opt_out_at = None
+        else:
+            # Mantém o histórico do último opt-in, se existir.
+            client.whatsapp_opt_out_at = now
+        client.whatsapp_consent_source = WHATSAPP_CONSENT_SOURCE_PANEL
+        client.whatsapp_consent_terms_version = (
+            WHATSAPP_CONSENT_TERMS_VERSION
+        )
     await session.commit()
     return client
 

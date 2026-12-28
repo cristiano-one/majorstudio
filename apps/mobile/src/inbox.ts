@@ -10,7 +10,18 @@ export function canAccessInbox(me: Me): boolean {
   );
 }
 
-export function formatPhone(phone: string): string {
+export function webChatLabel(locale: Locale = getActiveLocale()): string {
+  return translate(locale, "inbox.channel.web", "Chat web");
+}
+
+export function isWebConversation(
+  conversation: Pick<AiConversation, "phone" | "channel">,
+): boolean {
+  return conversation.channel === "WEB" || !conversation.phone?.trim();
+}
+
+export function formatPhone(phone: string | null): string {
+  if (!phone?.trim()) return "";
   const digits = phone.replace(/\D/g, "");
   if (digits.length === 11) {
     return `(${digits.slice(0, 2)}) ${digits.slice(2, 7)}-${digits.slice(7)}`;
@@ -30,19 +41,34 @@ export function maskPhone(phone: string): string {
   return "(**) ****-****";
 }
 
-export function formatPhoneForRole(phone: string, role?: string): string {
+export function formatPhoneForRole(
+  phone: string | null,
+  role?: string,
+  locale: Locale = getActiveLocale(),
+): string {
   // Defesa em profundidade: somente OWNER/ADMIN recebem telefone completo.
+  if (!phone?.trim()) return webChatLabel(locale);
   if (role === "OWNER" || role === "ADMIN") return formatPhone(phone);
   return maskPhone(phone);
+}
+
+export function conversationContactLabel(
+  conversation: Pick<AiConversation, "phone" | "channel">,
+  role?: string,
+  locale: Locale = getActiveLocale(),
+): string {
+  if (isWebConversation(conversation)) return webChatLabel(locale);
+  return formatPhoneForRole(conversation.phone, role, locale);
 }
 
 export function conversationTitle(
   conversation: AiConversation,
   role?: string,
+  locale: Locale = getActiveLocale(),
 ): string {
   return (
     conversation.client_name?.trim() ||
-    formatPhoneForRole(conversation.phone, role)
+    conversationContactLabel(conversation, role, locale)
   );
 }
 

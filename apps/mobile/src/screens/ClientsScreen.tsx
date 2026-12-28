@@ -19,15 +19,15 @@ import {
 } from "../api";
 import { useI18n } from "../I18nProvider";
 import { interpolate } from "../i18n";
-import { supportsMedicalRecords } from "../profiles";
+import { hasCapability, terminologyFor } from "../profiles";
 import { ClientRecordScreen } from "./ClientRecordScreen";
 import { useTheme } from "../ThemeProvider";
 
-export function ClientsScreen() {
+export function ClientsScreen({ me: providedMe }: { me?: Me } = {}) {
   const { colors, ui } = useTheme();
   const { t } = useI18n();
   const [clients, setClients] = useState<Client[]>([]);
-  const [me, setMe] = useState<Me | null>(null);
+  const [me, setMe] = useState<Me | null>(providedMe ?? null);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -106,6 +106,16 @@ export function ClientsScreen() {
     );
   }
 
+  const activeMe = me ?? providedMe ?? null;
+  const terminology = terminologyFor(activeMe);
+  const clientsTitle = t(
+    `terms.customer.plural.${terminology.customer_term}`,
+    terminology.customer_term === "PATIENT"
+      ? "Pacientes"
+      : t("clients.title", "Clientes"),
+  );
+  const showMedicalRecords = hasCapability(activeMe, "medical_records");
+
   return (
     <View style={ui.screen}>
       <FlatList
@@ -119,7 +129,7 @@ export function ClientsScreen() {
           <View>
             <View style={ui.header}>
               <View style={{ flex: 1 }}>
-                <Text style={ui.title}>{t("clients.title", "Clientes")}</Text>
+                <Text style={ui.title}>{clientsTitle}</Text>
                 <Text style={ui.subtitle}>
                   {t(
                     "clients.subtitle",
@@ -212,7 +222,7 @@ export function ClientsScreen() {
                   marginTop: 12,
                 }}
               >
-                {supportsMedicalRecords(me?.business_profile) ? (
+                {showMedicalRecords ? (
                   <Pressable
                     onPress={() => setSelectedClient(item)}
                     style={[ui.buttonGhost, { borderColor: colors.primary }]}

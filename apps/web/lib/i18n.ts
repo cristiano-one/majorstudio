@@ -23,6 +23,11 @@ import {
   esES as navHintsEsES,
   ptBR as navHintsPtBR,
 } from "./i18n/dict-nav-hints";
+import {
+  enUS as profilesEnUS,
+  esES as profilesEsES,
+  ptBR as profilesPtBR,
+} from "./i18n/dict-profiles";
 
 export type Locale = "pt-BR" | "en-US" | "es-ES";
 
@@ -84,6 +89,7 @@ const ptBR: Record<string, string> = {
   "nav.assinaturas.novo-plano": "Novo plano",
   "nav.financeiro": "Financeiro",
   "nav.financeiro.fluxo-caixa": "Fluxo de caixa",
+  "nav.financeiro.caixa": "Caixa do dia",
   "nav.financeiro.dre": "DRE",
   "nav.financeiro.lancamentos": "Lançamentos",
   "nav.financeiro.contas": "Contas e caixa",
@@ -317,6 +323,7 @@ const enUS: Record<string, string> = {
   "nav.assinaturas.novo-plano": "New plan",
   "nav.financeiro": "Finance",
   "nav.financeiro.fluxo-caixa": "Cash flow",
+  "nav.financeiro.caixa": "Daily cash register",
   "nav.financeiro.dre": "Income statement",
   "nav.financeiro.lancamentos": "Entries",
   "nav.financeiro.contas": "Accounts & cash",
@@ -548,6 +555,7 @@ const esES: Record<string, string> = {
   "nav.assinaturas.novo-plano": "Nuevo plan",
   "nav.financeiro": "Finanzas",
   "nav.financeiro.fluxo-caixa": "Flujo de caja",
+  "nav.financeiro.caixa": "Caja del día",
   "nav.financeiro.dre": "Estado de resultados",
   "nav.financeiro.lancamentos": "Movimientos",
   "nav.financeiro.contas": "Cuentas y caja",
@@ -738,6 +746,7 @@ export const DICTIONARIES: Record<Locale, Record<string, string>> = {
     ...settingsAiPtBR,
     ...authLandingPtBR,
     ...navHintsPtBR,
+    ...profilesPtBR,
   },
   "en-US": {
     ...enUS,
@@ -746,6 +755,7 @@ export const DICTIONARIES: Record<Locale, Record<string, string>> = {
     ...settingsAiEnUS,
     ...authLandingEnUS,
     ...navHintsEnUS,
+    ...profilesEnUS,
   },
   "es-ES": {
     ...esES,
@@ -754,6 +764,7 @@ export const DICTIONARIES: Record<Locale, Record<string, string>> = {
     ...settingsAiEsES,
     ...authLandingEsES,
     ...navHintsEsES,
+    ...profilesEsES,
   },
 };
 

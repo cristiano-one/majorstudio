@@ -19,7 +19,9 @@ from app.api.schemas.ai import (
     BirthdayItemResponse,
     WhatsAppWebhookResponse,
 )
+from app.core.audit import record_audit
 from app.core.config import settings
+from app.core.redis import tenant_key
 from app.core.whatsapp import send_whatsapp_message
 from app.db.rls import set_tenant_context
 from app.models import (
@@ -47,6 +49,15 @@ from app.modules.ai.providers import supported_chat_providers
 from app.modules.ai.whatsapp_agent import (
     clear_whatsapp_history,
     run_whatsapp_agent,
+)
+from app.modules.clients.service import (
+    WHATSAPP_CONSENT_SOURCE_WHATSAPP,
+    WHATSAPP_CONSENT_TERMS_VERSION,
+)
+from app.modules.whatsapp.policy import (
+    WhatsAppWindowClosedError,
+    get_last_inbound_at,
+    is_within_customer_service_window,
 )
 from app.modules.whatsapp.service import get_credentials_for_tenant
 from redis.asyncio import Redis
@@ -98,6 +109,21 @@ LOCATION_MARKERS = (
     "como chegar",
 )
 GREETING_MARKERS = ("oi", "ola", "bom dia", "boa tarde", "boa noite")
+OPT_OUT_SINGLE_WORDS = frozenset(
+    {"parar", "sair", "stop", "unsubscribe", "descadastrar"}
+)
+OPT_OUT_PHRASES = (
+    "remover meu numero",
+    "nao quero receber",
+    "parar mensagens",
+    "sair da lista",
+    "pare de enviar",
+    "cancelar mensagens",
+)
+OPT_OUT_REPLY = (
+    "Pronto! Você não receberá mais mensagens automáticas da clínica. "
+    "Se quiser voltar a receber, fale com a recepção."
+)
 ZERO = Decimal("0.00")
 
 _SIMPLE_BOOKING_RE = re.compile(
@@ -161,6 +187,16 @@ def _normalize_text(value: str) -> str:
     return re.sub(r"\s+", " ", ascii_value.lower()).strip()
 
 
+def is_whatsapp_opt_out(text: str) -> bool:
+    """Detecta pedidos explícitos de descadastro/opt-out no WhatsApp."""
+    normalized = _normalize_text(text)
+    tokens = re.findall(r"[a-z0-9]+", normalized)
+    if any(token in OPT_OUT_SINGLE_WORDS for token in tokens):
+        return True
+    joined = " ".join(tokens)
+    return any(phrase in joined for phrase in OPT_OUT_PHRASES)
+
+
 def _money(value: Decimal) -> str:
     return f"R$ {value:.2f}".replace(".", ",")
 
@@ -193,6 +229,7 @@ async def _get_or_create_conversation(
         select(AiConversation)
         .where(
             AiConversation.phone == phone,
+            AiConversation.channel == "WHATSAPP",
             AiConversation.status.in_(
                 (ConversationStatus.OPEN, ConversationStatus.HUMAN)
             ),
@@ -205,6 +242,7 @@ async def _get_or_create_conversation(
             tenant_id=tenant_id,
             client_id=client.id if client is not None else None,
             phone=phone,
+            channel="WHATSAPP",
             status=ConversationStatus.OPEN,
             last_message_at=datetime.now(UTC),
         )
@@ -225,6 +263,7 @@ def _add_message(
     intent: str | None,
     external_id: str | None = None,
 ) -> AiMessage:
+    now = datetime.now(UTC)
     message = AiMessage(
         tenant_id=tenant_id,
         conversation_id=conversation.id,
@@ -232,10 +271,27 @@ def _add_message(
         content=content,
         intent=intent,
         external_id=external_id,
+        created_at=now,
     )
     session.add(message)
-    conversation.last_message_at = datetime.now(UTC)
+    conversation.last_message_at = now
+    if direction is MessageDirection.INBOUND:
+        conversation.last_inbound_at = now
     return message
+
+
+def _is_whatsapp_conversation(conversation: AiConversation) -> bool:
+    return conversation.channel == "WHATSAPP" and conversation.phone is not None
+
+
+def _ensure_whatsapp_window_open(conversation: AiConversation) -> None:
+    """Bloqueia texto livre fora da janela de 24h sem persistir alterações."""
+    if conversation.channel != "WHATSAPP":
+        return
+    if conversation.phone is None or not is_within_customer_service_window(
+        conversation.last_inbound_at
+    ):
+        raise WhatsAppWindowClosedError
 
 
 async def _price_reply(session: AsyncSession) -> str:
@@ -366,7 +422,20 @@ async def handle_tenant_message(
         else None
     )
     digits = normalize_phone(phone)
+    normalized = _normalize_text(text)
+    opt_out = is_whatsapp_opt_out(text)
+    now = datetime.now(UTC)
     client = await _client_by_phone(session, digits)
+    if opt_out and client is None:
+        client = Client(
+            tenant_id=tenant_id,
+            full_name="Contato WhatsApp",
+            phone=digits,
+            score=100,
+            is_blocked=False,
+        )
+        session.add(client)
+        await session.flush()
     conversation = await _get_or_create_conversation(
         session,
         tenant_id=tenant_id,
@@ -383,11 +452,56 @@ async def handle_tenant_message(
         external_id=external_id,
     )
 
+    if opt_out:
+        assert client is not None
+        client.whatsapp_opt_in = False
+        client.automation_paused = True
+        client.whatsapp_opt_out_at = now
+        client.whatsapp_consent_source = WHATSAPP_CONSENT_SOURCE_WHATSAPP
+        client.whatsapp_consent_terms_version = (
+            WHATSAPP_CONSENT_TERMS_VERSION
+        )
+        _add_message(
+            session,
+            tenant_id=tenant_id,
+            conversation=conversation,
+            direction=MessageDirection.OUTBOUND,
+            content=OPT_OUT_REPLY,
+            intent="opt_out",
+        )
+        await session.commit()
+        await record_audit(
+            session,
+            tenant_id=tenant_id,
+            actor=None,
+            actor_role="SYSTEM",
+            action="client.whatsapp_opt_out",
+            resource_type="client",
+            resource_id=client.id,
+            ip_address=None,
+            details={
+                "source": WHATSAPP_CONSENT_SOURCE_WHATSAPP,
+                "whatsapp_opt_in": False,
+                "automation_paused": True,
+            },
+        )
+        if deliver:
+            await send_whatsapp_message(
+                phone=digits,
+                text=OPT_OUT_REPLY,
+                credentials=credentials,
+            )
+        return WhatsAppWebhookResponse(
+            conversation_id=conversation.id,
+            reply=OPT_OUT_REPLY,
+            intent="opt_out",
+            status=conversation.status,
+        )
+
     tenant_settings = await session.get(TenantSettings, tenant_id)
     agent_name = (
         tenant_settings.agent_name if tenant_settings is not None else "Sora"
     )
-    normalized = _normalize_text(text)
     intent = "fallback"
 
     if any(marker in normalized for marker in INJECTION_MARKERS):
@@ -575,9 +689,10 @@ async def list_conversations(
             ),
             phone=(
                 mask_conversation_phone(conversation.phone)
-                if mask_phone
+                if mask_phone and conversation.phone is not None
                 else conversation.phone
             ),
+            channel=conversation.channel,
             status=conversation.status,
             needs_approval=conversation.needs_approval,
             approval_note=conversation.approval_note,
@@ -624,9 +739,10 @@ async def conversation_detail(
         ),
         phone=(
             mask_conversation_phone(conversation.phone)
-            if mask_phone
+            if mask_phone and conversation.phone is not None
             else conversation.phone
         ),
+        channel=conversation.channel,
         status=conversation.status,
         needs_approval=conversation.needs_approval,
         approval_note=conversation.approval_note,
@@ -675,6 +791,7 @@ async def approve_conversation(
         conversation.status == ConversationStatus.CLOSED
     ):
         raise AiApprovalError
+    _ensure_whatsapp_window_open(conversation)
     conversation.needs_approval = False
     conversation.approval_note = None
     conversation.status = ConversationStatus.OPEN
@@ -690,13 +807,20 @@ async def approve_conversation(
         content=content,
         intent="approval",
     )
-    credentials = await get_credentials_for_tenant(session, tenant_id)
-    await session.commit()
-    await send_whatsapp_message(
-        phone=conversation.phone,
-        text=content,
-        credentials=credentials,
+    credentials = (
+        await get_credentials_for_tenant(session, tenant_id)
+        if _is_whatsapp_conversation(conversation)
+        else None
     )
+    await session.commit()
+    if _is_whatsapp_conversation(conversation):
+        phone = conversation.phone
+        if phone is not None:
+            await send_whatsapp_message(
+                phone=phone,
+                text=content,
+                credentials=credentials,
+            )
     await set_tenant_context(session, tenant_id)
     return await conversation_detail(
         session,
@@ -713,6 +837,7 @@ async def send_human_message(
     content: str,
 ) -> AiMessageResponse:
     conversation = await _get_conversation(session, conversation_id)
+    _ensure_whatsapp_window_open(conversation)
     conversation.status = ConversationStatus.HUMAN
     message = _add_message(
         session,
@@ -722,13 +847,20 @@ async def send_human_message(
         content=content.strip(),
         intent="human",
     )
-    credentials = await get_credentials_for_tenant(session, tenant_id)
-    await session.commit()
-    await send_whatsapp_message(
-        phone=conversation.phone,
-        text=content.strip(),
-        credentials=credentials,
+    credentials = (
+        await get_credentials_for_tenant(session, tenant_id)
+        if _is_whatsapp_conversation(conversation)
+        else None
     )
+    await session.commit()
+    if _is_whatsapp_conversation(conversation):
+        phone = conversation.phone
+        if phone is not None:
+            await send_whatsapp_message(
+                phone=phone,
+                text=content.strip(),
+                credentials=credentials,
+            )
     return _message_response(message)
 
 
@@ -745,17 +877,35 @@ async def close_conversation(
     conversation.needs_approval = False
     conversation.approval_note = None
     await session.commit()
-    await PiiVault.clear_session(
-        redis,
-        tenant_id=tenant_id,
-        scope="wa",
-        session_id=str(conversation.id),
-    )
-    await clear_whatsapp_history(
-        redis,
-        tenant_id=tenant_id,
-        conversation_id=conversation.id,
-    )
+    if conversation.channel == "WHATSAPP":
+        await PiiVault.clear_session(
+            redis,
+            tenant_id=tenant_id,
+            scope="wa",
+            session_id=str(conversation.id),
+        )
+        await clear_whatsapp_history(
+            redis,
+            tenant_id=tenant_id,
+            conversation_id=conversation.id,
+        )
+    elif conversation.channel == "WEB":
+        await PiiVault.clear_session(
+            redis,
+            tenant_id=tenant_id,
+            scope="web",
+            session_id=str(conversation.id),
+        )
+        if redis is not None:
+            await redis.delete(
+                tenant_key(
+                    tenant_id,
+                    "ai",
+                    "web",
+                    "history",
+                    str(conversation.id),
+                )
+            )
     await set_tenant_context(session, tenant_id)
     return await conversation_detail(
         session,
@@ -988,14 +1138,22 @@ async def create_birthday_credits(
             and not client.automation_paused
             and not client.is_blocked
         ):
-            notifications.append(
-                (
-                    client.phone,
-                    f"Feliz aniversário, {client.full_name}! "
-                    f"Você ganhou {_money(amount)} de crédito na clínica, "
-                    "válido por 30 dias.",
-                )
+            # Fora da janela de 24h o crédito continua sendo criado, mas a
+            # mensagem em texto livre não é enviada (exigiria template
+            # aprovado na Meta).
+            last_inbound = await get_last_inbound_at(
+                session,
+                phone=client.phone,
             )
+            if is_within_customer_service_window(last_inbound):
+                notifications.append(
+                    (
+                        client.phone,
+                        f"Feliz aniversário, {client.full_name}! "
+                        f"Você ganhou {_money(amount)} de crédito na clínica, "
+                        "válido por 30 dias.",
+                    )
+                )
     credentials = await get_credentials_for_tenant(session, tenant_id)
     await session.commit()
     for phone, message in notifications:

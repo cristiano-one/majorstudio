@@ -48,12 +48,32 @@ env_get() {
 # Configura o remote rclone "src" a partir das variáveis STORAGE_* do .env.
 # Use com: rclone sync "src:${STORAGE_BUCKET}" <destino>. Valide antes que
 # STORAGE_PROVIDER=s3 e STORAGE_BUCKET não são vazios.
+#
+# Os scripts de backup/restore rodam no HOST (fora do Docker). Quando
+# STORAGE_ENDPOINT aponta para o hostname interno do Docker ("seaweedfs", ex.:
+# http://seaweedfs:8333), ele é reescrito para http://127.0.0.1:8333 — endereço
+# loopback publicado pelo serviço SeaweedFS exclusivamente para o backup do host.
+# STORAGE_BACKUP_ENDPOINT (opcional) sobrescreve esse endpoint. Endpoints S3
+# externos são usados diretamente, sem reescrita.
 rclone_src_env() {
-  local key secret endpoint region
+  local key secret endpoint backup_endpoint region
   export RCLONE_CONFIG_SRC_TYPE=s3
   key="$(env_get STORAGE_ACCESS_KEY_ID)"
   secret="$(env_get STORAGE_SECRET_ACCESS_KEY)"
-  endpoint="$(env_get STORAGE_ENDPOINT)"
+  backup_endpoint="$(env_get STORAGE_BACKUP_ENDPOINT)"
+  if [ -n "$backup_endpoint" ]; then
+    endpoint="$backup_endpoint"
+  else
+    endpoint="$(env_get STORAGE_ENDPOINT)"
+    case "$endpoint" in
+      http://seaweedfs|http://seaweedfs/*|http://seaweedfs:*)
+        endpoint="http://127.0.0.1${endpoint#http://seaweedfs}"
+        ;;
+      https://seaweedfs|https://seaweedfs/*|https://seaweedfs:*)
+        endpoint="https://127.0.0.1${endpoint#https://seaweedfs}"
+        ;;
+    esac
+  fi
   region="$(env_get STORAGE_REGION)"
   [ -n "$key" ] && export RCLONE_CONFIG_SRC_ACCESS_KEY_ID="$key"
   [ -n "$secret" ] && export RCLONE_CONFIG_SRC_SECRET_ACCESS_KEY="$secret"

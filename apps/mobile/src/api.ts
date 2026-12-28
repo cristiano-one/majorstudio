@@ -22,6 +22,27 @@ export function resolveApiUrl(url: string): string {
   return url;
 }
 
+export type ProfileCapability =
+  | "medical_records"
+  | "packages"
+  | "subscriptions"
+  | "waiting_room"
+  | "inventory"
+  | "fiscal"
+  | "cash_register"
+  | "commissions"
+  | "payroll"
+  | "sora_ai"
+  | "automations"
+  | "payments"
+  | "public_booking";
+
+export type BusinessTerminology = {
+  service_term: "SERVICE" | "PROCEDURE";
+  customer_term: "CLIENT" | "PATIENT";
+  business_term: string;
+};
+
 export type Me = {
   id: string;
   tenant_id: string;
@@ -36,6 +57,40 @@ export type Me = {
     | "BARBERSHOP"
     | "GENERAL";
   can_manage_ai_inbox: boolean;
+  whatsapp_enabled?: boolean;
+  capabilities?: Record<string, boolean>;
+  terminology?: BusinessTerminology;
+};
+
+export type StarterServiceSuggestion = {
+  name: string;
+  description: string;
+  duration_minutes: number;
+  buffer_minutes: number;
+  price: string;
+  cost: string;
+};
+
+export type BusinessProfileResponse = {
+  business_profile: Me["business_profile"];
+  capabilities: Record<string, boolean>;
+  terminology: BusinessTerminology;
+  starter_services: StarterServiceSuggestion[];
+};
+
+export type CreateServiceInput = {
+  name: string;
+  description?: string | null;
+  duration_minutes: number;
+  buffer_minutes?: number;
+  price: string;
+  cost: string;
+  commission_percentage?: string | null;
+  commission_base?: "GROSS" | "NET";
+  requires_deposit?: boolean;
+  deposit_amount?: string | null;
+  show_average_price?: boolean;
+  is_active?: boolean;
 };
 
 export type EmploymentType = "EMPLOYEE" | "PARTNER" | "MEI";
@@ -61,8 +116,23 @@ export type Client = {
   full_name: string;
   phone: string;
   email: string | null;
+  birth_date?: string | null;
+  address_zip?: string | null;
+  address_street?: string | null;
+  address_number?: string | null;
+  address_complement?: string | null;
+  address_neighborhood?: string | null;
+  address_city?: string | null;
+  address_state?: string | null;
+  notes?: string | null;
   score: number;
   is_blocked: boolean;
+  whatsapp_opt_in?: boolean;
+  whatsapp_opt_in_at?: string | null;
+  whatsapp_opt_out_at?: string | null;
+  whatsapp_consent_source?: string | null;
+  whatsapp_consent_terms_version?: string | null;
+  automation_paused?: boolean;
 };
 
 export type Attachment = {
@@ -93,19 +163,30 @@ export type UserSummary = {
   commission_base: string;
   employment_type?: EmploymentType;
   can_manage_ai_inbox: boolean;
+  can_earn_product_commission?: boolean;
 };
 
 export type Commission = {
   user_id: string;
   commission_percentage: string | null;
   commission_base: string;
+  can_earn_product_commission?: boolean;
 };
 
 export type TenantSettings = {
   deposit_score_threshold: number | null;
   deposit_amount_low_score: string | null;
   theme_primary_color: string;
+  locale?: "pt-BR" | "en-US" | "es-ES";
   agent_name: string;
+  cash_register_enabled?: boolean;
+  enable_tithe_and_offering?: boolean;
+  tithe_percentage?: string;
+  offering_amount?: string;
+  birthday_credit_amount?: string;
+  default_commission_percentage?: string | null;
+  default_commission_base?: "GROSS" | "NET";
+  fiscal_enabled?: boolean;
 };
 
 export type ScoreEventResult = {
@@ -120,8 +201,14 @@ export type Service = {
   name: string;
   description: string | null;
   duration_minutes: number;
+  buffer_minutes: number;
   price: string;
   cost: string;
+  commission_percentage: string | null;
+  commission_base: "GROSS" | "NET";
+  requires_deposit: boolean;
+  deposit_amount: string | null;
+  show_average_price: boolean;
   is_active: boolean;
 };
 
@@ -131,10 +218,17 @@ export type InventoryItem = {
   sku: string | null;
   kind: "PRODUCT" | "SUPPLY";
   unit: string;
+  quantity: string;
+  min_quantity: string;
   unit_cost: string;
   sale_price: string;
+  commission_percentage: string | null;
+  commission_base: "GROSS" | "NET";
   is_active: boolean;
   low_stock: boolean;
+  total_value: string;
+  margin_percentage: string | null;
+  created_at: string;
 };
 
 export type ClientCredit = {
@@ -250,6 +344,26 @@ export type FinancialEntry = {
   cash_date: string | null;
   status: FinancialEntryStatus;
   appointment_id: string | null;
+  cash_session_id?: string | null;
+};
+
+export type CashRegisterSession = {
+  id: string;
+  account_id: string;
+  account_name: string;
+  status: "OPEN" | "CLOSED";
+  opened_by: string | null;
+  opened_at: string;
+  opening_amount: string;
+  inflows: string;
+  outflows: string;
+  expected_amount: string;
+  counted_amount: string | null;
+  difference_amount: string | null;
+  closed_by: string | null;
+  closed_at: string | null;
+  notes: string | null;
+  closing_notes: string | null;
 };
 
 export type CashFlow = {
@@ -397,7 +511,7 @@ function refreshSession(): Promise<boolean> {
   return refreshPromise;
 }
 
-async function authenticatedRequest<T>(
+export async function authenticatedRequest<T>(
   path: string,
   init: ApiRequestInit = {},
   retried = false,
@@ -629,8 +743,34 @@ export async function getTenantAppearance(): Promise<{
   }>("/api/v1/tenants/appearance");
 }
 
+export async function getTenantProfile(): Promise<BusinessProfileResponse> {
+  return authenticatedRequest<BusinessProfileResponse>(
+    "/api/v1/tenants/profile",
+  );
+}
+
 export async function getServices(): Promise<Service[]> {
   return authenticatedRequest<Service[]>("/api/v1/services");
+}
+
+export async function createService(
+  input: CreateServiceInput,
+): Promise<Service> {
+  return authenticatedRequest<Service>("/api/v1/services", {
+    method: "POST",
+    body: JSON.stringify({
+      name: input.name,
+      description: input.description ?? null,
+      duration_minutes: input.duration_minutes,
+      buffer_minutes: input.buffer_minutes ?? 0,
+      price: input.price,
+      cost: input.cost,
+      requires_deposit: input.requires_deposit ?? false,
+      deposit_amount: input.deposit_amount ?? null,
+      show_average_price: input.show_average_price ?? true,
+      is_active: input.is_active ?? true,
+    }),
+  });
 }
 
 export async function getInventory(): Promise<InventoryItem[]> {
@@ -801,6 +941,45 @@ export async function getCashFlow(
   );
 }
 
+export async function getCashRegisterSessions(
+  params: { status?: "OPEN" | "CLOSED"; limit?: number } = {},
+): Promise<CashRegisterSession[]> {
+  const query = new URLSearchParams();
+  if (params.status) query.set("status", params.status);
+  if (params.limit) query.set("limit", String(params.limit));
+  const suffix = query.toString();
+  return authenticatedRequest<CashRegisterSession[]>(
+    `/api/v1/finance/cash-sessions${suffix ? `?${suffix}` : ""}`,
+  );
+}
+
+export async function openCashRegisterSession(input: {
+  account_id: string;
+  opening_amount: string;
+  notes?: string | null;
+}): Promise<CashRegisterSession> {
+  return authenticatedRequest<CashRegisterSession>(
+    "/api/v1/finance/cash-sessions",
+    {
+      method: "POST",
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export async function closeCashRegisterSession(
+  sessionId: string,
+  input: { counted_amount: string; notes?: string | null },
+): Promise<CashRegisterSession> {
+  return authenticatedRequest<CashRegisterSession>(
+    `/api/v1/finance/cash-sessions/${sessionId}/close`,
+    {
+      method: "POST",
+      body: JSON.stringify(input),
+    },
+  );
+}
+
 export async function getCommissions(
   fromDate: string,
   toDate: string,
@@ -844,7 +1023,8 @@ export type AiConversation = {
   id: string;
   client_id: string | null;
   client_name: string | null;
-  phone: string;
+  phone: string | null;
+  channel?: string;
   status: AiConversationStatus;
   needs_approval: boolean;
   approval_note: string | null;

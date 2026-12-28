@@ -1,7 +1,9 @@
 """Valida migrations Alembic (upgrade e downgrade) em um banco isolado."""
 
 import asyncio
+from datetime import UTC, datetime
 from pathlib import Path
+from uuid import uuid4
 
 import asyncpg
 import pytest
@@ -120,5 +122,228 @@ def test_migrations_upgrade_and_downgrade(database_urls) -> None:
         tables, _, functions = asyncio.run(_schema(owner_url))
         assert expected_tables <= tables
         assert "resolve_tenant_id_by_slug" in functions
+    finally:
+        asyncio.run(_drop_database(owner_url))
+
+
+def test_whatsapp_consent_migration_default_false_and_downgrade(
+    database_urls,
+) -> None:
+    owner_url = database_urls["owner"]
+    asyncio.run(_create_database(owner_url))
+    migration_url = make_url(owner_url).set(database=MIGRATION_DB_NAME)
+    config = Config(str(API_DIR / "alembic.ini"))
+    config.set_main_option("script_location", str(API_DIR / "migrations"))
+    config.set_main_option(
+        "sqlalchemy.url",
+        migration_url.render_as_string(hide_password=False),
+    )
+    tenant_id = uuid4()
+    old_default_id = uuid4()
+    old_opted_out_id = uuid4()
+    new_default_id = uuid4()
+    after_downgrade_id = uuid4()
+    consent_columns = [
+        "whatsapp_opt_in_at",
+        "whatsapp_opt_out_at",
+        "whatsapp_consent_source",
+        "whatsapp_consent_terms_version",
+    ]
+
+    async def seed_before_upgrade() -> None:
+        connection = await _connect(owner_url, database=MIGRATION_DB_NAME)
+        try:
+            await connection.execute(
+                "INSERT INTO tenants (id, name, slug) VALUES ($1, $2, $3)",
+                tenant_id,
+                "Tenant Consent",
+                f"consent-{tenant_id.hex[:8]}",
+            )
+            await connection.execute(
+                "INSERT INTO clients (id, tenant_id, full_name, phone) "
+                "VALUES ($1, $2, $3, $4)",
+                old_default_id,
+                tenant_id,
+                "Cliente Legado",
+                "11999999991",
+            )
+            await connection.execute(
+                "INSERT INTO clients "
+                "(id, tenant_id, full_name, phone, whatsapp_opt_in) "
+                "VALUES ($1, $2, $3, $4, false)",
+                old_opted_out_id,
+                tenant_id,
+                "Cliente OptOut Legado",
+                "11999999992",
+            )
+        finally:
+            await connection.close()
+
+    async def assert_after_upgrade() -> None:
+        connection = await _connect(owner_url, database=MIGRATION_DB_NAME)
+        try:
+            columns = await connection.fetch(
+                "SELECT column_name FROM information_schema.columns "
+                "WHERE table_name = 'clients' "
+                "AND column_name = ANY($1::text[])",
+                consent_columns,
+            )
+            old_default = await connection.fetchval(
+                "SELECT whatsapp_opt_in FROM clients WHERE id = $1",
+                old_default_id,
+            )
+            old_opted_out = await connection.fetchval(
+                "SELECT whatsapp_opt_in FROM clients WHERE id = $1",
+                old_opted_out_id,
+            )
+            await connection.execute(
+                "INSERT INTO clients (id, tenant_id, full_name, phone) "
+                "VALUES ($1, $2, $3, $4)",
+                new_default_id,
+                tenant_id,
+                "Cliente Novo",
+                "11999999993",
+            )
+            new_default = await connection.fetchval(
+                "SELECT whatsapp_opt_in FROM clients WHERE id = $1",
+                new_default_id,
+            )
+        finally:
+            await connection.close()
+        assert len(columns) == 4
+        assert old_default is True
+        assert old_opted_out is False
+        assert new_default is False
+
+    async def assert_after_downgrade() -> None:
+        connection = await _connect(owner_url, database=MIGRATION_DB_NAME)
+        try:
+            columns = await connection.fetch(
+                "SELECT column_name FROM information_schema.columns "
+                "WHERE table_name = 'clients' "
+                "AND column_name = ANY($1::text[])",
+                consent_columns,
+            )
+            await connection.execute(
+                "INSERT INTO clients (id, tenant_id, full_name, phone) "
+                "VALUES ($1, $2, $3, $4)",
+                after_downgrade_id,
+                tenant_id,
+                "Cliente Após Downgrade",
+                "11999999994",
+            )
+            restored_default = await connection.fetchval(
+                "SELECT whatsapp_opt_in FROM clients WHERE id = $1",
+                after_downgrade_id,
+            )
+        finally:
+            await connection.close()
+        assert columns == []
+        assert restored_default is True
+
+    try:
+        command.upgrade(config, "0047_whatsapp_window_templates")
+        asyncio.run(seed_before_upgrade())
+        command.upgrade(config, "head")
+        asyncio.run(assert_after_upgrade())
+        command.downgrade(config, "0047_whatsapp_window_templates")
+        asyncio.run(assert_after_downgrade())
+    finally:
+        asyncio.run(_drop_database(owner_url))
+
+
+def test_whatsapp_window_migration_backfills_last_inbound(database_urls) -> None:
+    owner_url = database_urls["owner"]
+    asyncio.run(_create_database(owner_url))
+    migration_url = make_url(owner_url).set(database=MIGRATION_DB_NAME)
+    config = Config(str(API_DIR / "alembic.ini"))
+    config.set_main_option("script_location", str(API_DIR / "migrations"))
+    config.set_main_option(
+        "sqlalchemy.url",
+        migration_url.render_as_string(hide_password=False),
+    )
+    tenant_id = uuid4()
+    conversation_id = uuid4()
+    empty_conversation_id = uuid4()
+    old_inbound = datetime(2026, 1, 1, 10, 0, tzinfo=UTC)
+    new_inbound = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
+    outbound = datetime(2026, 1, 1, 13, 0, tzinfo=UTC)
+
+    async def seed() -> None:
+        connection = await _connect(owner_url, database=MIGRATION_DB_NAME)
+        try:
+            await connection.execute(
+                "INSERT INTO tenants (id, name, slug) VALUES ($1, $2, $3)",
+                tenant_id,
+                "Tenant Migração",
+                f"migracao-{tenant_id.hex[:8]}",
+            )
+            await connection.execute(
+                "INSERT INTO ai_conversations (id, tenant_id, phone) "
+                "VALUES ($1, $2, $3)",
+                conversation_id,
+                tenant_id,
+                "11999999999",
+            )
+            await connection.execute(
+                "INSERT INTO ai_conversations (id, tenant_id, phone) "
+                "VALUES ($1, $2, $3)",
+                empty_conversation_id,
+                tenant_id,
+                "11888888888",
+            )
+            for direction, created_at in (
+                ("INBOUND", old_inbound),
+                ("INBOUND", new_inbound),
+                ("OUTBOUND", outbound),
+            ):
+                await connection.execute(
+                    "INSERT INTO ai_messages "
+                    "(id, tenant_id, conversation_id, direction, content, created_at) "
+                    "VALUES ($1, $2, $3, $4::message_direction, $5, $6)",
+                    uuid4(),
+                    tenant_id,
+                    conversation_id,
+                    direction,
+                    "mensagem",
+                    created_at,
+                )
+        finally:
+            await connection.close()
+
+    async def assert_backfill() -> None:
+        connection = await _connect(owner_url, database=MIGRATION_DB_NAME)
+        try:
+            filled = await connection.fetchval(
+                "SELECT last_inbound_at FROM ai_conversations WHERE id = $1",
+                conversation_id,
+            )
+            empty = await connection.fetchval(
+                "SELECT last_inbound_at FROM ai_conversations WHERE id = $1",
+                empty_conversation_id,
+            )
+            columns = await connection.fetch(
+                "SELECT column_name FROM information_schema.columns "
+                "WHERE table_name = 'automation_rules' "
+                "AND column_name LIKE 'meta_template%'"
+            )
+        finally:
+            await connection.close()
+        assert filled is not None
+        assert filled.astimezone(UTC) == new_inbound
+        assert empty is None
+        assert {
+            str(row["column_name"]) for row in columns
+        } == {
+            "meta_template_name",
+            "meta_template_language",
+            "meta_template_params",
+        }
+
+    try:
+        command.upgrade(config, "0046_cash_register_sessions")
+        asyncio.run(seed())
+        command.upgrade(config, "head")
+        asyncio.run(assert_backfill())
     finally:
         asyncio.run(_drop_database(owner_url))

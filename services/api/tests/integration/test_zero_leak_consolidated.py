@@ -26,6 +26,7 @@ RLS_TABLES = {
     "payment_intents",
     "financial_accounts",
     "financial_entries",
+    "cash_register_sessions",
     "ai_conversations",
     "ai_messages",
     "client_credits",

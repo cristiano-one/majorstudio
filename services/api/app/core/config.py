@@ -32,6 +32,14 @@ class Settings(BaseSettings):
     default_tenant_timezone: str = "America/Sao_Paulo"
     public_booking_base_url: str = "http://localhost:3000"
     web_base_url: str = "http://localhost:3000"
+    # PWA público (convidado): token de agendamento e sessão de chat
+    public_guest_booking_ttl_seconds: int = 7 * 24 * 60 * 60
+    public_chat_session_ttl_seconds: int = 24 * 60 * 60
+    # Rate limit público (por tenant + IP/token com hash; janela em segundos)
+    public_rate_limit_window_seconds: int = 60
+    public_rate_limit_max_requests: int = 30
+    public_rate_limit_sensitive_max_requests: int = 10
+    public_rate_limit_chat_messages_max_requests: int = 30
     internal_api_token: str = "dev-internal-token"
     payment_provider: str = "mock"
     payment_pix_key: str = "pix@sora.local"
@@ -124,6 +132,7 @@ class Settings(BaseSettings):
     queue_lock_ttl_seconds: int = 60
     queue_max_attempts: int = 3
     queue_dedupe_ttl_seconds: int = 86400
+    queue_dead_letter_ttl_seconds: int = 604800
     queue_run_once: bool = False
 
 

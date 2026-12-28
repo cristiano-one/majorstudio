@@ -1,3 +1,5 @@
+import { clearSessionCache } from "./session-cache";
+
 export type TokenPair = {
   access_token: string;
   refresh_token: string;
@@ -8,9 +10,24 @@ export type TokenPair = {
 const ACCESS_TOKEN_KEY = "sora.access_token";
 const REFRESH_TOKEN_KEY = "sora.refresh_token";
 
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  // Outra aba pode trocar usuário/tenant no localStorage; limpa o cache local
+  // para nunca reaproveitar dados da sessão anterior.
+  window.addEventListener("storage", (event) => {
+    if (
+      event.key === null ||
+      event.key === ACCESS_TOKEN_KEY ||
+      event.key === REFRESH_TOKEN_KEY
+    ) {
+      clearSessionCache();
+    }
+  });
+}
+
 export function saveTokens(pair: TokenPair): void {
   window.localStorage.setItem(ACCESS_TOKEN_KEY, pair.access_token);
   window.localStorage.setItem(REFRESH_TOKEN_KEY, pair.refresh_token);
+  clearSessionCache();
 }
 
 export function getAccessToken(): string | null {
@@ -24,6 +41,7 @@ export function getRefreshToken(): string | null {
 export function clearTokens(): void {
   window.localStorage.removeItem(ACCESS_TOKEN_KEY);
   window.localStorage.removeItem(REFRESH_TOKEN_KEY);
+  clearSessionCache();
 }
 
 export function decodeJwtPayload(token: string): Record<string, unknown> | null {

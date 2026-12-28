@@ -82,6 +82,20 @@ class AutomationRule(Base):
     )
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     template: Mapped[str] = mapped_column(Text, nullable=False)
+    meta_template_name: Mapped[str | None] = mapped_column(
+        String(128),
+        nullable=True,
+    )
+    meta_template_language: Mapped[str] = mapped_column(
+        String(16),
+        nullable=False,
+        default="pt_BR",
+        server_default=text("'pt_BR'"),
+    )
+    meta_template_params: Mapped[str | None] = mapped_column(
+        String(500),
+        nullable=True,
+    )
     delay_minutes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     is_active: Mapped[bool] = mapped_column(
         Boolean,

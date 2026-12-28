@@ -5,8 +5,11 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.schemas.tenants import (
+    BusinessProfileResponse,
+    BusinessProfileTerminologyResponse,
     CurrentTenantResponse,
     OwnerCreatedResponse,
+    StarterServiceSuggestionResponse,
     TenantAppearanceResponse,
     TenantCreatedResponse,
     TenantCreateRequest,
@@ -23,6 +26,7 @@ from app.core.auth.dependencies import (
 from app.db.session import get_session
 from app.models import Tenant, UserRole
 from app.modules.tenants.export import export_tenant_data
+from app.modules.tenants.presets import get_business_profile_preset
 from app.modules.tenants.service import (
     SlugAlreadyExistsError,
     create_tenant_with_owner,
@@ -104,6 +108,44 @@ async def current_tenant(
         slug=tenant.slug,
         tax_regime=tenant.tax_regime,
         business_profile=tenant.business_profile,
+    )
+
+
+@router.get(
+    "/profile",
+    response_model=BusinessProfileResponse,
+    summary="Retorna capacidades, termos e sugestões do perfil de negócio",
+)
+async def current_tenant_profile(
+    principal: Principal = Depends(_require_owner_or_admin),
+    session: AsyncSession = Depends(get_tenant_session),
+) -> BusinessProfileResponse:
+    tenant = await session.get(Tenant, principal.tenant_id)
+    if tenant is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Tenant não encontrado",
+        )
+    preset = get_business_profile_preset(tenant.business_profile)
+    return BusinessProfileResponse(
+        business_profile=tenant.business_profile,
+        capabilities=dict(preset.capabilities),
+        terminology=BusinessProfileTerminologyResponse(
+            service_term=preset.terminology["service_term"],
+            customer_term=preset.terminology["customer_term"],
+            business_term=preset.terminology["business_term"],
+        ),
+        starter_services=[
+            StarterServiceSuggestionResponse(
+                name=service.name,
+                description=service.description,
+                duration_minutes=service.duration_minutes,
+                buffer_minutes=service.buffer_minutes,
+                price=service.price,
+                cost=service.cost,
+            )
+            for service in preset.starter_services
+        ],
     )
 
 

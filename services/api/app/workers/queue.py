@@ -35,6 +35,10 @@ from app.db.rls import set_tenant_context
 from app.db.session import create_engine, create_session_factory
 from app.modules.ai.service import create_birthday_credits
 from app.modules.automations.service import run_due, schedule_winback_runs
+from app.modules.whatsapp.queue import (
+    WHATSAPP_INBOUND_JOB_ALIASES,
+    process_whatsapp_inbound,
+)
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -46,6 +50,10 @@ logger = logging.getLogger(__name__)
 
 _QUEUE_NAME_PATTERN = re.compile(r"^[A-Za-z0-9_.-]+$")
 _JOB_IDENTIFIER_PATTERN = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
+_WHATSAPP_JOB_TYPES = frozenset(WHATSAPP_INBOUND_JOB_ALIASES)
+_WHATSAPP_REDACTED_FIELDS = frozenset({"phone", "text"})
+_WHATSAPP_SAFE_PAYLOAD_FIELDS = frozenset({"external_id", "phone_number_id"})
+_REDACTED_VALUE = "[redacted]"
 
 
 class QueueJobStatus(StrEnum):
@@ -162,6 +170,54 @@ def _serialize(job: QueueJob) -> str:
             "attempts": job.attempts,
             "max_attempts": job.max_attempts,
             "enqueued_at": job.enqueued_at,
+        },
+        separators=(",", ":"),
+        sort_keys=True,
+    )
+
+
+def _sanitize_payload_for_dead_letter(
+    job_type: str,
+    payload: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Remove PII de payloads de WhatsApp antes de persistir na dead-letter."""
+    if job_type not in _WHATSAPP_JOB_TYPES:
+        return dict(payload)
+    sanitized: dict[str, Any] = {}
+    for key in _WHATSAPP_SAFE_PAYLOAD_FIELDS:
+        if key in payload:
+            sanitized[key] = payload[key]
+    for key in _WHATSAPP_REDACTED_FIELDS:
+        if key in payload:
+            sanitized[key] = _REDACTED_VALUE
+    return sanitized
+
+
+def _serialize_for_dead_letter(job: QueueJob) -> str:
+    return _serialize(
+        replace(
+            job,
+            payload=_sanitize_payload_for_dead_letter(job.type, job.payload),
+        )
+    )
+
+
+def _minimal_dead_letter_envelope(
+    tenant_id: UUID,
+    *,
+    reason: str,
+) -> str:
+    """Envelope seguro para descartar conteúdo bruto não confiável."""
+    return json.dumps(
+        {
+            "id": None,
+            "tenant_id": str(tenant_id),
+            "type": "invalid",
+            "payload": {},
+            "attempts": 0,
+            "max_attempts": 0,
+            "enqueued_at": datetime.now(UTC).isoformat(),
+            "error": reason,
         },
         separators=(",", ":"),
         sort_keys=True,
@@ -317,6 +373,17 @@ async def _handle_automations(
     return result
 
 
+async def _handle_whatsapp_inbound(
+    session: AsyncSession,
+    job: QueueJob,
+) -> object:
+    return await process_whatsapp_inbound(
+        session,
+        tenant_id=job.tenant_id,
+        payload=job.payload,
+    )
+
+
 DEFAULT_HANDLERS: dict[str, JobHandler] = {
     "noop": _handle_noop,
     "ping": _handle_noop,
@@ -324,6 +391,10 @@ DEFAULT_HANDLERS: dict[str, JobHandler] = {
     "birthday_credits.run": _handle_birthday_credits,
     "automations": _handle_automations,
     "automations.run": _handle_automations,
+    **{
+        alias: _handle_whatsapp_inbound
+        for alias in WHATSAPP_INBOUND_JOB_ALIASES
+    },
 }
 
 
@@ -366,12 +437,13 @@ async def _dead_letter(
     redis: Redis,
     tenant_id: UUID,
     queue_name: str,
-    raw: str,
+    safe_raw: str,
 ) -> None:
-    await cast(
-        Awaitable[object],
-        redis.rpush(dead_letter_key(tenant_id, queue_name), raw),
-    )
+    key = dead_letter_key(tenant_id, queue_name)
+    await cast(Awaitable[object], redis.rpush(key, safe_raw))
+    ttl = max(1, int(settings.queue_dead_letter_ttl_seconds))
+    with contextlib.suppress(Exception):
+        await cast(Awaitable[object], redis.expire(key, ttl))
 
 
 async def _requeue(
@@ -419,10 +491,15 @@ async def _fail_job(
     error: str,
     permanent: bool,
 ) -> QueueJobResult:
-    del source_key
+    del source_key, raw
     attempts = job.attempts + 1
     if permanent or attempts >= job.max_attempts:
-        await _dead_letter(redis, job.tenant_id, queue_name, raw)
+        await _dead_letter(
+            redis,
+            job.tenant_id,
+            queue_name,
+            _serialize_for_dead_letter(job),
+        )
         logger.warning(
             "queue: job=%s tenant=%s enviado para dead-letter erro=%s",
             job.id,
@@ -480,7 +557,15 @@ async def _process_raw(
     try:
         job = _deserialize(raw)
     except (ValueError, TypeError, json.JSONDecodeError) as exc:
-        await _dead_letter(redis, key_tenant, queue_name, raw)
+        await _dead_letter(
+            redis,
+            key_tenant,
+            queue_name,
+            _minimal_dead_letter_envelope(
+                key_tenant,
+                reason="invalid_envelope",
+            ),
+        )
         logger.warning(
             "queue: envelope inválido tenant=%s erro=%s",
             key_tenant,
@@ -493,7 +578,15 @@ async def _process_raw(
             error="Envelope de job inválido",
         )
     if job.tenant_id != key_tenant:
-        await _dead_letter(redis, key_tenant, queue_name, raw)
+        await _dead_letter(
+            redis,
+            key_tenant,
+            queue_name,
+            _minimal_dead_letter_envelope(
+                key_tenant,
+                reason="tenant_mismatch",
+            ),
+        )
         logger.warning(
             "queue: job=%s tenant divergente da fila (bloqueado)",
             job.id,
@@ -506,7 +599,12 @@ async def _process_raw(
         )
     handler = handlers.get(job.type)
     if handler is None:
-        await _dead_letter(redis, job.tenant_id, queue_name, raw)
+        await _dead_letter(
+            redis,
+            job.tenant_id,
+            queue_name,
+            _serialize_for_dead_letter(job),
+        )
         logger.warning(
             "queue: job=%s tipo desconhecido=%s",
             job.id,

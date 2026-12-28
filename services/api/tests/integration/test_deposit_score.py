@@ -170,6 +170,7 @@ async def test_owner_reads_and_updates_settings(
         "fiscal_municipality": None,
         "fiscal_service_code": None,
         "fiscal_email": None,
+        "cash_register_enabled": False,
         "enable_tithe_and_offering": False,
         "tithe_percentage": "10.00",
         "offering_amount": "0.00",

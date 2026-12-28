@@ -1,6 +1,6 @@
 # Status atual — Sora Studio
 
-> Atualizado em 17/12/2026. Referência rápida para retomada.
+> Atualizado em 28/12/2026. Referência rápida para retomada.
 
 ## Web operacional
 
@@ -18,7 +18,7 @@ Concluído:
 - SORA IA, persona, aprovação e aniversários;
 - comanda digital, check-in e NFS-e mock;
 - automações/CRM com worker, scheduler e fila Redis (inclui lembrete automático de check-in 1h antes com link público);
-- WhatsApp Tech Provider/Embedded Signup por clínica;
+- WhatsApp Tech Provider/Embedded Signup por clínica, com webhook oficial assíncrono (fila Redis + worker, dedupe por `message_id`), janela de 24h com templates Meta configuráveis nas automações, bloqueio `409` de texto humano fora da janela e consentimento/opt-out LGPD;
 - agente SORA IA com Groq por clínica (chave cifrada e teste de conexão);
 - SORA IA no WhatsApp com agente PydanticAI + tools (serviços, disponibilidade booleana e link mágico) e `PiiVault`/pseudonimização;
 - SORA IA: lançamento de despesa por rascunho confirmado (Fase F);
@@ -34,8 +34,8 @@ Pendências comerciais/externas:
 - checkout/trial/inadimplência;
 - gateway real;
 - NFS-e real;
-- deploy de produção;
-- templates WhatsApp fora da janela de 24h e aprovação Meta;
+- deploy de produção (servidor, domínio, DNS/TLS e stack no Portainer);
+- liberação do app na Meta (Business Verification, Tech Provider, App Live, App Review/Advanced Access e templates aprovados);
 - push notifications mobile e build EAS/APK assinado.
 
 ## Mobile
@@ -85,7 +85,10 @@ Implementado em `/configuracoes/whatsapp`:
 - inscrição no WABA;
 - registro do número com PIN de 6 dígitos;
 - token e PIN cifrados;
-- webhook oficial assinado e idempotente;
+- webhook oficial `GET`/`POST`: challenge, assinatura `X-Hub-Signature-256`, `200` rápido apenas enfileirando o job `whatsapp.inbound` na fila Redis do tenant (dedupe por `phone_number_id:message_id`, `503` se a fila falhar) e worker com RLS/retry/dead-letter;
+- janela de atendimento de 24h (`AiConversation.last_inbound_at`): texto livre dentro, template Meta aprovado fora (`meta_template_name`/`meta_template_language`/`meta_template_params` por régua, `SKIPPED` sem template) e `409` para mensagem/aprovação humana fora da janela;
+- consentimento/opt-out LGPD: novos clientes com `whatsapp_opt_in=false`, registro de timestamps/origem/versão dos termos no painel, opt-out inbound (`PARAR`, `SAIR`, `STOP`, etc.) pausando automações com auditoria e confirmação;
+- crédito de aniversário criado mesmo fora da janela, mas sem envio de texto livre fora dela;
 - envio com as credenciais da própria clínica.
 
 A Meta cobra as mensagens na conta de cada clínica. O passo a passo completo,
@@ -112,14 +115,20 @@ Para atender clientes reais:
 - templates aprovados para mensagens fora da janela de 24h;
 - monitoramento de qualidade e limites.
 
+Checklist objetivo de DNS/TLS, `.env`, bootstrap/Portainer, validação do
+webhook e liberação Meta (App Live/Business Verification/App Review) na seção 8
+de [`whatsapp-tech-provider.md`](whatsapp-tech-provider.md).
+
 ## Como o webhook entra no sistema
 
 ```text
 WhatsApp/Meta -> POST /api/v1/whatsapp/webhook (X-Hub-Signature-256)
-              -> resolve tenant pelo phone_number_id
-              -> normaliza telefone e localiza/cria conversa
-              -> SORA IA responde com o token da clínica
-              -> grava mensagens com RLS e idempotência
+              -> resolve tenant pelo phone_number_id (SECURITY DEFINER)
+              -> enfileira whatsapp.inbound em tenant:{id}:queue:default (dedupe)
+              -> responde 200 rápido (503 se a fila falhar)
+              -> worker consome com RLS e normaliza telefone
+              -> SORA IA responde com o token da clínica (janela 24h/opt-out)
+              -> grava mensagens com RLS e idempotência (external_id)
               -> central /sora-ia mostra o histórico
 ```
 
@@ -136,3 +145,7 @@ disponível atrás de `X-Internal-Token` para roteadores próprios e simulador.
 5. Enviar uma mensagem real e validar a resposta da SORA IA.
 6. Configurar a chave Groq da clínica em `/configuracoes/agente` para habilitar o agente com tools.
 7. Só depois conectar número de produção, templates aprovados e gateway real.
+8. Para subir produção e liberar o app na Meta, seguir o checklist da seção 8 de
+   [`whatsapp-tech-provider.md`](whatsapp-tech-provider.md) (DNS/TLS, `.env`,
+   bootstrap/Portainer, webhook, Business Verification/App Review e testes com
+   número real).

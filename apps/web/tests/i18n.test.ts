@@ -69,6 +69,22 @@ describe("i18n", () => {
     }
   });
 
+  it("traduz chaves do canal público PWA nos três idiomas", () => {
+    expect(translate("pt-BR", "clinic.notFoundTitle")).toBe(
+      "Clínica não encontrada ou indisponível",
+    );
+    expect(translate("en-US", "clinic.bookOptionTitle")).toBe(
+      "Book an appointment",
+    );
+    expect(translate("es-ES", "clinic.chatOptionTitle")).toBe(
+      "Conversar en el chat",
+    );
+    expect(translate("pt-BR", "pwa.installButton")).toBe(
+      "Instalar aplicativo",
+    );
+    expect(translate("pt-BR", "ai.channel.WEB")).toBe("Chat web");
+  });
+
   it("persiste e restaura o locale escolhido", () => {
     expect(readStoredLocale()).toBe("pt-BR");
     writeStoredLocale("es-ES");

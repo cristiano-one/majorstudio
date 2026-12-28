@@ -1,12 +1,22 @@
 """Testes unitários do worker de fila Redis (sem serviços externos)."""
 
 import asyncio
+import json
+import re
 from collections import deque
 from collections.abc import AsyncIterator
 from fnmatch import fnmatch
+from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
+from app.core.config import settings
+from app.modules.whatsapp import queue as whatsapp_queue_module
+from app.modules.whatsapp.queue import (
+    WHATSAPP_INBOUND_JOB_ALIASES,
+    WHATSAPP_INBOUND_JOB_TYPE,
+    build_inbound_job_id,
+)
 from app.workers import queue as queue_module
 from app.workers.queue import (
     QueueJob,
@@ -32,6 +42,7 @@ class _FakeRedis:
         self.ttls: dict[str, int] = {}
         self.lists: dict[str, deque[str]] = {}
         self.set_calls: list[tuple[str, str, int | None]] = []
+        self.closed = False
 
     async def set(
         self,
@@ -82,6 +93,12 @@ class _FakeRedis:
             del self.lists[key]
         return value
 
+    async def expire(self, key: str, ttl: int) -> bool:
+        if key not in self.values and key not in self.lists:
+            return False
+        self.ttls[key] = ttl
+        return True
+
     async def delete(self, key: str) -> int:
         removed = 0
         if key in self.values:
@@ -105,6 +122,7 @@ class _FakeRedis:
                 yield key
 
     async def aclose(self) -> None:
+        self.closed = True
         return None
 
 
@@ -269,7 +287,18 @@ async def test_tenant_mismatch_is_blocked_and_dead_lettered() -> None:
     assert result.error == "Tenant do job diverge da fila"
     assert factory.sessions == []
     dead = dead_letter_key(tenant_a, "default")
-    assert list(redis.lists[dead]) == [raw]
+    entries = list(redis.lists[dead])
+    assert len(entries) == 1
+    stored = entries[0]
+    assert stored != raw
+    assert str(tenant_b) not in stored
+    assert "evil" not in stored
+    envelope = json.loads(stored)
+    assert envelope["tenant_id"] == str(tenant_a)
+    assert envelope["type"] == "invalid"
+    assert envelope["payload"] == {}
+    assert envelope["error"] == "tenant_mismatch"
+    assert redis.ttls[dead] == settings.queue_dead_letter_ttl_seconds
     assert queue_key(tenant_a, "default") not in redis.lists
     assert dead.startswith(f"tenant:{tenant_a}:")
 
@@ -463,3 +492,302 @@ async def test_invalid_job_identifiers_are_rejected() -> None:
             "noop",
             job_id="job\nmalicioso",
         )
+
+
+def test_whatsapp_inbound_job_id_is_stable_unique_and_valid() -> None:
+    pattern = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
+    first = build_inbound_job_id("123456", "wamid.abc")
+    second = build_inbound_job_id("123456", "wamid.abc")
+    other = build_inbound_job_id("123456", "wamid.outro")
+    assert first == second
+    assert first != other
+    assert pattern.fullmatch(first)
+
+    fallback_a = build_inbound_job_id("123456", None)
+    fallback_b = build_inbound_job_id("123456", None)
+    assert fallback_a != fallback_b
+    assert pattern.fullmatch(fallback_a)
+    assert pattern.fullmatch(fallback_b)
+
+
+async def test_whatsapp_inbound_handler_uses_own_redis_and_delivers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    redis = _FakeRedis()
+    tenant_id = uuid4()
+    factory = _FakeSessionFactory()
+    urls: list[str] = []
+    calls: list[dict[str, object]] = []
+
+    def fake_create_redis(url: str) -> _FakeRedis:
+        urls.append(url)
+        return redis
+
+    async def fake_handle(
+        session: object,
+        redis_client: object,
+        **kwargs: object,
+    ) -> object:
+        calls.append({"session": session, "redis": redis_client, **kwargs})
+        return SimpleNamespace(
+            conversation_id=uuid4(),
+            intent="booking",
+        )
+
+    monkeypatch.setattr(
+        whatsapp_queue_module,
+        "create_redis",
+        fake_create_redis,
+    )
+    monkeypatch.setattr(
+        whatsapp_queue_module,
+        "handle_tenant_message",
+        fake_handle,
+    )
+    job_id = build_inbound_job_id("123456", "wamid.ok")
+    await enqueue_job(
+        redis,  # type: ignore[arg-type]
+        tenant_id,
+        WHATSAPP_INBOUND_JOB_TYPE,
+        {
+            "phone": "5511999999999",
+            "text": "Oi",
+            "external_id": "wamid.ok",
+            "phone_number_id": "123456",
+        },
+        job_id=job_id,
+    )
+
+    result = await process_next(
+        redis,  # type: ignore[arg-type]
+        session_factory=factory,  # type: ignore[arg-type]
+    )
+
+    assert result is not None
+    assert result.status is QueueJobStatus.SUCCEEDED
+    assert urls == [settings.redis_url]
+    assert len(calls) == 1
+    call = calls[0]
+    assert call["session"] is factory.sessions[0]
+    assert call["redis"] is redis
+    assert call["tenant_id"] == tenant_id
+    assert call["phone"] == "5511999999999"
+    assert call["text"] == "Oi"
+    assert call["external_id"] == "wamid.ok"
+    assert call["deliver"] is True
+    assert redis.closed is True
+    assert factory.sessions[0].commits == 1
+    assert queue_lock_key(tenant_id, "default", job_id) not in redis.values
+
+
+async def test_whatsapp_inbound_handler_rejects_invalid_payload(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    redis = _FakeRedis()
+    tenant_id = uuid4()
+    factory = _FakeSessionFactory()
+
+    def fail_create_redis(url: str) -> object:
+        raise AssertionError(f"Redis não deveria ser criado: {url}")
+
+    monkeypatch.setattr(
+        whatsapp_queue_module,
+        "create_redis",
+        fail_create_redis,
+    )
+    await enqueue_job(
+        redis,  # type: ignore[arg-type]
+        tenant_id,
+        WHATSAPP_INBOUND_JOB_TYPE,
+        {"phone": "5511999999999"},
+        job_id="wa-invalido",
+    )
+
+    result = await process_next(
+        redis,  # type: ignore[arg-type]
+        session_factory=factory,  # type: ignore[arg-type]
+    )
+
+    assert result is not None
+    assert result.status is QueueJobStatus.FAILED
+    assert result.error is not None
+    assert "Payload de WhatsApp inválido" in result.error
+    assert factory.sessions[0].rollbacks == 1
+    assert len(redis.lists[queue_key(tenant_id, "default")]) == 1
+
+
+async def test_whatsapp_inbound_handler_error_propagates_and_closes_redis(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    redis = _FakeRedis()
+    tenant_id = uuid4()
+    factory = _FakeSessionFactory()
+
+    async def broken_handle(
+        session: object,
+        redis_client: object,
+        **kwargs: object,
+    ) -> object:
+        del session, redis_client, kwargs
+        raise RuntimeError("falha simulada no processamento")
+
+    monkeypatch.setattr(
+        whatsapp_queue_module,
+        "create_redis",
+        lambda url: redis,
+    )
+    monkeypatch.setattr(
+        whatsapp_queue_module,
+        "handle_tenant_message",
+        broken_handle,
+    )
+    await enqueue_job(
+        redis,  # type: ignore[arg-type]
+        tenant_id,
+        WHATSAPP_INBOUND_JOB_TYPE,
+        {
+            "phone": "5511999999999",
+            "text": "Oi",
+            "external_id": "wamid.falha",
+            "phone_number_id": "123456",
+        },
+        job_id="wa-falha",
+    )
+
+    result = await process_next(
+        redis,  # type: ignore[arg-type]
+        session_factory=factory,  # type: ignore[arg-type]
+    )
+
+    assert result is not None
+    assert result.status is QueueJobStatus.FAILED
+    assert result.error is not None
+    assert "RuntimeError" in result.error
+    assert redis.closed is True
+    assert queue_lock_key(tenant_id, "default", "wa-falha") not in redis.values
+    assert len(redis.lists[queue_key(tenant_id, "default")]) == 1
+
+
+@pytest.mark.parametrize("job_type", WHATSAPP_INBOUND_JOB_ALIASES)
+async def test_whatsapp_dead_letter_redacts_pii_and_applies_ttl(
+    monkeypatch: pytest.MonkeyPatch,
+    job_type: str,
+) -> None:
+    redis = _FakeRedis()
+    tenant_id = uuid4()
+    factory = _FakeSessionFactory()
+    phone = "5511987654321"
+    text = "mensagem confidencial de teste"
+
+    async def broken_handle(
+        session: object,
+        redis_client: object,
+        **kwargs: object,
+    ) -> object:
+        del session, redis_client, kwargs
+        raise RuntimeError("falha simulada")
+
+    def fake_create_redis(url: str) -> _FakeRedis:
+        del url
+        return redis
+
+    monkeypatch.setattr(
+        whatsapp_queue_module,
+        "create_redis",
+        fake_create_redis,
+    )
+    monkeypatch.setattr(
+        whatsapp_queue_module,
+        "handle_tenant_message",
+        broken_handle,
+    )
+    monkeypatch.setattr(settings, "queue_dead_letter_ttl_seconds", 1234)
+    job_id = build_inbound_job_id("123456", "wamid.pii")
+    await enqueue_job(
+        redis,  # type: ignore[arg-type]
+        tenant_id,
+        job_type,
+        {
+            "phone": phone,
+            "text": text,
+            "external_id": "wamid.pii",
+            "phone_number_id": "123456",
+            "extra": "conteudo-nao-exposto",
+        },
+        job_id=job_id,
+        max_attempts=1,
+    )
+
+    result = await process_next(
+        redis,  # type: ignore[arg-type]
+        session_factory=factory,  # type: ignore[arg-type]
+    )
+
+    assert result is not None
+    assert result.status is QueueJobStatus.FAILED
+    assert queue_lock_key(tenant_id, "default", job_id) not in redis.values
+    dead = dead_letter_key(tenant_id, "default")
+    entries = list(redis.lists[dead])
+    assert len(entries) == 1
+    stored = entries[0]
+    assert phone not in stored
+    assert text not in stored
+    assert "conteudo-nao-exposto" not in stored
+    envelope = json.loads(stored)
+    assert envelope["id"] == job_id
+    assert envelope["tenant_id"] == str(tenant_id)
+    assert envelope["type"] == job_type
+    assert "attempts" in envelope
+    assert envelope["max_attempts"] == 1
+    assert envelope["payload"] == {
+        "external_id": "wamid.pii",
+        "phone_number_id": "123456",
+        "phone": "[redacted]",
+        "text": "[redacted]",
+    }
+    assert redis.ttls[dead] == 1234
+
+
+@pytest.mark.parametrize("raw_kind", ["invalid_json", "missing_type"])
+async def test_invalid_envelope_dead_letter_discards_raw_sensitive_content(
+    raw_kind: str,
+) -> None:
+    redis = _FakeRedis()
+    tenant_id = uuid4()
+    factory = _FakeSessionFactory()
+    phone = "5511911112222"
+    text = "conteudo sensivel"
+    if raw_kind == "invalid_json":
+        raw = f'{{"phone":"{phone}","text":"{text}"'
+    else:
+        raw = json.dumps(
+            {
+                "id": "job-invalido",
+                "tenant_id": str(tenant_id),
+                "payload": {"phone": phone, "text": text},
+            }
+        )
+    await redis.lpush(queue_key(tenant_id, "default"), raw)
+
+    result = await process_next(
+        redis,  # type: ignore[arg-type]
+        session_factory=factory,  # type: ignore[arg-type]
+    )
+
+    assert result is not None
+    assert result.status is QueueJobStatus.FAILED
+    assert result.error == "Envelope de job inválido"
+    assert factory.sessions == []
+    dead = dead_letter_key(tenant_id, "default")
+    entries = list(redis.lists[dead])
+    assert len(entries) == 1
+    stored = entries[0]
+    assert phone not in stored
+    assert text not in stored
+    assert raw not in stored
+    envelope = json.loads(stored)
+    assert envelope["tenant_id"] == str(tenant_id)
+    assert envelope["type"] == "invalid"
+    assert envelope["payload"] == {}
+    assert envelope["error"] == "invalid_envelope"
+    assert redis.ttls[dead] == settings.queue_dead_letter_ttl_seconds

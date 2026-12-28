@@ -13,6 +13,9 @@ from app.api.schemas.finance import (
     INCOME_CATEGORIES,
     AccountBalanceResponse,
     CashFlowResponse,
+    CashRegisterCloseRequest,
+    CashRegisterOpenRequest,
+    CashRegisterSessionResponse,
     CommissionItemResponse,
     CommissionSummaryResponse,
     DreResponse,
@@ -29,6 +32,8 @@ from app.models import (
     AccountType,
     Appointment,
     AppointmentStatus,
+    CashRegisterSession,
+    CashSessionStatus,
     EmploymentType,
     FinancialAccount,
     FinancialCategory,
@@ -87,6 +92,14 @@ class FinanceInUseError(Exception):
     """Conta possui lançamentos e não pode ser excluída."""
 
 
+class CashRegisterConflictError(Exception):
+    """Operação de caixa incompatível com o estado atual (aberto/fechado)."""
+
+
+class CashRegisterNotFoundError(Exception):
+    """Sessão de caixa inexistente no tenant atual."""
+
+
 @dataclass
 class _CommissionAccumulator:
     name: str
@@ -109,6 +122,7 @@ def _entry_response(entry: FinancialEntry) -> FinancialEntryResponse:
         cash_date=entry.cash_date,
         status=entry.status,
         appointment_id=entry.appointment_id,
+        cash_session_id=entry.cash_session_id,
     )
 
 
@@ -131,6 +145,130 @@ def _period_bounds(from_date: date, to_date: date) -> tuple[datetime, datetime]:
         tzinfo=tz,
     ).astimezone(UTC)
     return start, end
+
+
+async def _cash_register_enabled(
+    session: AsyncSession,
+    tenant_id: UUID,
+) -> bool:
+    config = await session.get(TenantSettings, tenant_id)
+    return bool(config is not None and config.cash_register_enabled)
+
+
+async def _open_cash_session(
+    session: AsyncSession,
+    account_id: UUID,
+    *,
+    for_update: bool = False,
+) -> CashRegisterSession | None:
+    query = select(CashRegisterSession).where(
+        CashRegisterSession.account_id == account_id,
+        CashRegisterSession.status == CashSessionStatus.OPEN,
+    )
+    if for_update:
+        query = query.with_for_update()
+    return await session.scalar(query)
+
+
+async def require_open_cash_session(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    account: FinancialAccount,
+    for_update: bool = False,
+) -> CashRegisterSession | None:
+    """Exige caixa aberto para mover conta CASH quando o recurso está ativo.
+
+    Retorna None quando o controle de caixa está desativado ou a conta não é
+    um caixa físico; nesses casos o comportamento anterior é preservado.
+    """
+    if not await _cash_register_enabled(session, tenant_id):
+        return None
+    if account.type != AccountType.CASH:
+        return None
+    open_session = await _open_cash_session(
+        session,
+        account.id,
+        for_update=for_update,
+    )
+    if open_session is None:
+        raise CashRegisterConflictError(
+            "Abra o caixa desta conta antes de registrar movimentações."
+        )
+    return open_session
+
+
+async def _cash_session_totals(
+    session: AsyncSession,
+    session_ids: list[UUID],
+) -> dict[UUID, tuple[Decimal, Decimal]]:
+    if not session_ids:
+        return {}
+    rows = (
+        await session.execute(
+            select(
+                FinancialEntry.cash_session_id,
+                FinancialEntry.type,
+                func.coalesce(func.sum(FinancialEntry.amount), 0),
+            )
+            .where(
+                FinancialEntry.cash_session_id.in_(session_ids),
+                FinancialEntry.status == FinancialEntryStatus.PAID,
+            )
+            .group_by(FinancialEntry.cash_session_id, FinancialEntry.type)
+        )
+    ).all()
+    totals: dict[UUID, list[Decimal]] = {
+        session_id: [ZERO, ZERO] for session_id in session_ids
+    }
+    for session_id, entry_type, amount in rows:
+        if session_id is None:
+            continue
+        value = Decimal(str(amount))
+        if entry_type == FinancialEntryType.INCOME:
+            totals[session_id][0] += value
+        else:
+            totals[session_id][1] += value
+    return {
+        session_id: (values[0].quantize(CENT), values[1].quantize(CENT))
+        for session_id, values in totals.items()
+    }
+
+
+def _cash_session_response(
+    cash_session: CashRegisterSession,
+    *,
+    account_name: str,
+    inflows: Decimal,
+    outflows: Decimal,
+) -> CashRegisterSessionResponse:
+    computed_expected = (
+        Decimal(cash_session.opening_amount) + inflows - outflows
+    ).quantize(CENT)
+    expected = computed_expected
+    if (
+        cash_session.status == CashSessionStatus.CLOSED
+        and cash_session.expected_amount is not None
+    ):
+        expected = cash_session.expected_amount
+    return CashRegisterSessionResponse(
+        id=cash_session.id,
+        account_id=cash_session.account_id,
+        account_name=account_name,
+        status=cash_session.status,
+        opened_by=cash_session.opened_by,
+        opened_at=cash_session.opened_at,
+        opening_amount=cash_session.opening_amount,
+        inflows=inflows,
+        outflows=outflows,
+        expected_amount=expected,
+        counted_amount=cash_session.counted_amount,
+        difference_amount=cash_session.difference_amount,
+        closed_by=cash_session.closed_by,
+        closed_at=cash_session.closed_at,
+        notes=cash_session.notes,
+        closing_notes=cash_session.closing_notes,
+    )
 
 
 def _csv_safe(value: str) -> str:
@@ -244,7 +382,17 @@ async def create_entry(
     created_by: UUID,
     body: FinancialEntryCreateRequest,
 ) -> FinancialEntryResponse:
-    await get_account(session, body.account_id)
+    account = await get_account(session, body.account_id)
+    cash_session_id: UUID | None = None
+    if body.status == FinancialEntryStatus.PAID:
+        open_cash = await require_open_cash_session(
+            session,
+            tenant_id=tenant_id,
+            account=account,
+            for_update=True,
+        )
+        if open_cash is not None:
+            cash_session_id = open_cash.id
     entry = FinancialEntry(
         tenant_id=tenant_id,
         account_id=body.account_id,
@@ -256,6 +404,7 @@ async def create_entry(
         cash_date=body.cash_date,
         status=body.status,
         appointment_id=body.appointment_id,
+        cash_session_id=cash_session_id,
         created_by=created_by,
     )
     session.add(entry)
@@ -270,6 +419,7 @@ async def list_entries(
     to_date: date | None = None,
     entry_status: FinancialEntryStatus | None = None,
     account_id: UUID | None = None,
+    cash_session_id: UUID | None = None,
 ) -> list[FinancialEntryResponse]:
     query = select(FinancialEntry).order_by(
         FinancialEntry.competence_date.desc(),
@@ -283,6 +433,8 @@ async def list_entries(
         query = query.where(FinancialEntry.status == entry_status)
     if account_id is not None:
         query = query.where(FinancialEntry.account_id == account_id)
+    if cash_session_id is not None:
+        query = query.where(FinancialEntry.cash_session_id == cash_session_id)
     entries = (await session.scalars(query.limit(500))).all()
     return [_entry_response(entry) for entry in entries]
 
@@ -303,6 +455,18 @@ async def update_entry(
     entry: FinancialEntry,
     changes: dict[str, object],
 ) -> FinancialEntryResponse:
+    if entry.cash_session_id is not None:
+        linked_session = await session.get(
+            CashRegisterSession,
+            entry.cash_session_id,
+        )
+        if (
+            linked_session is not None
+            and linked_session.status == CashSessionStatus.CLOSED
+        ):
+            raise CashRegisterConflictError(
+                "Lançamento de caixa fechado não pode ser alterado."
+            )
     if "account_id" in changes:
         account_id = changes["account_id"]
         if not isinstance(account_id, UUID):
@@ -334,6 +498,19 @@ async def update_entry(
         and entry.cash_date is None
     ):
         raise FinanceValidationError("cash_date é obrigatório para lançamento pago")
+
+    if "account_id" in changes or "status" in changes:
+        target_account = await get_account(session, entry.account_id)
+        if entry.status == FinancialEntryStatus.PAID:
+            open_cash = await require_open_cash_session(
+                session,
+                tenant_id=entry.tenant_id,
+                account=target_account,
+                for_update=True,
+            )
+            entry.cash_session_id = open_cash.id if open_cash is not None else None
+        else:
+            entry.cash_session_id = None
     await session.commit()
     return _entry_response(entry)
 
@@ -343,8 +520,153 @@ async def delete_entry(
     *,
     entry: FinancialEntry,
 ) -> None:
+    if entry.cash_session_id is not None:
+        linked_session = await session.get(
+            CashRegisterSession,
+            entry.cash_session_id,
+        )
+        if (
+            linked_session is not None
+            and linked_session.status == CashSessionStatus.CLOSED
+        ):
+            raise CashRegisterConflictError(
+                "Lançamento de caixa fechado não pode ser excluído."
+            )
     await session.delete(entry)
     await session.commit()
+
+
+async def list_cash_sessions(
+    session: AsyncSession,
+    *,
+    status_filter: CashSessionStatus | None = None,
+    account_id: UUID | None = None,
+    limit: int = 100,
+) -> list[CashRegisterSessionResponse]:
+    query = (
+        select(CashRegisterSession, FinancialAccount.name)
+        .join(
+            FinancialAccount,
+            FinancialAccount.id == CashRegisterSession.account_id,
+        )
+        .order_by(CashRegisterSession.opened_at.desc())
+        .limit(max(1, min(limit, 200)))
+    )
+    if status_filter is not None:
+        query = query.where(CashRegisterSession.status == status_filter)
+    if account_id is not None:
+        query = query.where(CashRegisterSession.account_id == account_id)
+    rows = (await session.execute(query)).all()
+    totals = await _cash_session_totals(
+        session,
+        [cash_session.id for cash_session, _name in rows],
+    )
+    return [
+        _cash_session_response(
+            cash_session,
+            account_name=account_name,
+            inflows=totals.get(cash_session.id, (ZERO, ZERO))[0],
+            outflows=totals.get(cash_session.id, (ZERO, ZERO))[1],
+        )
+        for cash_session, account_name in rows
+    ]
+
+
+async def open_cash_session(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    actor_id: UUID,
+    body: CashRegisterOpenRequest,
+) -> CashRegisterSessionResponse:
+    if not await _cash_register_enabled(session, tenant_id):
+        raise CashRegisterConflictError(
+            "Controle de abertura e fechamento de caixa está desativado."
+        )
+    account = await get_account(session, body.account_id)
+    if account.type != AccountType.CASH:
+        raise FinanceValidationError(
+            "Sessões de caixa só podem ser abertas para contas do tipo Caixa."
+        )
+    if not account.is_active:
+        raise FinanceValidationError("Conta/caixa inativa.")
+    existing = await _open_cash_session(session, account.id)
+    if existing is not None:
+        raise CashRegisterConflictError(
+            "Já existe um caixa aberto para esta conta."
+        )
+    cash_session = CashRegisterSession(
+        tenant_id=tenant_id,
+        account_id=account.id,
+        status=CashSessionStatus.OPEN,
+        opened_by=actor_id,
+        opened_at=datetime.now(UTC),
+        opening_amount=body.opening_amount.quantize(CENT),
+        notes=(
+            body.notes.strip()
+            if body.notes is not None and body.notes.strip()
+            else None
+        ),
+    )
+    session.add(cash_session)
+    try:
+        await session.commit()
+    except IntegrityError as exc:
+        await session.rollback()
+        if "uq_cash_register_sessions_open_account" in str(exc.orig):
+            raise CashRegisterConflictError(
+                "Já existe um caixa aberto para esta conta."
+            ) from exc
+        raise
+    return _cash_session_response(
+        cash_session,
+        account_name=account.name,
+        inflows=ZERO,
+        outflows=ZERO,
+    )
+
+
+async def close_cash_session(
+    session: AsyncSession,
+    *,
+    session_id: UUID,
+    actor_id: UUID,
+    body: CashRegisterCloseRequest,
+) -> CashRegisterSessionResponse:
+    cash_session = await session.scalar(
+        select(CashRegisterSession)
+        .where(CashRegisterSession.id == session_id)
+        .with_for_update()
+    )
+    if cash_session is None:
+        raise CashRegisterNotFoundError
+    if cash_session.status != CashSessionStatus.OPEN:
+        raise CashRegisterConflictError("Caixa já está fechado.")
+    account = await session.get(FinancialAccount, cash_session.account_id)
+    account_name = account.name if account is not None else ""
+    totals = await _cash_session_totals(session, [cash_session.id])
+    inflows, outflows = totals.get(cash_session.id, (ZERO, ZERO))
+    expected = (
+        Decimal(cash_session.opening_amount) + inflows - outflows
+    ).quantize(CENT)
+    counted = body.counted_amount.quantize(CENT)
+    difference = (counted - expected).quantize(CENT)
+    cash_session.status = CashSessionStatus.CLOSED
+    cash_session.closed_by = actor_id
+    cash_session.closed_at = datetime.now(UTC)
+    cash_session.expected_amount = expected
+    cash_session.counted_amount = counted
+    cash_session.difference_amount = difference
+    if body.notes is not None:
+        closing_notes = body.notes.strip()
+        cash_session.closing_notes = closing_notes or None
+    await session.commit()
+    return _cash_session_response(
+        cash_session,
+        account_name=account_name,
+        inflows=inflows,
+        outflows=outflows,
+    )
 
 
 async def cash_flow(
@@ -450,24 +772,6 @@ async def account_balances(
         )
         for account in accounts
     ]
-
-
-async def _sum_by_categories(
-    session: AsyncSession,
-    *,
-    from_date: date,
-    to_date: date,
-    categories: tuple[str, ...],
-) -> Decimal:
-    value = await session.scalar(
-        select(func.coalesce(func.sum(FinancialEntry.amount), 0)).where(
-            FinancialEntry.status == FinancialEntryStatus.PAID,
-            FinancialEntry.competence_date >= from_date,
-            FinancialEntry.competence_date <= to_date,
-            FinancialEntry.category.in_(categories),
-        )
-    )
-    return Decimal(value or 0)
 
 
 async def commission_items(
@@ -606,30 +910,82 @@ async def dre(
     from_date: date,
     to_date: date,
 ) -> DreResponse:
-    gross_revenue = await _sum_by_categories(
-        session,
-        from_date=from_date,
-        to_date=to_date,
-        categories=INCOME_CATEGORY_VALUES,
-    )
-    deductions = await _sum_by_categories(
-        session,
-        from_date=from_date,
-        to_date=to_date,
-        categories=DEDUCTION_CATEGORIES,
-    )
-    costs = await _sum_by_categories(
-        session,
-        from_date=from_date,
-        to_date=to_date,
-        categories=COST_CATEGORIES,
-    )
-    operating = await _sum_by_categories(
-        session,
-        from_date=from_date,
-        to_date=to_date,
-        categories=OPERATING_CATEGORIES,
-    )
+    totals = (
+        await session.execute(
+            select(
+                func.coalesce(
+                    func.sum(
+                        case(
+                            (
+                                FinancialEntry.category.in_(
+                                    INCOME_CATEGORY_VALUES
+                                ),
+                                FinancialEntry.amount,
+                            ),
+                            else_=0,
+                        )
+                    ),
+                    0,
+                ).label("gross_revenue"),
+                func.coalesce(
+                    func.sum(
+                        case(
+                            (
+                                FinancialEntry.category.in_(
+                                    DEDUCTION_CATEGORIES
+                                ),
+                                FinancialEntry.amount,
+                            ),
+                            else_=0,
+                        )
+                    ),
+                    0,
+                ).label("deductions"),
+                func.coalesce(
+                    func.sum(
+                        case(
+                            (
+                                FinancialEntry.category.in_(COST_CATEGORIES),
+                                FinancialEntry.amount,
+                            ),
+                            else_=0,
+                        )
+                    ),
+                    0,
+                ).label("costs"),
+                func.coalesce(
+                    func.sum(
+                        case(
+                            (
+                                FinancialEntry.category.in_(
+                                    OPERATING_CATEGORIES
+                                ),
+                                FinancialEntry.amount,
+                            ),
+                            else_=0,
+                        )
+                    ),
+                    0,
+                ).label("operating_expenses"),
+            ).where(
+                FinancialEntry.status == FinancialEntryStatus.PAID,
+                FinancialEntry.competence_date >= from_date,
+                FinancialEntry.competence_date <= to_date,
+                FinancialEntry.category.in_(
+                    (
+                        *INCOME_CATEGORY_VALUES,
+                        *DEDUCTION_CATEGORIES,
+                        *COST_CATEGORIES,
+                        *OPERATING_CATEGORIES,
+                    )
+                ),
+            )
+        )
+    ).one()
+    gross_revenue = Decimal(totals.gross_revenue or 0)
+    deductions = Decimal(totals.deductions or 0)
+    costs = Decimal(totals.costs or 0)
+    operating = Decimal(totals.operating_expenses or 0)
     net_profit = gross_revenue - deductions - costs - operating
     commissions = await commission_items(
         session,

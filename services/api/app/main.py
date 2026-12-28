@@ -18,6 +18,7 @@ from app.api.routes.inventory import router as inventory_router
 from app.api.routes.payments import router as payments_router
 from app.api.routes.payroll import router as payroll_router
 from app.api.routes.public_booking import router as public_booking_router
+from app.api.routes.public_pwa import router as public_pwa_router
 from app.api.routes.sales import router as sales_router
 from app.api.routes.storage import router as storage_router
 from app.api.routes.subscriptions import router as subscriptions_router
@@ -82,6 +83,10 @@ def create_app() -> FastAPI:
     )
     application.include_router(
         public_booking_router,
+        prefix=settings.api_v1_prefix,
+    )
+    application.include_router(
+        public_pwa_router,
         prefix=settings.api_v1_prefix,
     )
 

@@ -1,4 +1,6 @@
 import type {
+  CashRegisterSession,
+  FinancialAccountOption,
   FinancialCategory,
   FinancialEntryStatus,
   FinancialEntryType,
@@ -97,6 +99,58 @@ export function accountTypeLabel(
     `finance.accountType.${type}`,
     type === "CASH" ? "Caixa" : "Banco",
   );
+}
+
+export function filterCashAccounts(
+  accounts: FinancialAccountOption[],
+): FinancialAccountOption[] {
+  return accounts.filter(
+    (account) => account.type === "CASH" && account.is_active,
+  );
+}
+
+export type CashDifferenceKind = "none" | "positive" | "negative" | "zero";
+
+export function cashDifferenceKind(
+  difference: string | null,
+): CashDifferenceKind {
+  if (difference === null) return "none";
+  const value = Number(difference);
+  if (!Number.isFinite(value) || value === 0) return "zero";
+  return value > 0 ? "positive" : "negative";
+}
+
+export function cashDifferenceLabel(
+  difference: string | null,
+  locale: Locale = getActiveLocale(),
+): string {
+  const kind = cashDifferenceKind(difference);
+  if (kind === "positive") {
+    return translate(locale, "finance.cashRegister.sobra", "Sobra");
+  }
+  if (kind === "negative") {
+    return translate(locale, "finance.cashRegister.quebra", "Quebra");
+  }
+  if (kind === "zero") {
+    return translate(
+      locale,
+      "finance.cashRegister.semDiferenca",
+      "Sem diferença",
+    );
+  }
+  return "";
+}
+
+export function cashSessionDifferenceText(
+  session: Pick<CashRegisterSession, "difference_amount">,
+  formatMoney: (value: string) => string,
+  locale: Locale = getActiveLocale(),
+): string {
+  const kind = cashDifferenceKind(session.difference_amount);
+  if (kind === "none" || session.difference_amount === null) return "";
+  if (kind === "zero") return formatMoney("0.00");
+  const absolute = session.difference_amount.replace(/^[-+]/, "");
+  return `${kind === "positive" ? "+" : "−"} ${formatMoney(absolute)}`;
 }
 
 export function sumMoney(values: string[]): string {
