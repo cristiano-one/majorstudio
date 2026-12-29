@@ -45,10 +45,10 @@ comissão.
 - **Itens de comanda pagos**: a comissão é calculada no fechamento e
   congelada em `sale_items.commission_amount` +
   `sale_items.commission_rule_id`.
-- **Relatórios** (`/financeiro/comissoes`, DRE e estimativa da SORA IA)
+- **Relatórios** (`/financeiro/comissoes`, DRE e estimativa da MAJOR IA)
   usam o valor congelado quando existe; registros antigos são calculados
   pela regra vigente como fallback.
-- **SORA IA**: `consultar_minha_comissao` responde “minha comissão”,
+- **MAJOR IA**: `consultar_minha_comissao` responde “minha comissão”,
   “quanto tenho a receber” e períodos como “este mês”, “mês passado”,
   “semana passada” e intervalos explícitos. `ranking_comissoes` continua
   respondendo o ranking da equipe.

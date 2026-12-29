@@ -41,7 +41,7 @@ describe("preferência de tema", () => {
     expect(isThemeMode("dark")).toBe(true);
     expect(isThemeMode("auto")).toBe(false);
     expect(isThemeMode(null)).toBe(false);
-    expect(THEME_MODE_STORAGE_KEY).toBe("sora_theme_mode");
+    expect(THEME_MODE_STORAGE_KEY).toBe("major_theme_mode");
   });
 
   it("no modo automático acompanha o tema do aparelho", () => {

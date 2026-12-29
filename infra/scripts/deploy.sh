@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# Sora — Deploy no servidor (chamado pelo GitHub Actions ou manualmente)
+# Major — Deploy no servidor (chamado pelo GitHub Actions ou manualmente)
 # ==============================================================================
 # Uso:
 #   IMAGE_TAG=v1.2.3 SERVICES="api web" ./infra/scripts/deploy.sh
@@ -20,7 +20,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/common.sh"
 
 require_env_file
-cd "$SORA_ROOT"
+cd "$MAJOR_ROOT"
 
 IMAGE_TAG="${IMAGE_TAG:-latest}"
 SERVICES="${SERVICES:-api web}"
@@ -39,9 +39,9 @@ esac
 # ------------------------------------------------------------------------------
 # Atualiza compose/scripts no servidor
 # ------------------------------------------------------------------------------
-if [ "$AUTO_PULL" = "1" ] && [ -d "$SORA_ROOT/.git" ]; then
+if [ "$AUTO_PULL" = "1" ] && [ -d "$MAJOR_ROOT/.git" ]; then
   log "Atualizando código de deploy (git pull --ff-only)..."
-  git -C "$SORA_ROOT" pull --ff-only --quiet || \
+  git -C "$MAJOR_ROOT" pull --ff-only --quiet || \
     log "AVISO: git pull falhou; seguindo com a versão local."
 fi
 
@@ -67,9 +67,9 @@ if [ -n "${GHCR_TOKEN:-}" ]; then
   GHCR_USER="${GHCR_USER:-github}"
   printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin >/dev/null
   log "Login no GHCR realizado."
-elif [ -f "$SORA_ROOT/.ghcr-token" ]; then
+elif [ -f "$MAJOR_ROOT/.ghcr-token" ]; then
   GHCR_USER="${GHCR_USER:-github}"
-  docker login ghcr.io -u "$GHCR_USER" --password-stdin < "$SORA_ROOT/.ghcr-token" >/dev/null
+  docker login ghcr.io -u "$GHCR_USER" --password-stdin < "$MAJOR_ROOT/.ghcr-token" >/dev/null
   log "Login no GHCR realizado (token local)."
 fi
 

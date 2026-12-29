@@ -16,7 +16,7 @@ Obrigado pelo interesse! Este guia resume o fluxo de contribuição. **Leia tamb
 ## 2. Setup Local
 
 ```bash
-git clone <repo-url> sora && cd sora
+git clone <repo-url> major && cd major
 cp .env.example .env          # preencha as variáveis locais
 
 docker compose up -d traefik postgres redis

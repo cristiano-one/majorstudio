@@ -230,10 +230,10 @@ export default function DashboardPage() {
                   </div>
                 </Link>
               ) : null}
-              <Link href="/sora-ia" className="panel panel-link">
-                <h2>{t("ops.dashboard.cardSoraTitle")}</h2>
-                <p>{t("ops.dashboard.cardSoraDesc")}</p>
-                <div className="soon">{t("ops.dashboard.cardSoraCta")}</div>
+              <Link href="/major-ia" className="panel panel-link">
+                <h2>{t("ops.dashboard.cardMajorTitle")}</h2>
+                <p>{t("ops.dashboard.cardMajorDesc")}</p>
+                <div className="soon">{t("ops.dashboard.cardMajorCta")}</div>
               </Link>
               {isOwner ? (
                 <Link

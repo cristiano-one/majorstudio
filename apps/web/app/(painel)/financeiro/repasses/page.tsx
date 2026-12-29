@@ -372,7 +372,7 @@ export default function PartnerPayoutsPage() {
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = `sora-repasse-${selectedUserId}-${fromDate}-${toDate}.csv`;
+      link.download = `major-repasse-${selectedUserId}-${fromDate}-${toDate}.csv`;
       link.click();
       URL.revokeObjectURL(url);
     } catch (err) {

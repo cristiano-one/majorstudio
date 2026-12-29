@@ -145,11 +145,11 @@ def build_chat_model(
     provider = get_chat_provider(tenant_settings.ai_provider)
     if provider is None:
         raise ValueError(
-            "A SORA IA está em modo determinístico. Configure um provedor de "
+            "A MAJOR IA está em modo determinístico. Configure um provedor de "
             "IA em Configurações > Agente."
         )
     if not tenant_settings.ai_api_key_encrypted:
-        raise ValueError("Cadastre a chave do provedor de IA para usar a SORA IA.")
+        raise ValueError("Cadastre a chave do provedor de IA para usar a MAJOR IA.")
 
     api_key = decrypt_text(tenant_settings.ai_api_key_encrypted)
     options = ChatModelOptions(

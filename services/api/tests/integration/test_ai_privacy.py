@@ -526,7 +526,7 @@ async def test_whatsapp_requires_privacy_tokens_preserved_in_base(
         ai_provider="groq",
         ai_model=MODEL,
         ai_api_key_encrypted=encrypt_text("gsk_test"),
-        agent_name="Sora",
+        agent_name="Major",
         agent_tone="cordial",
         agent_knowledge=None,
         agent_cancellation_policy=None,

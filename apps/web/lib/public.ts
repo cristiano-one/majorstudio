@@ -18,7 +18,7 @@ export function billingCycleLabel(cycle: "MONTHLY" | "QUARTERLY"): string {
 export const CLINIC_SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 export const CLINIC_SLUG_MIN_LENGTH = 3;
 export const CLINIC_SLUG_MAX_LENGTH = 100;
-export const CLINIC_SLUG_FALLBACK = "sora-studio";
+export const CLINIC_SLUG_FALLBACK = "major-studio";
 
 /**
  * Normaliza o slug da clínica para o formato aceito pela API
@@ -89,7 +89,7 @@ export function buildMagicPublicPath(slug: string, token: string): string {
 
 export function chatSessionStorageKey(slug: string): string {
   const normalized = normalizeClinicSlug(slug) ?? slug.trim().toLowerCase();
-  return `sora.public.chat.session.${normalized}`;
+  return `major.public.chat.session.${normalized}`;
 }
 
 const PUBLIC_STATUS_KEYS: Record<string, string> = {

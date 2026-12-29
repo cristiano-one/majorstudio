@@ -36,7 +36,7 @@ export function defaultCapabilitiesForProfile(
     cash_register: true,
     commissions: true,
     payroll: true,
-    sora_ai: true,
+    major_ai: true,
     automations: true,
     payments: true,
     public_booking: true,

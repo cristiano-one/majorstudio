@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# Sora — Restore do PostgreSQL
+# Major — Restore do PostgreSQL
 # ==============================================================================
 # ATENÇÃO: sobrescreve os dados atuais do banco.
 #
 # Uso:
-#   ./infra/scripts/restore-postgres.sh backups/postgres/sora-20260101-031500.dump
+#   ./infra/scripts/restore-postgres.sh backups/postgres/major-20260101-031500.dump
 #   ./infra/scripts/restore-postgres.sh <arquivo> --yes
 # ==============================================================================
 
@@ -14,7 +14,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/common.sh"
 
 require_env_file
-cd "$SORA_ROOT"
+cd "$MAJOR_ROOT"
 
 dump_file="${1:-}"
 confirm="${2:-}"

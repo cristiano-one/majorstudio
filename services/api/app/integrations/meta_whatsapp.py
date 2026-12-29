@@ -102,7 +102,7 @@ async def exchange_code_for_token(code: str) -> str:
 
 
 async def subscribe_app_to_waba(waba_id: str, access_token: str) -> None:
-    """Inscreve o app Sora no WABA para receber webhooks ``messages``."""
+    """Inscreve o app Major no WABA para receber webhooks ``messages``."""
     try:
         async with httpx.AsyncClient(timeout=_TIMEOUT_SECONDS) as client:
             response = await client.post(

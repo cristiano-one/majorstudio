@@ -56,7 +56,7 @@ do dump/storage e do cenário — ver §6).
 ### `/root/.restic-env` (chmod 600, fora do alcance do usuário de deploy)
 
 ```bash
-export RESTIC_REPOSITORY="s3:https://<endpoint>/<bucket>/sora-backups"
+export RESTIC_REPOSITORY="s3:https://<endpoint>/<bucket>/major-backups"
 export RESTIC_PASSWORD="..."          # exclusiva deste repositório
 export AWS_ACCESS_KEY_ID="..."        # gravação no bucket de backup
 export AWS_SECRET_ACCESS_KEY="..."
@@ -79,7 +79,7 @@ O `bootstrap-server.sh` já:
 
 1. Instala `restic` e `rclone`.
 2. Instala o cron diário **03:15** (`backup.sh`) e o cron **mensal de teste de
-   restore** (1º domingo do mês, `test-restore.sh`) em `/etc/cron.d/sora-backup`.
+   restore** (1º domingo do mês, `test-restore.sh`) em `/etc/cron.d/major-backup`.
 3. Copia `restic-env.example` → `/root/.restic-env` (chmod 600) para você preencher.
 
 Passos manuais pós-bootstrap (obrigatórios antes dos primeiros clientes):
@@ -95,20 +95,20 @@ source /root/.restic-env
 restic init
 
 # 5. Valide o backup interno + externo completo (base, storage, .env, infra)
-sudo -i /opt/sora/infra/scripts/backup.sh
+sudo -i /opt/major-studio/infra/scripts/backup.sh
 
 # 6. Valide o restore (DB efêmero + presença de .env/infra/storage no snapshot)
-sudo -i /opt/sora/infra/scripts/test-restore.sh
+sudo -i /opt/major-studio/infra/scripts/test-restore.sh
 
 # 7. (opcional) configure healthchecks.io e alerta de falha
-#    BACKUP_HEALTHCHECK_URL=https://hc-ping.com/<uuid> no /opt/sora/.env
-#    BACKUP_WEBHOOK_ALERT_URL=https://... no /opt/sora/.env
+#    BACKUP_HEALTHCHECK_URL=https://hc-ping.com/<uuid> no /opt/major-studio/.env
+#    BACKUP_WEBHOOK_ALERT_URL=https://... no /opt/major-studio/.env
 ```
 
 > **Backup que nunca foi restaurado não é backup.** O cron mensal já é instalado
 > pelo bootstrap; além dele, valide manualmente login + download de um anexo
 > após o primeiro restore. Para testar um snapshot de outro servidor use
-> `sudo RESTORE_TAG=host-antigo /opt/sora/infra/scripts/test-restore.sh`.
+> `sudo RESTORE_TAG=host-antigo /opt/major-studio/infra/scripts/test-restore.sh`.
 
 ---
 
@@ -117,12 +117,12 @@ sudo -i /opt/sora/infra/scripts/test-restore.sh
 ### Backup manual
 
 ```bash
-sudo -i /opt/sora/infra/scripts/backup.sh
+sudo -i /opt/major-studio/infra/scripts/backup.sh
 ```
 
 O que faz, em ordem:
 
-1. `backup-postgres.sh` → `backups/postgres/sora-<ts>.dump` (validado, retenção local 7d).
+1. `backup-postgres.sh` → `backups/postgres/major-<ts>.dump` (validado, retenção local 7d).
 2. `rclone sync` do bucket de storage (SeaweedFS/S3) → `backups/storage-snapshot/` (incremental; falha se o storage não estiver configurado, salvo `SKIP_STORAGE_BACKUP=1` em dev).
 3. `restic backup` do dump + storage + `.env` + `infra/` completo + `Makefile` (criptografado/deduplicado no bucket externo; exclui `__pycache__`/`acme.json`).
 4. `restic forget` (retenção 7 diários / 4 semanais / 6 mensais) e, aos domingos, `restic check` + amostragem de 5% dos dados.
@@ -138,7 +138,7 @@ Roda no **seu computador**, não no servidor:
 ./infra/scripts/backup-to-local.sh prod-1 --no-verify    # pula a conferência
 ```
 
-- Gera o pacote no nó via `backup-package.sh` (`.tar` com `sora-<ts>.dump`,
+- Gera o pacote no nó via `backup-package.sh` (`.tar` com `major-<ts>.dump`,
   `storage-snapshot/` e `MANIFEST.txt`).
 - Baixa por `rsync --partial --inplace` (retoma após queda) e confere tamanho +
   SHA-256 contra o que o nó reportou.
@@ -160,15 +160,15 @@ Fluxo típico para popular homolog com dados de produção **anonimizados**:
 - `--neutralize` roda o `sanitize-db.py` após o restore, anonimizando/apagando:
   nomes, telefones, e-mails, endereços, notas clínicas, conversas da IA,
   auditoria e conexões WhatsApp. Todos os usuários passam a logar com a senha
-  `Sora@Homolog123`.
+  `Major@Homolog123`.
 - O `sanitize-db.py` conecta como owner (`MIGRATION_DATABASE_URL`) para alcançar
   todos os tenants, roda em transação e exige `--yes`.
 
 ### Restore in-place (mesmo servidor, voltar no tempo)
 
 ```bash
-sudo -i /opt/sora/infra/scripts/restore.sh            # último snapshot
-sudo -i /opt/sora/infra/scripts/restore.sh <snapshot> # snapshot específico
+sudo -i /opt/major-studio/infra/scripts/restore.sh            # último snapshot
+sudo -i /opt/major-studio/infra/scripts/restore.sh <snapshot> # snapshot específico
 ```
 
 O script lista os snapshots, pede confirmação (`RESTAURAR`), faz **dump de
@@ -178,7 +178,7 @@ restaura o storage e sobe tudo de volta.
 ### Teste de restore (sem tocar em produção)
 
 ```bash
-sudo -i /opt/sora/infra/scripts/test-restore.sh
+sudo -i /opt/major-studio/infra/scripts/test-restore.sh
 ```
 
 Baixa o último dump do restic, restaura num PostgreSQL efêmero e valida
@@ -194,11 +194,11 @@ restore do snapshot, DNS e rollback, está em
 
 1. Provisionar servidor novo (`oracle-always-free.md` / `bootstrap-server.sh`).
 2. Copiar `/root/.restic-env` do cofre para o novo servidor (`chmod 600`) e
-   **restaurar o `.env` antigo** em `/opt/sora/.env` antes do primeiro deploy
+   **restaurar o `.env` antigo** em `/opt/major-studio/.env` antes do primeiro deploy
    (mesmo `ENCRYPTION_KEY`/segredos).
 3. Subir a stack (`deploy.sh`/Portainer) e restaurar base + storage do snapshot:
    ```bash
-   sudo RESTORE_TAG=HOSTNAME_ANTIGO /opt/sora/infra/scripts/restore.sh <SNAPSHOT_ID> --yes
+   sudo RESTORE_TAG=HOSTNAME_ANTIGO /opt/major-studio/infra/scripts/restore.sh <SNAPSHOT_ID> --yes
    ```
    (ou `restore.sh latest` se o hostname for o mesmo). Rodar migrations se o
    snapshot for mais antigo que a release:
@@ -211,8 +211,8 @@ restore do snapshot, DNS e rollback, está em
 6. Rodar `test-restore.sh` no novo servidor; manter o antigo parado como
    rollback por alguns dias antes de descartar.
 
-> **O compose sozinho não migra dados.** Volumes nomeados (`sora_pgdata`,
-> `sora_seaweedfsdata`), `.env` e credenciais do restic são obrigatórios;
+> **O compose sozinho não migra dados.** Volumes nomeados (`major_pgdata`,
+> `major_seaweedfsdata`), `.env` e credenciais do restic são obrigatórios;
 > certificados podem ser reemitidos no servidor novo.
 
 ---

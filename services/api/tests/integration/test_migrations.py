@@ -12,7 +12,7 @@ from alembic.config import Config
 from sqlalchemy.engine import make_url
 
 API_DIR = Path(__file__).resolve().parents[2]
-MIGRATION_DB_NAME = "sora_migrations_test"
+MIGRATION_DB_NAME = "major_migrations_test"
 
 pytestmark = pytest.mark.integration
 
@@ -32,9 +32,9 @@ async def _create_database(owner_url: str) -> None:
     connection = await _connect(owner_url, database="postgres")
     try:
         await connection.execute(
-            "DROP DATABASE IF EXISTS sora_migrations_test WITH (FORCE)"
+            "DROP DATABASE IF EXISTS major_migrations_test WITH (FORCE)"
         )
-        await connection.execute("CREATE DATABASE sora_migrations_test")
+        await connection.execute("CREATE DATABASE major_migrations_test")
     finally:
         await connection.close()
 
@@ -43,7 +43,7 @@ async def _drop_database(owner_url: str) -> None:
     connection = await _connect(owner_url, database="postgres")
     try:
         await connection.execute(
-            "DROP DATABASE IF EXISTS sora_migrations_test WITH (FORCE)"
+            "DROP DATABASE IF EXISTS major_migrations_test WITH (FORCE)"
         )
     finally:
         await connection.close()

@@ -5,7 +5,7 @@
 # Executado automaticamente pelo entrypoint oficial do postgres na criação do
 # cluster (/docker-entrypoint-initdb.d/01-init-rls-roles.sh).
 #
-# Por que criar um usuário separado (sora_app)?
+# Por que criar um usuário separado (major_app)?
 # O superusuário do container ($POSTGRES_USER) possui BYPASSRLS implícito no
 # PostgreSQL. Para garantir a Camada 1 do Zero-Leak (Row-Level Security), a API
 # deve conectar com um role NOSUPERUSER e NOBYPASSRLS ($POSTGRES_APP_USER),
@@ -14,7 +14,7 @@
 
 set -Eeuo pipefail
 
-APP_USER="${POSTGRES_APP_USER:-sora_app}"
+APP_USER="${POSTGRES_APP_USER:-major_app}"
 APP_PASSWORD="${POSTGRES_APP_PASSWORD:-${POSTGRES_PASSWORD:-}}"
 
 if [ -z "$APP_PASSWORD" ]; then

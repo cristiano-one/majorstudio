@@ -56,21 +56,21 @@ feature/* ──PR──> develop ──PR──> main
 Internet
    │  80/443
 ┌──▼──────────┐
-│   Traefik   │  rede: sora_edge
+│   Traefik   │  rede: major_edge
 └──┬───────┬──┘
    │       │
 ┌──▼───┐ ┌─▼────┐
-│ web  │ │ api  │  rede: sora_edge + sora_internal
+│ web  │ │ api  │  rede: major_edge + major_internal
 └──────┘ └─┬────┘
            │
    ┌───────┴────────┬────────────┐
 ┌──▼───────┐  ┌─────▼─────┐  ┌───────────┐
-│ postgres │  │   redis   │  │ seaweedfs │  rede: sora_internal
+│ postgres │  │   redis   │  │ seaweedfs │  rede: major_internal
 └──────────┘  └───────────┘  └───────────┘
 ```
 
 - **PostgreSQL e Redis não publicam portas públicas** — acessíveis apenas
-  pela rede interna. O **SeaweedFS** (`sora_internal` + `sora_edge`) expõe
+  pela rede interna. O **SeaweedFS** (`major_internal` + `major_edge`) expõe
   somente o S3 autenticado em `https://storage.<domínio>` via Traefik (para
   URLs pré-assinadas de anexos no celular/web) e `127.0.0.1:8333` em loopback
   para o backup do host via `rclone`; console, filer e admin não são expostos.
@@ -78,14 +78,14 @@ Internet
 - API em `api.<domínio>`, Web em `app.<domínio>` e Storage em
   `storage.<domínio>` (S3 privado com assinatura SigV4; acesso anônimo negado).
 - `worker` (fila Redis) e `scheduler` (aniversários + automações) ficam apenas
-  na rede `sora_internal` e sobem junto com a stack (sem cron externo).
+  na rede `major_internal` e sobem junto com a stack (sem cron externo).
 - O entrypoint do `seaweedfs` gera o config S3 a partir de `STORAGE_*` e cria o
-  bucket privado (`STORAGE_BUCKET`, padrão `sora-private`) de forma idempotente
+  bucket privado (`STORAGE_BUCKET`, padrão `major-private`) de forma idempotente
   no startup; API, `worker` e `scheduler` aguardam o healthcheck do serviço
   (`condition: service_healthy`).
 - Subdomínio por clínica (`{clinica}.<domínio>`) exige o overlay de TLS wildcard.
 
-> ⚠️ Os nomes de rede (`sora_edge`, `sora_internal`), volumes e portas 80/443 são fixos.
+> ⚠️ Os nomes de rede (`major_edge`, `major_internal`), volumes e portas 80/443 são fixos.
 > **Não rode dev e produção no mesmo host** com estes arquivos — use servidores separados.
 
 ---
@@ -97,13 +97,13 @@ cp .env.example .env
 docker compose -f infra/compose/docker-compose.dev.yml up -d
 ```
 
-Sobe Traefik + PostgreSQL 16 (com init do role RLS `sora_app`) + Redis 7 + storage S3 local do compose de dev. API e Web rodam no host:
+Sobe Traefik + PostgreSQL 16 (com init do role RLS `major_app`) + Redis 7 + storage S3 local do compose de dev. API e Web rodam no host:
 
-- API: `http://api.sora.localhost:8000`
-- Painel Web: `http://app.sora.localhost:8000`
-- Link Público (Slug ou Subdomínio): `http://sora.localhost:8000/{clinica}` ou `http://{clinica}.sora.localhost:8000`
+- API: `http://api.major.localhost:8000`
+- Painel Web: `http://app.major.localhost:8000`
+- Link Público (Slug ou Subdomínio): `http://major.localhost:8000/{clinica}` ou `http://{clinica}.major.localhost:8000`
 - Dashboard Traefik: `http://localhost:8081`
-- PostgreSQL: `127.0.0.1:5433` (`sora` p/ migrations DDL | `sora_app` com `NOBYPASSRLS` p/ API)
+- PostgreSQL: `127.0.0.1:5433` (`major` p/ migrations DDL | `major_app` com `NOBYPASSRLS` p/ API)
 - Redis: `127.0.0.1:6380`
 - Storage S3 local (Prontuários / Pre-signed URLs): endpoint e console definidos no `infra/compose/docker-compose.dev.yml`
 
@@ -123,11 +123,11 @@ uv run python -m app.workers.queue --once       # processa um lote e encerra
 ```
 
 Opcionalmente, o compose de dev define `worker` e `scheduler` no perfil
-`workers`, usando a imagem da API (`API_IMAGE`, padrão `sora-api:dev`) e os
+`workers`, usando a imagem da API (`API_IMAGE`, padrão `major-api:dev`) e os
 endereços internos `postgres:5432` / `redis:6379`:
 
 ```bash
-API_IMAGE=sora-api:dev docker compose \
+API_IMAGE=major-api:dev docker compose \
   -f infra/compose/docker-compose.dev.yml --profile workers up -d worker scheduler
 ```
 
@@ -146,33 +146,33 @@ aplica RLS por tenant, retenta falhas e mantém dead-letter por tenant.
 
 ```bash
 sudo ./infra/scripts/bootstrap-server.sh \
-  --domain sora.app \
-  --email admin@sora.app \
-  --repo git@github.com:minha-org/sora.git
+  --domain major.app \
+  --email admin@major.app \
+  --repo git@github.com:minha-org/major-studio.git
 ```
 
 O script é **idempotente** e executa:
 
 1. Instala Docker, Compose plugin, UFW, fail2ban e atualizações automáticas.
 2. Configura `/swapfile` de 2 GB (ajustável com `--swap-size`) e tuning de kernel (`vm.swappiness=10`, `vm.overcommit_memory=1`).
-3. Cria o usuário de deploy (`sora`) e replica a chave SSH autorizada do root.
+3. Cria o usuário de deploy (`major`) e replica a chave SSH autorizada do root.
 4. Firewall liberando **apenas** SSH, 80 e 443. Em Oracle Cloud (OCI), detecta
    a instância e adiciona também ACEITE persistente em `iptables` para 80/443
    (as imagens Ubuntu da Oracle mantêm regras próprias além do UFW); ainda é
    obrigatório liberar TCP 22/80/443 no Security List/NSG da VCN.
-5. Clona o repositório em `/opt/sora`.
-6. **Gera `/opt/sora/.env` com senhas alfanuméricas** (CSPRNG) para:
-   - `POSTGRES_PASSWORD` (owner DDL/migrations — 48 chars) e `POSTGRES_APP_PASSWORD` (role `sora_app` com `NOBYPASSRLS` — 48 chars)
+5. Clona o repositório em `/opt/major-studio`.
+6. **Gera `/opt/major-studio/.env` com senhas alfanuméricas** (CSPRNG) para:
+   - `POSTGRES_PASSWORD` (owner DDL/migrations — 48 chars) e `POSTGRES_APP_PASSWORD` (role `major_app` com `NOBYPASSRLS` — 48 chars)
    - `REDIS_PASSWORD` (48 chars)
    - `JWT_SECRET_KEY`, `APP_SECRET_KEY` e `ENCRYPTION_KEY` (64 chars cada)
    - `INTERNAL_API_TOKEN` (48 chars — obrigatório; sem ele a API usaria um default de dev)
-   - `STORAGE_ACCESS_KEY_ID=sora_storage` e `STORAGE_SECRET_ACCESS_KEY` (48 chars — credenciais S3 do SeaweedFS interno)
+   - `STORAGE_ACCESS_KEY_ID=major_storage` e `STORAGE_SECRET_ACCESS_KEY` (48 chars — credenciais S3 do SeaweedFS interno)
    - `PAYMENT_WEBHOOK_SECRET` (48 chars) e `WHATSAPP_VERIFY_TOKEN` (32 chars)
    - Os valores **não são exibidos** no terminal e o arquivo fica com `chmod 600`.
 7. O `.env` gerado já sai com:
    - `APP_ENV=production`, `EMAIL_PROVIDER=smtp` e `EMAIL_FROM=noreply@<domínio>`
    - Storage self-contained: `STORAGE_PROVIDER=s3`, `STORAGE_ENDPOINT=http://seaweedfs:8333`,
-     `STORAGE_BUCKET=sora-private`, `STORAGE_REGION=us-east-1`
+     `STORAGE_BUCKET=major-private`, `STORAGE_REGION=us-east-1`
    - WhatsApp Embedded Signup/Tech Provider: `WHATSAPP_ENABLED=true`,
      `WHATSAPP_PROVIDER=meta`, `WHATSAPP_GRAPH_VERSION=v27.0`, `WHATSAPP_APP_ID=`,
      `WHATSAPP_APP_SECRET=`, `WHATSAPP_CONFIG_ID=` (preencher manualmente) e
@@ -184,12 +184,12 @@ O script é **idempotente** e executa:
    - `AI_PROVIDER`/`AI_MODEL`/`AI_API_KEY`/`WHISPER_*` vazios: as chaves de IA são
      cadastradas por tenant na UI e não são geradas pelo bootstrap.
 8. Instala cron diário de backup (03:15) e de teste mensal de restore (1º
-   domingo) em `/etc/cron.d/sora-backup`, com suporte a alerta de falha via
+   domingo) em `/etc/cron.d/major-backup`, com suporte a alerta de falha via
    `BACKUP_WEBHOOK_ALERT_URL`.
 
 > Em `.env` gerado por versões anteriores, adicione manualmente (com valores fortes)
-> `INTERNAL_API_TOKEN`, `STORAGE_ACCESS_KEY_ID` (ex.: `sora_storage`), `STORAGE_SECRET_ACCESS_KEY` e
-> ajuste `STORAGE_BUCKET=sora-private`, `STORAGE_REGION=us-east-1`,
+> `INTERNAL_API_TOKEN`, `STORAGE_ACCESS_KEY_ID` (ex.: `major_storage`), `STORAGE_SECRET_ACCESS_KEY` e
+> ajuste `STORAGE_BUCKET=major-private`, `STORAGE_REGION=us-east-1`,
 > `STORAGE_ENDPOINT=http://seaweedfs:8333`, `EMAIL_PROVIDER=smtp`, os campos
 > `WHATSAPP_*` atuais e, se for usar o console master, `SYSTEM_ADMIN_PASSWORD`.
 
@@ -199,10 +199,10 @@ O script é **idempotente** e executa:
 
 | Registro | Destino |
 | :--- | :--- |
-| `api.sora.app` | IP do servidor |
-| `app.sora.app` | IP do servidor |
-| `storage.sora.app` | IP do servidor (URLs pré-assinadas de anexos no celular/web) |
-| `*.sora.app` | IP do servidor (opcional, só com overlay wildcard) |
+| `api.major.app` | IP do servidor |
+| `app.major.app` | IP do servidor |
+| `storage.major.app` | IP do servidor (URLs pré-assinadas de anexos no celular/web) |
+| `*.major.app` | IP do servidor (opcional, só com overlay wildcard) |
 
 ---
 
@@ -213,13 +213,13 @@ O script é **idempotente** e executa:
 | Secret | Obrigatório | Descrição |
 | :--- | :---: | :--- |
 | `DEV_DEPLOY_HOST` | ✅ | IP/host do servidor de desenvolvimento |
-| `DEV_DEPLOY_USER` | ✅ | `sora` |
+| `DEV_DEPLOY_USER` | ✅ | `major` |
 | `DEV_DEPLOY_SSH_KEY` | ✅ | Chave **privada** de deploy |
 | `DEV_DEPLOY_PORT` | — | Porta SSH (padrão `22`) |
-| `DEV_DEPLOY_PATH` | — | Padrão `/opt/sora` |
+| `DEV_DEPLOY_PATH` | — | Padrão `/opt/major-studio` |
 | `DEV_DEPLOY_KNOWN_HOSTS` | recomendado | Host key fixada (evita TOFU) |
 
-Obtenha a host key com `ssh-keyscan -H dev.sora.app`.
+Obtenha a host key com `ssh-keyscan -H dev.major.app`.
 
 > Se os secrets `DEV_*` não existirem, o job de deploy é ignorado com aviso — o build continua funcionando.
 
@@ -228,15 +228,15 @@ Obtenha a host key com `ssh-keyscan -H dev.sora.app`.
 | Evento | Ação |
 | :--- | :--- |
 | PR para `develop`/`main` | Valida os compose files |
-| Push em `develop` | Publica `sora-api:develop` e `sora-web:develop` + deploy no servidor de dev |
-| Push em `main` | Publica `sora-api:latest` e `sora-web:latest` (sem deploy) |
+| Push em `develop` | Publica `major-api:develop` e `major-web:develop` + deploy no servidor de dev |
+| Push em `main` | Publica `major-api:latest` e `major-web:latest` (sem deploy) |
 | Tag `v1.2.3` | Publica imagens imutáveis `v1.2.3` |
 
 Imagens:
 
 ```text
-ghcr.io/<owner>/sora-api:<develop|latest|vX.Y.Z|sha-xxxx>
-ghcr.io/<owner>/sora-web:<develop|latest|vX.Y.Z|sha-xxxx>
+ghcr.io/<owner>/major-api:<develop|latest|vX.Y.Z|sha-xxxx>
+ghcr.io/<owner>/major-web:<develop|latest|vX.Y.Z|sha-xxxx>
 ```
 
 As imagens são multi-stage: a API instala dependências com `uv` no builder e
@@ -248,7 +248,7 @@ na rede interna) e inicia `next start` na porta 3000.
 
 Se os pacotes forem privados:
 
-- **Servidor de dev (CLI):** PAT com `read:packages` em `/opt/sora/.ghcr-token` (`chmod 600`).
+- **Servidor de dev (CLI):** PAT com `read:packages` em `/opt/major-studio/.ghcr-token` (`chmod 600`).
 - **Portainer:** Registries → Add registry → `ghcr.io` com usuário e PAT (`read:packages`).
 
 ---
@@ -258,21 +258,21 @@ Se os pacotes forem privados:
 A produção **não** é atualizada pelo GitHub Actions. O deploy é manual:
 
 1. Faça merge do PR `develop` → `main` (o pipeline executa os testes e publica as imagens `latest`).
-2. No Portainer: **Stacks → sora → Pull and redeploy** (habilite *Re-pull image*).
+2. No Portainer: **Stacks → major → Pull and redeploy** (habilite *Re-pull image*).
 3. Caso a release inclua novas migrations, execute no console do container `api` (ou via SSH):
    `DATABASE_URL="$MIGRATION_DATABASE_URL" alembic upgrade head` (no servidor de `develop`, o `deploy.sh` já executa esse passo automaticamente).
 
-> 🔒 **Segurança do Portainer:** **Nunca** abra as portas `9000`, `8000` ou `9443` do Portainer no firewall público (UFW). Suba o Portainer escutando apenas em loopback (`-p 127.0.0.1:9443:9443`) e acesse via túnel SSH (`ssh -L 9443:127.0.0.1:9443 sora@servidor` → `https://localhost:9443`), ou exponha-o atrás do Traefik com HTTPS e rate limit.
+> 🔒 **Segurança do Portainer:** **Nunca** abra as portas `9000`, `8000` ou `9443` do Portainer no firewall público (UFW). Suba o Portainer escutando apenas em loopback (`-p 127.0.0.1:9443:9443`) e acesse via túnel SSH (`ssh -L 9443:127.0.0.1:9443 major@servidor` → `https://localhost:9443`), ou exponha-o atrás do Traefik com HTTPS e rate limit.
 
 ### Configuração da Stack no Portainer
 
 | Campo | Valor |
 | :--- | :--- |
 | Build method | **Repository** |
-| Repository | `https://github.com/<org>/sora` |
+| Repository | `https://github.com/<org>/major` |
 | Branch | `main` |
 | Compose path | `infra/compose/docker-compose.prod.yml` |
-| Environment variables | copiar de `/opt/sora/.env` |
+| Environment variables | copiar de `/opt/major-studio/.env` |
 
 Variáveis obrigatórias na stack: `DOMAIN_BASE`, `ACME_EMAIL`, `API_IMAGE`, `WEB_IMAGE`, `IMAGE_TAG=latest`, `POSTGRES_*`, `REDIS_PASSWORD`, `REDIS_URL`, `DATABASE_URL`, `APP_SECRET_KEY`, `JWT_SECRET_KEY`, `ENCRYPTION_KEY`, `INTERNAL_API_TOKEN`, `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY`.
 
@@ -284,12 +284,12 @@ Variáveis obrigatórias na stack: `DOMAIN_BASE`, `ACME_EMAIL`, `API_IMAGE`, `WE
 | `EMAIL_PROVIDER` | Compose: `${EMAIL_PROVIDER:-smtp}` | `.env`/bootstrap usam `smtp`; preencha `SMTP_HOST`/`SMTP_USER`/`SMTP_PASSWORD` para envio real. `EMAIL_FROM` default `noreply@${DOMAIN_BASE}`. |
 | `SYSTEM_ADMIN_PASSWORD` | Opcional (vazio) | Preencha manualmente para habilitar o console master `/sistema`; vazio = `503`. Não é gerada. |
 | `WHATSAPP_*` | `ENABLED=true`, `PROVIDER=meta`, `GRAPH_VERSION=v27.0` | Preencha `WHATSAPP_APP_ID`, `WHATSAPP_APP_SECRET`, `WHATSAPP_CONFIG_ID`; `WHATSAPP_VERIFY_TOKEN` é gerado. `WHATSAPP_TEST_NUMBER_ENABLED` não é habilitado em produção. |
-| `STORAGE_PROVIDER` | `s3` | SeaweedFS interno na rede `sora_internal`; bucket criado no startup. |
-| `STORAGE_BUCKET` | `sora-private` | Pode sobrescrever; o SeaweedFS cria o bucket indicado no startup. |
+| `STORAGE_PROVIDER` | `s3` | SeaweedFS interno na rede `major_internal`; bucket criado no startup. |
+| `STORAGE_BUCKET` | `major-private` | Pode sobrescrever; o SeaweedFS cria o bucket indicado no startup. |
 | `STORAGE_REGION` | `us-east-1` | Região S3/SeaweedFS. |
 | `STORAGE_ENDPOINT` | `http://seaweedfs:8333` | Endpoint interno Docker (S3 path-style). Para S3 externo, sobrescreva conforme o provedor. |
 | `STORAGE_PUBLIC_ENDPOINT` | Compose: `https://storage.${DOMAIN_BASE}` | Endpoint público SOMENTE para gerar URLs pré-assinadas de anexos (celular/navegador). Para S3 externo, aponte para o endpoint público do provedor. |
-| `STORAGE_ACCESS_KEY_ID` / `STORAGE_SECRET_ACCESS_KEY` | Obrigatórios; bootstrap `sora_storage` + secret 48 chars | Também configuram as credenciais S3 do SeaweedFS interno. |
+| `STORAGE_ACCESS_KEY_ID` / `STORAGE_SECRET_ACCESS_KEY` | Obrigatórios; bootstrap `major_storage` + secret 48 chars | Também configuram as credenciais S3 do SeaweedFS interno. |
 | `STORAGE_BACKUP_ENDPOINT` | Opcional (vazio) | Endpoint usado pelos scripts de backup no host; vazio reescreve `http://seaweedfs:8333` → `http://127.0.0.1:8333`. |
 | `PAYMENT_PROVIDER` | `mock` | Pagamentos continuam em modo mock nesta fase. |
 | `AI_*` / `WHISPER_*` | Vazios | Chaves de IA são configuradas por tenant na UI; não são geradas. |
@@ -303,7 +303,7 @@ Variáveis obrigatórias na stack: `DOMAIN_BASE`, `ACME_EMAIL`, `API_IMAGE`, `WE
 
 ### TLS wildcard no Portainer
 
-Para `{clinica}.sora.app`, use **dois** compose paths na stack (separados por vírgula) ou um `docker-compose.override` no repositório:
+Para `{clinica}.major.app`, use **dois** compose paths na stack (separados por vírgula) ou um `docker-compose.override` no repositório:
 
 ```text
 infra/compose/docker-compose.prod.yml,infra/compose/docker-compose.tls-dns.yml
@@ -315,10 +315,10 @@ E adicione `CF_DNS_API_TOKEN` às variáveis da stack.
 
 | Volume | Conteúdo |
 | :--- | :--- |
-| `sora_pgdata` | Banco PostgreSQL |
-| `sora_redisdata` | Redis (AOF) |
-| `sora_seaweedfsdata` | SeaweedFS (bucket privado de prontuários/anexos) |
-| `sora_acmedata` | Certificados Let's Encrypt |
+| `major_pgdata` | Banco PostgreSQL |
+| `major_redisdata` | Redis (AOF) |
+| `major_seaweedfsdata` | SeaweedFS (bucket privado de prontuários/anexos) |
+| `major_acmedata` | Certificados Let's Encrypt |
 
 > Recriar a stack no Portainer **não apaga** esses volumes. Não remova volumes sem backup.
 
@@ -401,7 +401,7 @@ docker compose --env-file .env -f infra/compose/docker-compose.prod.yml logs -f 
 
 - **`NEXT_PUBLIC_*`**: são embutidas no **build** do Next.js. Se o front usa `NEXT_PUBLIC_API_URL`, é necessário **rebuildar a imagem Web** com o novo valor (ou migrar para proxy `/api`/runtime config).
 - **Integrações externas**: atualize webhooks do WhatsApp e do gateway Pix, redirect URIs de OAuth/SSO, CORS da API e deep links/configuração do App Mobile.
-- **Certificados antigos**: permanecem no volume `sora_acmedata` (inofensivos). Para limpar, pare a stack e remova o volume.
+- **Certificados antigos**: permanecem no volume `major_acmedata` (inofensivos). Para limpar, pare a stack e remova o volume.
 - **E-mail**: se `EMAIL_FROM` não for atualizado, mensagens continuam saindo com o domínio antigo.
 
 ### 7.6. Rollback
@@ -419,7 +419,7 @@ docker compose --env-file .env -f infra/compose/docker-compose.prod.yml up -d tr
 ## 8. Deploy Manual (desenvolvimento / CLI)
 
 ```bash
-cd /opt/sora
+cd /opt/major-studio
 IMAGE_TAG=develop SERVICES="api web" ./infra/scripts/deploy.sh
 ```
 
@@ -485,7 +485,7 @@ sudo -i ./infra/scripts/backup.sh
 sudo -i ./infra/scripts/test-restore.sh   # valida restore do dump + conteúdo do snapshot
 ```
 
-- Dump validado (`pg_restore --list`) em `backups/postgres/sora-<ts>.dump`.
+- Dump validado (`pg_restore --list`) em `backups/postgres/major-<ts>.dump`.
 - Snapshot do bucket de storage (prontuários/anexos) via `rclone sync` (falha se o storage não estiver configurado; `SKIP_STORAGE_BACKUP=1` só em dev).
 - Snapshot restic (criptografado) de dump + storage + `.env` + **`infra/` completo** (compose, Traefik, SeaweedFS, scripts, init SQL) + `Makefile`.
 - Retenção: 7 diários / 4 semanais / 6 mensais; `restic check` e amostragem de dados aos domingos; confirma o snapshot no repo offsite.
@@ -503,8 +503,8 @@ sudo -i ./infra/scripts/test-restore.sh   # valida restore do dump + conteúdo d
 > entrypoint do `seaweedfs` (verifique os logs do serviço se necessário).
 
 O cron diário (03:15) e o teste mensal de restore (1º domingo) são instalados
-pelo bootstrap e rodam como root; acompanhe `/var/log/sora-backup.log` e
-`/var/log/sora-test-restore.log`.
+pelo bootstrap e rodam como root; acompanhe `/var/log/major-backup.log` e
+`/var/log/major-test-restore.log`.
 
 ### Restore
 
@@ -549,7 +549,7 @@ docker compose --env-file .env -f infra/compose/docker-compose.prod.yml config -
 | `permission denied` no Docker | Usuário precisa reconectar após entrar no grupo `docker`. |
 | Wildcard TLS falhando | Overlay aplicado? `CF_DNS_API_TOKEN` válido? |
 | Portainer não puxa imagem | Registry `ghcr.io` configurado? Pacote privado exige PAT. |
-| Banco não sobe | Permissões do volume `sora_pgdata` e senha nas variáveis da stack. |
+| Banco não sobe | Permissões do volume `major_pgdata` e senha nas variáveis da stack. |
 | Aniversários/automações não rodam | `scheduler` está `running`? Logs do `scheduler` e `SCHEDULER_JOBS`/`SCHEDULER_INTERVAL_SECONDS`. |
 | Jobs acumulando na fila | `worker` está `running` e conectado ao Redis? Logs do `worker` e chaves `tenant:*:queue:*`. |
 | Webhook WhatsApp `403`/`503`/`500` | `WHATSAPP_APP_SECRET`/assinatura `X-Hub-Signature-256`, `WHATSAPP_VERIFY_TOKEN` (GET challenge) e Redis/fila disponíveis; em `503` a Meta reenvia e o dedupe evita duplicar. |

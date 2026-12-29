@@ -89,12 +89,12 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         if (saved.locale) setLocale(normalizeLocale(saved.locale));
         setNotice(t("settings.saved"));
         window.dispatchEvent(
-          new CustomEvent<string>("sora-theme", {
+          new CustomEvent<string>("major-theme", {
             detail: saved.theme_primary_color,
           }),
         );
         window.dispatchEvent(
-          new CustomEvent<TenantSettings>("sora-settings", {
+          new CustomEvent<TenantSettings>("major-settings", {
             detail: saved,
           }),
         );

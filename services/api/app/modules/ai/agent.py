@@ -1,4 +1,4 @@
-"""SORA IA — agente de comandos com PydanticAI (voz/texto).
+"""MAJOR IA — agente de comandos com PydanticAI (voz/texto).
 
 Arquitetura Zero-Leak:
 - o LLM NUNCA recebe `tenant_id`, `user_id` ou papel como parâmetro de tool;
@@ -1942,7 +1942,7 @@ TOOLS: list[Any] = [
 ]
 
 
-SYSTEM_PROMPT = """Você é a SORA IA, secretária executiva da clínica.
+SYSTEM_PROMPT = """Você é a MAJOR IA, secretária executiva da clínica.
 Você ajuda gestores, administradores e colaboradores com agenda, clientes,
 disponibilidade e relatórios.
 
@@ -2021,7 +2021,7 @@ REGRAS INVIOLÁVEIS:
      botão confirmar?" ou "o que significa aguardando sinal?"), consulte a
      agenda se a pessoa mencionou os compromissos de hoje e explique de forma
      natural:
-     - Na SORA IA, o botão "Confirmar" fica em "Ações aguardando confirmação":
+     - Na MAJOR IA, o botão "Confirmar" fica em "Ações aguardando confirmação":
        a IA apenas prepara um rascunho (agendar, reagendar ou cancelar) e nada
        é gravado na agenda antes da confirmação da pessoa. Clicar em
        "Confirmar" executa aquele rascunho; isso não altera o status de um
@@ -2307,7 +2307,7 @@ async def _collect_context_snapshot(deps: AgentDeps, text: str) -> str:
                 sections.append(await contar_aniversariantes(ctx, data=day))
         except Exception:
             logger.debug(
-                "SORA IA: falha ao coletar snapshot da tool %s",
+                "MAJOR IA: falha ao coletar snapshot da tool %s",
                 tool_name,
                 exc_info=True,
             )
@@ -2417,7 +2417,7 @@ async def _run_agent_turn(
         if not _is_recoverable_output_error(exc):
             raise
         logger.warning(
-            "SORA IA: saída inválida do modelo (%s); repetindo em modo texto (tenant_id=%s)",
+            "MAJOR IA: saída inválida do modelo (%s); repetindo em modo texto (tenant_id=%s)",
             type(exc).__name__,
             deps.principal.tenant_id,
         )
@@ -2439,7 +2439,7 @@ def _log_usage(deps: AgentDeps, result: Any) -> Any:
     usage = getattr(result, "usage", None)
     if usage is not None:
         logger.info(
-            "SORA IA usage tenant=%s model=%s in=%s cache_read=%s out=%s requests=%s tools=%s",
+            "MAJOR IA usage tenant=%s model=%s in=%s cache_read=%s out=%s requests=%s tools=%s",
             deps.principal.tenant_id,
             getattr(deps.tenant_settings, "ai_model", None),
             usage.input_tokens,
@@ -2483,7 +2483,7 @@ def sanitize_message_history(
         )
     except Exception as exc:
         logger.warning(
-            "SORA IA: histórico não pôde ser tokenizado (%s); descartando histórico",
+            "MAJOR IA: histórico não pôde ser tokenizado (%s); descartando histórico",
             type(exc).__name__,
         )
         return None
@@ -2497,7 +2497,7 @@ async def _persist_vault(deps: AgentDeps) -> None:
         await vault.save()
     except Exception:
         logger.warning(
-            "SORA IA: falha ao persistir cofre PII (tenant_id=%s)",
+            "MAJOR IA: falha ao persistir cofre PII (tenant_id=%s)",
             deps.principal.tenant_id,
         )
 
@@ -2509,7 +2509,7 @@ def _restore_reply(deps: AgentDeps, reply: str) -> str:
     restored = vault.restore_and_validate(reply)
     if restored is None:
         logger.warning(
-            "SORA IA: resposta descartada por token inválido/não restaurado "
+            "MAJOR IA: resposta descartada por token inválido/não restaurado "
             "(tenant_id=%s)",
             deps.principal.tenant_id,
         )
@@ -2580,7 +2580,7 @@ async def run_command_agent(
         has_drafts=has_new_drafts,
     ):
         logger.info(
-            "SORA IA: ativando loop de reinterpretação da pergunta (tenant_id=%s)",
+            "MAJOR IA: ativando loop de reinterpretação da pergunta (tenant_id=%s)",
             deps.principal.tenant_id,
         )
         deps.drafts[:] = drafts_before
@@ -2646,7 +2646,7 @@ async def run_command_agent(
                         )
                 except Exception:
                     logger.debug(
-                        "SORA IA: falha na síntese contextual; usando snapshot direto",
+                        "MAJOR IA: falha na síntese contextual; usando snapshot direto",
                         exc_info=True,
                     )
                     reply = (

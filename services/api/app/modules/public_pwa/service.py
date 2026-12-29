@@ -867,14 +867,14 @@ async def _compose_public_chat_reply(
     conversation: AiConversation,
     text: str,
 ) -> tuple[str, str]:
-    """Resposta determinística base da SORA IA para o chat público.
+    """Resposta determinística base da MAJOR IA para o chat público.
 
     Depois desta base, o mesmo agente/LLM configurado para o WhatsApp pode
     reescrever/responder (ver `send_public_chat_message`), preservando os
     guardrails e o PiiVault com escopo próprio do chat web.
     """
     agent_name = (
-        tenant_settings.agent_name if tenant_settings is not None else "Sora"
+        tenant_settings.agent_name if tenant_settings is not None else "Major"
     )
     normalized = _normalize_text(text)
     intent = "fallback"
@@ -988,7 +988,7 @@ async def _enhance_public_chat_reply(
             )
         except Exception as exc:
             logger.warning(
-                "SORA IA chat web: agente falhou (%s); usando fallback "
+                "MAJOR IA chat web: agente falhou (%s); usando fallback "
                 "determinístico (tenant_id=%s)",
                 type(exc).__name__,
                 tenant_id,
@@ -1011,7 +1011,7 @@ async def _enhance_public_chat_reply(
             )
         except Exception as exc:
             logger.warning(
-                "SORA IA chat web: LLM falhou (%s); usando fallback "
+                "MAJOR IA chat web: LLM falhou (%s); usando fallback "
                 "determinístico (tenant_id=%s)",
                 type(exc).__name__,
                 tenant_id,

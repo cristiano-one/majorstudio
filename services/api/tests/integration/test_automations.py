@@ -269,7 +269,7 @@ async def test_checkin_reminder_renders_public_link_and_skips_checked_in(
     monkeypatch.setattr(
         settings,
         "public_booking_base_url",
-        "https://sora.test",
+        "https://major.test",
     )
     sent: list[str] = []
 
@@ -317,7 +317,7 @@ async def test_checkin_reminder_renders_public_link_and_skips_checked_in(
     checkin_messages = [
         text
         for text in sent
-        if f"https://sora.test/checkin/{tenant_users.tenant_slug}/" in text
+        if f"https://major.test/checkin/{tenant_users.tenant_slug}/" in text
     ]
     assert len(checkin_messages) == 1
     assert "check-in" in checkin_messages[0]

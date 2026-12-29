@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# Sora — Restaura um pacote .tar (backup-package.sh) no servidor
+# Major — Restaura um pacote .tar (backup-package.sh) no servidor
 # ==============================================================================
 # ATENÇÃO: substitui os dados atuais da base e (opcionalmente) do storage.
 # É o lado SERVIDOR do restore-from-local.sh. Pode ser usado sozinho:
 #
-#   ./infra/scripts/restore-package.sh backups/local/sora-<ts>.tar
+#   ./infra/scripts/restore-package.sh backups/local/major-<ts>.tar
 #   ./infra/scripts/restore-package.sh <arquivo.tar> --yes
 #   ./infra/scripts/restore-package.sh <arquivo.tar> --neutralize  # anonimiza PII
 #
@@ -24,9 +24,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/common.sh"
 
 require_env_file
-cd "$SORA_ROOT"
+cd "$MAJOR_ROOT"
 
-BACKUP_DIR="${BACKUP_DIR:-$SORA_ROOT/backups}"
+BACKUP_DIR="${BACKUP_DIR:-$MAJOR_ROOT/backups}"
 install -d -m 700 "$BACKUP_DIR"
 TAR_FILE=""
 ASSUME_YES=0
@@ -89,7 +89,7 @@ log "== 2/7 Dump de segurança do estado atual =="
 if [ "$SAFETY_DUMP" -eq 1 ]; then
   SAFETY_DIR="$BACKUP_DIR/pre-restore"
   install -d -m 700 "$SAFETY_DIR"
-  SAFETY="$SAFETY_DIR/sora-$(date +%Y%m%d-%H%M%S).dump"
+  SAFETY="$SAFETY_DIR/major-$(date +%Y%m%d-%H%M%S).dump"
   if compose exec -T postgres sh -c 'exec pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "$SAFETY.tmp"; then
     mv "$SAFETY.tmp" "$SAFETY"
     chmod 600 "$SAFETY"

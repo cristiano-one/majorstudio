@@ -452,7 +452,7 @@ def _system_prompt(
     def safe(value: str) -> str:
         return vault.redact_text(value) if vault is not None else value
 
-    agent_name = safe(getattr(tenant_settings, "agent_name", None) or "Sora")
+    agent_name = safe(getattr(tenant_settings, "agent_name", None) or "Major")
     tone = safe(getattr(tenant_settings, "agent_tone", None) or "acolhedor")
     knowledge = safe(
         getattr(tenant_settings, "agent_knowledge", None) or "Não informado."
@@ -549,7 +549,7 @@ def _sanitize_history(
         )
     except Exception as exc:
         logger.warning(
-            "SORA IA WhatsApp: histórico não pôde ser tokenizado (%s); descartando",
+            "MAJOR IA WhatsApp: histórico não pôde ser tokenizado (%s); descartando",
             type(exc).__name__,
         )
         return None
@@ -610,7 +610,7 @@ async def _save_history(
         )
     except Exception as exc:
         logger.warning(
-            "SORA IA: falha ao salvar histórico (%s, tenant_id=%s)",
+            "MAJOR IA: falha ao salvar histórico (%s, tenant_id=%s)",
             type(exc).__name__,
             tenant_id,
         )
@@ -648,7 +648,7 @@ async def _persist_vault(vault: PiiVault | None) -> None:
         await vault.save()
     except Exception as exc:
         logger.warning(
-            "SORA IA WhatsApp: falha ao persistir cofre PII (%s, tenant_id=%s)",
+            "MAJOR IA WhatsApp: falha ao persistir cofre PII (%s, tenant_id=%s)",
             type(exc).__name__,
             vault.tenant_id,
         )
@@ -754,7 +754,7 @@ async def run_whatsapp_agent(
     except Exception as exc:
         await _persist_vault(vault)
         logger.warning(
-            "SORA IA: agente falhou (%s); usando fallback determinístico "
+            "MAJOR IA: agente falhou (%s); usando fallback determinístico "
             "(tenant_id=%s, channel=%s)",
             type(exc).__name__,
             tenant_id,
@@ -768,7 +768,7 @@ async def run_whatsapp_agent(
         restored = vault.restore_and_validate(candidate)
         if restored is None:
             logger.warning(
-                "SORA IA: saída descartada por token inválido/não "
+                "MAJOR IA: saída descartada por token inválido/não "
                 "restaurado (tenant_id=%s, channel=%s)",
                 tenant_id,
                 channel,
@@ -782,7 +782,7 @@ async def run_whatsapp_agent(
     )
     if safe_reply is None:
         logger.warning(
-            "SORA IA: saída descartada por URL/preço/marcador inválido "
+            "MAJOR IA: saída descartada por URL/preço/marcador inválido "
             "(tenant_id=%s, channel=%s)",
             tenant_id,
             channel,

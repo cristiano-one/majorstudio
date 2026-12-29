@@ -23,7 +23,7 @@ export default function AgentSettingsPage() {
   const { settings, saving, error, notice, save, me } = useSettings();
   const { t } = useI18n();
   const tRef = useRef(t);
-  const [agentName, setAgentName] = useState("Sora");
+  const [agentName, setAgentName] = useState("Major");
   const [agentTone, setAgentTone] = useState("acolhedor");
   const [agentWelcome, setAgentWelcome] = useState("");
   const [agentKnowledge, setAgentKnowledge] = useState("");

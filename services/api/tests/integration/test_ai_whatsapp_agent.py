@@ -645,7 +645,7 @@ async def test_whatsapp_agent_failure_falls_back_to_deterministic_reply(
     assert failure.status_code == 200, failure.text
     body = failure.json()
     assert body["intent"] == "fallback"
-    assert "Sora" in body["reply"]
+    assert "Major" in body["reply"]
     assert "Posso ajudar" in body["reply"]
 
     def hallucinating_model(
@@ -679,7 +679,7 @@ async def test_whatsapp_agent_failure_falls_back_to_deterministic_reply(
     assert invented.json()["intent"] == "fallback"
     assert "99,00" not in invented.json()["reply"]
     assert "golpe.example" not in invented.json()["reply"]
-    assert "Sora" in invented.json()["reply"]
+    assert "Major" in invented.json()["reply"]
 
 
 async def test_availability_tool_prefers_exact_service_over_substring_name(

@@ -1,10 +1,10 @@
 import type { Me } from "../../api";
 import { friendlyApiError, getErrorStatus } from "../../errors";
 import type { Locale } from "../../i18n";
-import { translateSoraAdmin, type SoraAdminMessageKey } from "./i18n";
+import { translateMajorAdmin, type MajorAdminMessageKey } from "./i18n";
 import type {
   BirthdayCredit,
-  SoraConversationStatus,
+  MajorConversationStatus,
   WhatsAppSimulationResult,
 } from "./types";
 
@@ -12,27 +12,27 @@ const PHONE_MIN_LENGTH = 10;
 const PHONE_MAX_LENGTH = 20;
 const SIMULATION_TEXT_MAX_LENGTH = 2000;
 
-const INTENT_KEYS: Record<string, SoraAdminMessageKey> = {
-  booking: "soraAdmin.intent.booking",
-  my_appointments: "soraAdmin.intent.my_appointments",
-  prices: "soraAdmin.intent.prices",
-  human: "soraAdmin.intent.human",
-  takeover: "soraAdmin.intent.takeover",
-  greeting: "soraAdmin.intent.greeting",
-  guardrail: "soraAdmin.intent.guardrail",
-  fallback: "soraAdmin.intent.fallback",
-  approval: "soraAdmin.intent.approval",
-  policy: "soraAdmin.intent.policy",
-  location: "soraAdmin.intent.location",
+const INTENT_KEYS: Record<string, MajorAdminMessageKey> = {
+  booking: "majorAdmin.intent.booking",
+  my_appointments: "majorAdmin.intent.my_appointments",
+  prices: "majorAdmin.intent.prices",
+  human: "majorAdmin.intent.human",
+  takeover: "majorAdmin.intent.takeover",
+  greeting: "majorAdmin.intent.greeting",
+  guardrail: "majorAdmin.intent.guardrail",
+  fallback: "majorAdmin.intent.fallback",
+  approval: "majorAdmin.intent.approval",
+  policy: "majorAdmin.intent.policy",
+  location: "majorAdmin.intent.location",
 };
 
-const STATUS_KEYS: Record<SoraConversationStatus, SoraAdminMessageKey> = {
-  OPEN: "soraAdmin.status.OPEN",
-  HUMAN: "soraAdmin.status.HUMAN",
-  CLOSED: "soraAdmin.status.CLOSED",
+const STATUS_KEYS: Record<MajorConversationStatus, MajorAdminMessageKey> = {
+  OPEN: "majorAdmin.status.OPEN",
+  HUMAN: "majorAdmin.status.HUMAN",
+  CLOSED: "majorAdmin.status.CLOSED",
 };
 
-export function canAccessSoraAdmin(
+export function canAccessMajorAdmin(
   me: Pick<Me, "role"> | null | undefined,
 ): boolean {
   return me?.role === "OWNER" || me?.role === "ADMIN";
@@ -43,7 +43,7 @@ export type SimulationValidationResult =
   | {
       valid: false;
       field: "phone" | "message";
-      messageKey: SoraAdminMessageKey;
+      messageKey: MajorAdminMessageKey;
     };
 
 export function validateWhatsAppSimulation(input: {
@@ -56,28 +56,28 @@ export function validateWhatsAppSimulation(input: {
     return {
       valid: false,
       field: "phone",
-      messageKey: "soraAdmin.validation.phoneRequired",
+      messageKey: "majorAdmin.validation.phoneRequired",
     };
   }
   if (phone.length < PHONE_MIN_LENGTH || phone.length > PHONE_MAX_LENGTH) {
     return {
       valid: false,
       field: "phone",
-      messageKey: "soraAdmin.validation.phoneLength",
+      messageKey: "majorAdmin.validation.phoneLength",
     };
   }
   if (!text) {
     return {
       valid: false,
       field: "message",
-      messageKey: "soraAdmin.validation.messageRequired",
+      messageKey: "majorAdmin.validation.messageRequired",
     };
   }
   if (text.length > SIMULATION_TEXT_MAX_LENGTH) {
     return {
       valid: false,
       field: "message",
-      messageKey: "soraAdmin.validation.messageTooLong",
+      messageKey: "majorAdmin.validation.messageTooLong",
     };
   }
   return { valid: true, phone, text };
@@ -102,21 +102,21 @@ export function formatDateOnly(date: string, locale: Locale): string {
   }).format(parsed);
 }
 
-export function soraIntentLabel(intent: string, locale: Locale): string {
+export function majorIntentLabel(intent: string, locale: Locale): string {
   const normalized = intent.trim();
   if (!normalized) {
-    return translateSoraAdmin(locale, "soraAdmin.intent.fallback");
+    return translateMajorAdmin(locale, "majorAdmin.intent.fallback");
   }
   const key = INTENT_KEYS[normalized];
-  return key ? translateSoraAdmin(locale, key) : normalized;
+  return key ? translateMajorAdmin(locale, key) : normalized;
 }
 
-export function soraStatusLabel(
+export function majorStatusLabel(
   status: WhatsAppSimulationResult["status"],
   locale: Locale,
 ): string {
-  const key = STATUS_KEYS[status] ?? "soraAdmin.status.CLOSED";
-  return translateSoraAdmin(locale, key);
+  const key = STATUS_KEYS[status] ?? "majorAdmin.status.CLOSED";
+  return translateMajorAdmin(locale, key);
 }
 
 export function mergeBirthdayCredits(
@@ -127,20 +127,20 @@ export function mergeBirthdayCredits(
   return [...incoming, ...current.filter((credit) => !seen.has(credit.id))];
 }
 
-export function isSoraAdminForbidden(error: unknown): boolean {
+export function isMajorAdminForbidden(error: unknown): boolean {
   return getErrorStatus(error) === 403;
 }
 
-export function soraAdminErrorMessage(
+export function majorAdminErrorMessage(
   error: unknown,
   locale: Locale,
-  fallbackKey: SoraAdminMessageKey,
+  fallbackKey: MajorAdminMessageKey,
 ): string {
   return friendlyApiError(
     error,
-    translateSoraAdmin(locale, fallbackKey),
+    translateMajorAdmin(locale, fallbackKey),
     {
-      403: translateSoraAdmin(locale, "soraAdmin.restricted.message"),
+      403: translateMajorAdmin(locale, "majorAdmin.restricted.message"),
     },
   );
 }

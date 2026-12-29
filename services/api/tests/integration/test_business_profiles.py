@@ -193,7 +193,7 @@ async def test_me_exposes_capabilities_and_terminology_by_profile(
         "cash_register",
         "commissions",
         "payroll",
-        "sora_ai",
+        "major_ai",
         "automations",
         "payments",
         "public_booking",

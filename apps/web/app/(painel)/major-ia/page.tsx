@@ -79,7 +79,7 @@ function Paragraphs({ text }: { text: string }) {
   );
 }
 
-export default function SoraAiPage() {
+export default function MajorAiPage() {
   const { t } = useI18n();
   const tRef = useRef(t);
   const [me, setMe] = useState<Me | null>(null);
@@ -228,18 +228,18 @@ export default function SoraAiPage() {
   }, [selectedId]);
 
   useEffect(() => {
-    const saved = window.sessionStorage.getItem("sora-command-conversation");
+    const saved = window.sessionStorage.getItem("major-command-conversation");
     if (saved) setCommandConversationId(saved);
   }, []);
 
   useEffect(() => {
     if (commandConversationId) {
       window.sessionStorage.setItem(
-        "sora-command-conversation",
+        "major-command-conversation",
         commandConversationId,
       );
     } else {
-      window.sessionStorage.removeItem("sora-command-conversation");
+      window.sessionStorage.removeItem("major-command-conversation");
     }
   }, [commandConversationId]);
 
@@ -573,7 +573,7 @@ export default function SoraAiPage() {
         <section className="stats">
           <article className="stat">
             <div className="stat-label">{t("ai.statAgentLabel")}</div>
-            <div className="stat-value">{summary?.agent_name ?? "Sora"}</div>
+            <div className="stat-value">{summary?.agent_name ?? "Major"}</div>
             <div className="stat-note">{t("ai.statAgentNote")}</div>
           </article>
           <article className="stat">

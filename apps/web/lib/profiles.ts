@@ -86,7 +86,7 @@ const ALL_CAPABILITIES: ProfileCapability[] = [
   "cash_register",
   "commissions",
   "payroll",
-  "sora_ai",
+  "major_ai",
   "automations",
   "payments",
   "public_booking",

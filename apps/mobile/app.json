@@ -1,18 +1,18 @@
 {
   "expo": {
     "name": "Major Studio",
-    "slug": "sora-studio",
+    "slug": "major-studio",
     "version": "0.1.0",
     "orientation": "portrait",
-    "scheme": "sora",
+    "scheme": "major",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "app.sora.studio"
+      "bundleIdentifier": "app.major.studio"
     },
     "android": {
-      "package": "app.sora.studio"
+      "package": "app.major.studio"
     },
     "plugins": [
       "expo-system-ui",
@@ -33,7 +33,7 @@
       [
         "expo-audio",
         {
-          "microphonePermission": "Permita o microfone para ditar comandos e conversar por voz com a SORA IA."
+          "microphonePermission": "Permita o microfone para ditar comandos e conversar por voz com a MAJOR IA."
         }
       ]
     ]

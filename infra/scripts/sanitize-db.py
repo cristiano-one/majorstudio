@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # ==============================================================================
-# Sora — Sanitiza PII da base para homologação / dev
+# Major — Sanitiza PII da base para homologação / dev
 # ==============================================================================
 # Anonimiza nomes, telefones, e-mails, endereços, notas clínicas, conversas de
 # IA, auditoria e conexões WhatsApp. Remove segredos (chaves de IA, tokens).
@@ -16,7 +16,7 @@
 #   set -a; source .env; set +a
 #   services/api/.venv/bin/python infra/scripts/sanitize-db.py --yes
 #
-# Senha de homologação (todos os usuários): Sora@Homolog123
+# Senha de homologação (todos os usuários): Major@Homolog123
 # ==============================================================================
 
 import asyncio
@@ -25,7 +25,7 @@ import sys
 
 import asyncpg
 
-# Hash Argon2id de "Sora@Homolog123" (não é segredo; gerado com o pwdlib do app).
+# Hash Argon2id de "Major@Homolog123" (não é segredo; gerado com o pwdlib do app).
 _HOMOLOG_PASSWORD_HASH = (
     "$argon2id$v=19$m=65536,t=3,p=4$DDns9gRQksdoqCSYPpUDkA"
     "$+hBKCrke5bYVLRC3pxKj8u3YTioPoGRoIS/jFBHfTtY"
@@ -52,7 +52,7 @@ _OPERATIONS = [
         UPDATE clients c
         SET full_name = 'Cliente ' || r.rn,
             phone = '1199999' || lpad((r.rn % 10000)::text, 4, '0'),
-            email = 'cliente' || r.rn || '@sora.test',
+            email = 'cliente' || r.rn || '@major.test',
             birth_date = NULL,
             address_zip = NULL,
             address_street = NULL,
@@ -76,7 +76,7 @@ _OPERATIONS = [
         """
         UPDATE users u
         SET full_name = 'Usuario ' || r.rn,
-            email = 'usuario' || r.rn || '@sora.test',
+            email = 'usuario' || r.rn || '@major.test',
             hashed_password = $1
         FROM (
             SELECT id, row_number() OVER (PARTITION BY tenant_id ORDER BY created_at) AS rn
@@ -111,7 +111,7 @@ _OPERATIONS = [
             agent_cancellation_policy = NULL,
             agent_address_info = NULL,
             agent_upsell = NULL,
-            fiscal_email = 'fiscal@' || replace(tenant_id::text, '-', '') || '.sora.test',
+            fiscal_email = 'fiscal@' || replace(tenant_id::text, '-', '') || '.major.test',
             fiscal_municipality = NULL,
             ai_api_key_encrypted = NULL
         """,
@@ -146,7 +146,7 @@ _OPERATIONS = [
         "UPDATE lgpd_consents SET ip_address = NULL",
         None,
     ),
-    # --- Conversas da SORA IA (apagadas: conteúdo = PII) ---------------------
+    # --- Conversas da MAJOR IA (apagadas: conteúdo = PII) ---------------------
     (
         "ai_messages (apagadas)",
         "DELETE FROM ai_messages",
@@ -212,7 +212,7 @@ async def main() -> None:
         await conn.close()
 
     print("\nSanitização concluída.")
-    print("Login de homologação: qualquer usuário com a senha Sora@Homolog123.")
+    print("Login de homologação: qualquer usuário com a senha Major@Homolog123.")
     print(
         "Não sanitizado (residual): valores monetários, datas, ids e o hash de "
         "senha de homologação. Os arquivos do storage NÃO são copiados no fluxo "

@@ -12,7 +12,7 @@ def test_crc16_known_vector() -> None:
 
 def test_pix_payload_has_valid_crc_and_amount() -> None:
     payload = build_pix_payload(
-        key="pix@sora.local",
+        key="pix@major.local",
         merchant_name="Major Studio",
         merchant_city="São Paulo",
         amount=Decimal("50.00"),

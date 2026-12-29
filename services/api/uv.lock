@@ -1564,7 +1564,7 @@ wheels = [
 ]
 
 [[package]]
-name = "sora-api"
+name = "major-api"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [

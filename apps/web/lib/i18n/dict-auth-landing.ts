@@ -20,7 +20,7 @@ export const ptBR: Record<string, string> = {
   "landing.hero.titleLine1": "Menos cliques.",
   "landing.hero.titleLine2": "Mais atendimentos.",
   "landing.hero.description":
-    "A Major Studio reúne agenda inteligente, SORA IA no WhatsApp, comissões, prontuário e financeiro real em uma plataforma leve — feita para clínicas, salões, barbearias e podologia.",
+    "A Major Studio reúne agenda inteligente, MAJOR IA no WhatsApp, comissões, prontuário e financeiro real em uma plataforma leve — feita para clínicas, salões, barbearias e podologia.",
   "landing.hero.createAccount": "Criar minha conta",
   "landing.hero.seeFeatures": "Ver recursos",
   "landing.hero.trustNoApp": "✓ Agendamento sem app",
@@ -32,7 +32,7 @@ export const ptBR: Record<string, string> = {
   "landing.mock.new": "+ Novo",
   "landing.mock.statAgenda": "Agenda",
   "landing.mock.statCash": "Caixa",
-  "landing.mock.aiName": "SORA IA",
+  "landing.mock.aiName": "MAJOR IA",
   "landing.mock.month": "Novembro",
   "landing.mock.today": "Hoje",
   "landing.mock.weekday.mon": "Seg",
@@ -68,10 +68,10 @@ export const ptBR: Record<string, string> = {
     "Reagendamento e confirmação rápidos",
   "landing.feature.agenda.point3":
     "Cada profissional vê apenas a própria agenda",
-  "landing.feature.ai.tag": "SORA IA",
+  "landing.feature.ai.tag": "MAJOR IA",
   "landing.feature.ai.title": "Atendimento no WhatsApp 24 horas por dia",
   "landing.feature.ai.description":
-    "A SORA IA responde dúvidas, envia o link de agendamento, consulta horários e escala para a equipe quando precisa de aprovação humana.",
+    "A MAJOR IA responde dúvidas, envia o link de agendamento, consulta horários e escala para a equipe quando precisa de aprovação humana.",
   "landing.feature.ai.point1": "Persona e tom de voz da sua marca",
   "landing.feature.ai.point2": "Link mágico sem senha e sem app",
   "landing.feature.ai.point3": "Aprovação de exceções em um clique",
@@ -100,7 +100,7 @@ export const ptBR: Record<string, string> = {
   "landing.mock.statusConfirmed": "Confirmado",
   "landing.mock.statusWaiting": "Aguardando",
   "landing.mock.statusDone": "Concluído",
-  "landing.mock.chatHeader": "SORA IA · WhatsApp",
+  "landing.mock.chatHeader": "MAJOR IA · WhatsApp",
   "landing.mock.chatIn1": "Oi! Quero agendar limpeza de pele.",
   "landing.mock.chatOut1":
     "Claro! Tenho quinta às 15h ou sexta às 10h. Qual prefere?",
@@ -142,7 +142,7 @@ export const ptBR: Record<string, string> = {
     "Serviços, equipe, horários, comissões e formas de pagamento em um só lugar.",
   "landing.how.step3.title": "Atenda e acompanhe",
   "landing.how.step3.text":
-    "Use a agenda, a comanda e a SORA IA enquanto o painel mostra caixa, DRE e clientes.",
+    "Use a agenda, a comanda e a MAJOR IA enquanto o painel mostra caixa, DRE e clientes.",
   "landing.pricing.eyebrow": "Planos",
   "landing.pricing.title":
     "Comece com a estrutura que o seu negócio precisa",
@@ -161,7 +161,7 @@ export const ptBR: Record<string, string> = {
   "landing.pricing.pro.description":
     "Operação completa com IA, financeiro e comissões.",
   "landing.pricing.pro.point1": "Tudo do Essencial",
-  "landing.pricing.pro.point2": "SORA IA e automações",
+  "landing.pricing.pro.point2": "MAJOR IA e automações",
   "landing.pricing.pro.point3": "Financeiro, DRE e folha",
   "landing.pricing.pro.cta": "Começar agora",
   "landing.pricing.network.name": "Rede",
@@ -337,7 +337,7 @@ export const ptBR: Record<string, string> = {
     "Veja serviços, profissionais e horários disponíveis.",
   "clinic.chatOptionTitle": "Conversar no chat",
   "clinic.chatOptionDescription":
-    "Tire dúvidas e fale com a SORA IA ou com a equipe.",
+    "Tire dúvidas e fale com a MAJOR IA ou com a equipe.",
   "clinic.optionUnavailable": "Indisponível no momento",
   "clinic.bookingDisabled":
     "O agendamento online está indisponível no momento.",
@@ -396,10 +396,10 @@ export const ptBR: Record<string, string> = {
     "Não foi possível confirmar a presença. Tente novamente.",
   "clinic.client": "Cliente",
   "clinic.chatTitle": "Conversar no chat",
-  "clinic.chatSubtitle": "Fale com a SORA IA ou com a equipe da clínica.",
+  "clinic.chatSubtitle": "Fale com a MAJOR IA ou com a equipe da clínica.",
   "clinic.chatLoading": "Carregando conversa…",
   "clinic.chatEmpty": "Envie uma mensagem para começar.",
-  "clinic.chatStatusOpen": "SORA IA",
+  "clinic.chatStatusOpen": "MAJOR IA",
   "clinic.chatStatusHuman": "Atendimento humano",
   "clinic.chatStatusClosed": "Conversa encerrada",
   "clinic.chatClosedNote":
@@ -475,7 +475,7 @@ export const enUS: Record<string, string> = {
   "landing.hero.titleLine1": "Fewer clicks.",
   "landing.hero.titleLine2": "More appointments.",
   "landing.hero.description":
-    "Major Studio brings together a smart schedule, SORA AI on WhatsApp, commissions, medical records and real finance in one lightweight platform — made for clinics, salons, barbershops and podiatry.",
+    "Major Studio brings together a smart schedule, MAJOR AI on WhatsApp, commissions, medical records and real finance in one lightweight platform — made for clinics, salons, barbershops and podiatry.",
   "landing.hero.createAccount": "Create my account",
   "landing.hero.seeFeatures": "See features",
   "landing.hero.trustNoApp": "✓ Booking without an app",
@@ -487,7 +487,7 @@ export const enUS: Record<string, string> = {
   "landing.mock.new": "+ New",
   "landing.mock.statAgenda": "Schedule",
   "landing.mock.statCash": "Cash",
-  "landing.mock.aiName": "SORA AI",
+  "landing.mock.aiName": "MAJOR AI",
   "landing.mock.month": "November",
   "landing.mock.today": "Today",
   "landing.mock.weekday.mon": "Mon",
@@ -523,10 +523,10 @@ export const enUS: Record<string, string> = {
     "Quick rescheduling and confirmation",
   "landing.feature.agenda.point3":
     "Each professional only sees their own schedule",
-  "landing.feature.ai.tag": "SORA AI",
+  "landing.feature.ai.tag": "MAJOR AI",
   "landing.feature.ai.title": "WhatsApp service around the clock",
   "landing.feature.ai.description":
-    "SORA AI answers questions, sends the booking link, checks availability and escalates to the team when human approval is needed.",
+    "MAJOR AI answers questions, sends the booking link, checks availability and escalates to the team when human approval is needed.",
   "landing.feature.ai.point1": "Your brand's persona and tone of voice",
   "landing.feature.ai.point2": "Passwordless magic link, no app required",
   "landing.feature.ai.point3": "One-click exception approvals",
@@ -556,7 +556,7 @@ export const enUS: Record<string, string> = {
   "landing.mock.statusConfirmed": "Confirmed",
   "landing.mock.statusWaiting": "Waiting",
   "landing.mock.statusDone": "Completed",
-  "landing.mock.chatHeader": "SORA AI · WhatsApp",
+  "landing.mock.chatHeader": "MAJOR AI · WhatsApp",
   "landing.mock.chatIn1": "Hi! I'd like to book a skin cleansing.",
   "landing.mock.chatOut1":
     "Sure! I have Thursday at 3pm or Friday at 10am. Which do you prefer?",
@@ -598,7 +598,7 @@ export const enUS: Record<string, string> = {
     "Services, team, hours, commissions and payment methods in one place.",
   "landing.how.step3.title": "Serve and track",
   "landing.how.step3.text":
-    "Use the schedule, sales slip and SORA AI while the panel shows cash, income statement and clients.",
+    "Use the schedule, sales slip and MAJOR AI while the panel shows cash, income statement and clients.",
   "landing.pricing.eyebrow": "Plans",
   "landing.pricing.title":
     "Start with the structure your business needs",
@@ -617,7 +617,7 @@ export const enUS: Record<string, string> = {
   "landing.pricing.pro.description":
     "Full operation with AI, finance and commissions.",
   "landing.pricing.pro.point1": "Everything in Essential",
-  "landing.pricing.pro.point2": "SORA AI and automations",
+  "landing.pricing.pro.point2": "MAJOR AI and automations",
   "landing.pricing.pro.point3": "Finance, income statement and payroll",
   "landing.pricing.pro.cta": "Get started now",
   "landing.pricing.network.name": "Network",
@@ -791,7 +791,7 @@ export const enUS: Record<string, string> = {
     "See services, professionals and available times.",
   "clinic.chatOptionTitle": "Chat with us",
   "clinic.chatOptionDescription":
-    "Ask questions and talk to SORA AI or the team.",
+    "Ask questions and talk to MAJOR AI or the team.",
   "clinic.optionUnavailable": "Unavailable right now",
   "clinic.bookingDisabled": "Online booking is unavailable right now.",
   "clinic.chatDisabled": "Chat is unavailable right now.",
@@ -849,10 +849,10 @@ export const enUS: Record<string, string> = {
     "Could not confirm attendance. Please try again.",
   "clinic.client": "Client",
   "clinic.chatTitle": "Chat with us",
-  "clinic.chatSubtitle": "Talk to SORA AI or the clinic team.",
+  "clinic.chatSubtitle": "Talk to MAJOR AI or the clinic team.",
   "clinic.chatLoading": "Loading conversation…",
   "clinic.chatEmpty": "Send a message to get started.",
-  "clinic.chatStatusOpen": "SORA AI",
+  "clinic.chatStatusOpen": "MAJOR AI",
   "clinic.chatStatusHuman": "Human service",
   "clinic.chatStatusClosed": "Conversation closed",
   "clinic.chatClosedNote":
@@ -925,7 +925,7 @@ export const esES: Record<string, string> = {
   "landing.hero.titleLine1": "Menos clics.",
   "landing.hero.titleLine2": "Más atenciones.",
   "landing.hero.description":
-    "Major Studio reúne agenda inteligente, SORA IA en WhatsApp, comisiones, historial clínico y finanzas reales en una plataforma ligera — hecha para clínicas, salones, barberías y podología.",
+    "Major Studio reúne agenda inteligente, MAJOR IA en WhatsApp, comisiones, historial clínico y finanzas reales en una plataforma ligera — hecha para clínicas, salones, barberías y podología.",
   "landing.hero.createAccount": "Crear mi cuenta",
   "landing.hero.seeFeatures": "Ver recursos",
   "landing.hero.trustNoApp": "✓ Reserva sin app",
@@ -937,7 +937,7 @@ export const esES: Record<string, string> = {
   "landing.mock.new": "+ Nuevo",
   "landing.mock.statAgenda": "Agenda",
   "landing.mock.statCash": "Caja",
-  "landing.mock.aiName": "SORA IA",
+  "landing.mock.aiName": "MAJOR IA",
   "landing.mock.month": "Noviembre",
   "landing.mock.today": "Hoy",
   "landing.mock.weekday.mon": "Lun",
@@ -973,10 +973,10 @@ export const esES: Record<string, string> = {
     "Reprogramación y confirmación rápidas",
   "landing.feature.agenda.point3":
     "Cada profesional ve solo su propia agenda",
-  "landing.feature.ai.tag": "SORA IA",
+  "landing.feature.ai.tag": "MAJOR IA",
   "landing.feature.ai.title": "Atención por WhatsApp 24 horas al día",
   "landing.feature.ai.description":
-    "SORA IA responde dudas, envía el enlace de reserva, consulta horarios y escala al equipo cuando necesita aprobación humana.",
+    "MAJOR IA responde dudas, envía el enlace de reserva, consulta horarios y escala al equipo cuando necesita aprobación humana.",
   "landing.feature.ai.point1":
     "Persona y tono de voz de su marca",
   "landing.feature.ai.point2":
@@ -1011,7 +1011,7 @@ export const esES: Record<string, string> = {
   "landing.mock.statusConfirmed": "Confirmado",
   "landing.mock.statusWaiting": "Esperando",
   "landing.mock.statusDone": "Completado",
-  "landing.mock.chatHeader": "SORA IA · WhatsApp",
+  "landing.mock.chatHeader": "MAJOR IA · WhatsApp",
   "landing.mock.chatIn1":
     "¡Hola! Quiero reservar una limpieza de piel.",
   "landing.mock.chatOut1":
@@ -1056,7 +1056,7 @@ export const esES: Record<string, string> = {
     "Servicios, equipo, horarios, comisiones y formas de pago en un solo lugar.",
   "landing.how.step3.title": "Atienda y acompañe",
   "landing.how.step3.text":
-    "Use la agenda, la comanda y SORA IA mientras el panel muestra caja, estado de resultados y clientes.",
+    "Use la agenda, la comanda y MAJOR IA mientras el panel muestra caja, estado de resultados y clientes.",
   "landing.pricing.eyebrow": "Planes",
   "landing.pricing.title":
     "Empiece con la estructura que su negocio necesita",
@@ -1075,7 +1075,7 @@ export const esES: Record<string, string> = {
   "landing.pricing.pro.description":
     "Operación completa con IA, finanzas y comisiones.",
   "landing.pricing.pro.point1": "Todo lo de Esencial",
-  "landing.pricing.pro.point2": "SORA IA y automatizaciones",
+  "landing.pricing.pro.point2": "MAJOR IA y automatizaciones",
   "landing.pricing.pro.point3":
     "Finanzas, estado de resultados y nómina",
   "landing.pricing.pro.cta": "Empezar ahora",
@@ -1251,7 +1251,7 @@ export const esES: Record<string, string> = {
     "Vea servicios, profesionales y horarios disponibles.",
   "clinic.chatOptionTitle": "Conversar en el chat",
   "clinic.chatOptionDescription":
-    "Resuelva dudas y hable con SORA IA o con el equipo.",
+    "Resuelva dudas y hable con MAJOR IA o con el equipo.",
   "clinic.optionUnavailable": "No disponible en este momento",
   "clinic.bookingDisabled":
     "La reserva online no está disponible en este momento.",
@@ -1310,10 +1310,10 @@ export const esES: Record<string, string> = {
     "No se pudo confirmar la asistencia. Inténtelo de nuevo.",
   "clinic.client": "Cliente",
   "clinic.chatTitle": "Conversar en el chat",
-  "clinic.chatSubtitle": "Hable con SORA IA o con el equipo de la clínica.",
+  "clinic.chatSubtitle": "Hable con MAJOR IA o con el equipo de la clínica.",
   "clinic.chatLoading": "Cargando conversación…",
   "clinic.chatEmpty": "Envíe un mensaje para comenzar.",
-  "clinic.chatStatusOpen": "SORA IA",
+  "clinic.chatStatusOpen": "MAJOR IA",
   "clinic.chatStatusHuman": "Atención humana",
   "clinic.chatStatusClosed": "Conversación cerrada",
   "clinic.chatClosedNote":

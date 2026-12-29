@@ -664,7 +664,7 @@ export default function WhatsAppSettingsPage() {
             </ol>
             <p className="muted-small">
               {t("whatsapp.isolationNoteBefore")}{" "}
-              <Link href="/sora-ia">{t("whatsapp.simulatorLink")}</Link>.
+              <Link href="/major-ia">{t("whatsapp.simulatorLink")}</Link>.
             </p>
           </section>
         </>

@@ -317,7 +317,7 @@ export function CommandScreen({
             </View>
             <View>
               <Text style={styles.title}>
-                {t("brand.name", "SORA IA")}
+                {t("brand.name", "MAJOR IA")}
               </Text>
               <Text style={styles.role}>
                 {roleLabel(me.role, locale)}
@@ -418,7 +418,7 @@ export function CommandScreen({
                 </View>
                 <View style={styles.assistantContent}>
                   <Text style={styles.assistantLabel}>
-                    {t("brand.name", "SORA IA")}
+                    {t("brand.name", "MAJOR IA")}
                   </Text>
                   {message.text.split(/\n{2,}/).map((paragraph, index) => (
                     <Text
@@ -555,7 +555,7 @@ export function CommandScreen({
             onChangeText={setText}
             placeholder={t(
               "command.inputPlaceholder",
-              "Pergunte à SORA IA…",
+              "Pergunte à MAJOR IA…",
             )}
             placeholderTextColor={colors.muted}
             multiline

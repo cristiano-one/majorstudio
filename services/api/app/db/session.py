@@ -36,7 +36,7 @@ async def get_system_session() -> AsyncIterator[AsyncSession]:
     """Sessão owner exclusiva do console master (cross-tenant).
 
     O console do provedor precisa listar todos os tenants. A credencial de
-    runtime (`sora_app`) continua sujeita à RLS; esta sessão só é exposta atrás
+    runtime (`major_app`) continua sujeita à RLS; esta sessão só é exposta atrás
     da senha master e nunca é usada por rotas de tenant.
     """
     owner_engine = create_engine(settings.migration_database_url)

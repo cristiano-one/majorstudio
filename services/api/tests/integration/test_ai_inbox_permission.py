@@ -1,4 +1,4 @@
-"""Testes do inbox da SORA IA no mobile: permissão, RBAC e isolamento."""
+"""Testes do inbox da MAJOR IA no mobile: permissão, RBAC e isolamento."""
 
 from typing import Any
 from uuid import uuid4

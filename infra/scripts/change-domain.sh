@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# Sora — Troca de Domínio com validação de DNS e rollback automático
+# Major — Troca de Domínio com validação de DNS e rollback automático
 # ==============================================================================
 # Atualiza DOMAIN_BASE (e opcionalmente ACME_EMAIL / EMAIL_FROM) no .env,
 # valida os registros DNS, recria Traefik/API/Web e restaura o .env em caso de erro.
@@ -60,9 +60,9 @@ while [ $# -gt 0 ]; do
 done
 
 require_env_file
-cd "$SORA_ROOT"
+cd "$MAJOR_ROOT"
 
-[ -n "$NEW_DOMAIN" ] || die "informe o novo domínio (ex.: sora.app)."
+[ -n "$NEW_DOMAIN" ] || die "informe o novo domínio (ex.: major.app)."
 NEW_DOMAIN="${NEW_DOMAIN,,}"
 NEW_DOMAIN="${NEW_DOMAIN#http://}"
 NEW_DOMAIN="${NEW_DOMAIN#https://}"
@@ -116,8 +116,8 @@ OLD_DOMAIN="$(env_get DOMAIN_BASE)"
 OLD_STORAGE_PUBLIC="$(env_get STORAGE_PUBLIC_ENDPOINT)"
 # Backup + atualização atômica do .env
 # ------------------------------------------------------------------------------
-BACKUP="${SORA_ENV_FILE}.bak.$(date '+%Y%m%d-%H%M%S')"
-cp -p "$SORA_ENV_FILE" "$BACKUP"
+BACKUP="${MAJOR_ENV_FILE}.bak.$(date '+%Y%m%d-%H%M%S')"
+cp -p "$MAJOR_ENV_FILE" "$BACKUP"
 chmod 600 "$BACKUP"
 log "Backup do .env criado: $BACKUP"
 
@@ -129,8 +129,8 @@ update_env() {
     index($0, k"=") == 1 { print k"="v; found=1; next }
     { print }
     END { if (!found) print k"="v }
-  ' "$SORA_ENV_FILE" > "$tmp"
-  cat "$tmp" > "$SORA_ENV_FILE"
+  ' "$MAJOR_ENV_FILE" > "$tmp"
+  cat "$tmp" > "$MAJOR_ENV_FILE"
   rm -f "$tmp"
 }
 
@@ -141,7 +141,7 @@ if [ -n "$OLD_DOMAIN" ] && [ "$OLD_STORAGE_PUBLIC" = "https://storage.$OLD_DOMAI
   update_env "STORAGE_PUBLIC_ENDPOINT" "https://storage.$NEW_DOMAIN"
 fi
 
-[ "$(stat -c '%a' "$SORA_ENV_FILE")" = "600" ] || chmod 600 "$SORA_ENV_FILE"
+[ "$(stat -c '%a' "$MAJOR_ENV_FILE")" = "600" ] || chmod 600 "$MAJOR_ENV_FILE"
 log "DOMAIN_BASE atualizado para: $NEW_DOMAIN"
 
 if [ "$NO_RESTART" -eq 1 ]; then
@@ -157,7 +157,7 @@ fi
 rollback() {
   local code=$?
   if [ "$SUCCESS" -ne 1 ] && [ -f "$BACKUP" ]; then
-    cp -p "$BACKUP" "$SORA_ENV_FILE"
+    cp -p "$BACKUP" "$MAJOR_ENV_FILE"
     log "ERRO: falha ao aplicar o novo domínio. .env restaurado de $BACKUP."
     log "Para reverter os containers manualmente: docker compose up -d traefik api web"
   fi

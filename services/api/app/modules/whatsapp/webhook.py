@@ -9,7 +9,7 @@ from app.modules.agenda.public_service import PublicBookingError, normalize_phon
 
 @dataclass(frozen=True)
 class MetaInboundMessage:
-    """Mensagem de texto pronta para a engine da SORA IA."""
+    """Mensagem de texto pronta para a engine da MAJOR IA."""
 
     phone_number_id: str
     phone: str

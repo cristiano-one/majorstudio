@@ -27,7 +27,7 @@ function memoryStorage(): StorageLike & { values: Map<string, string> } {
 describe("agendamentos lembrados no aparelho", () => {
   it("gera chave por slug normalizado", () => {
     expect(savedBookingsStorageKey(" Minha-Clinica ")).toBe(
-      "sora.public.bookings.minha-clinica",
+      "major.public.bookings.minha-clinica",
     );
   });
 

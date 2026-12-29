@@ -1,5 +1,5 @@
 # ==============================================================================
-# Backend Python — Sora API (services/api)
+# Backend Python — Major API (services/api)
 # ==============================================================================
 # Este arquivo complementa o .gitignore da raiz do monorepo.
 
@@ -44,7 +44,7 @@ bandit-report.json
 # Artefatos de migrations / banco local
 *.sqlite3
 *.db
-!sora.db.example
+!major.db.example
 alembic/versions/*.py.bak
 
 # Logs e temporários

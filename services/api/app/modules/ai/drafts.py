@@ -1,4 +1,4 @@
-"""Rascunhos de ações da SORA IA (Human-in-the-Loop via Redis).
+"""Rascunhos de ações da MAJOR IA (Human-in-the-Loop via Redis).
 
 A LLM nunca executa mutations diretamente. As ferramentas de escrita apenas
 criam um rascunho vinculado ao tenant e ao usuário que pediu a ação; a execução

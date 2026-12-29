@@ -55,8 +55,8 @@ export const ptBR: Record<string, string> = {
   "settings.finance.fiscalEmail": "E-mail fiscal",
   "settings.finance.save": "Salvar financeiro",
 
-  // Configurações > Agente SORA IA
-  "agent.title": "Agente SORA IA",
+  // Configurações > Agente MAJOR IA
+  "agent.title": "Agente MAJOR IA",
   "agent.subtitle":
     "Nome, tom de voz, saudação, políticas e informações usadas nas respostas do atendente virtual, além do provedor de IA.",
   "agent.providerTitle": "Provedor de IA",
@@ -74,7 +74,7 @@ export const ptBR: Record<string, string> = {
   "agent.providerOptionGroq": "Groq",
   "agent.modelLabel": "Modelo",
   "agent.modelHint":
-    "Modelo de conversa usado pela SORA IA. Atualize a lista e escolha um modelo disponível no catálogo atual do provedor.",
+    "Modelo de conversa usado pela MAJOR IA. Atualize a lista e escolha um modelo disponível no catálogo atual do provedor.",
   "agent.modelHelpLabel": "Ajuda sobre modelo de IA",
   "agent.refreshModels": "Atualizar modelos",
   "agent.modelsCount": "{chat} de chat · {voice} de voz",
@@ -202,7 +202,7 @@ export const ptBR: Record<string, string> = {
   "whatsapp.serverNotConfiguredTitle":
     "Integração ainda não configurada no servidor",
   "whatsapp.serverNotConfiguredText":
-    "O administrador da Major Studio precisa definir o App ID, o Config ID do Embedded Signup e o App Secret da Meta. Enquanto isso, use o simulador da SORA IA para validar o fluxo gratuitamente.",
+    "O administrador da Major Studio precisa definir o App ID, o Config ID do Embedded Signup e o App Secret da Meta. Enquanto isso, use o simulador da MAJOR IA para validar o fluxo gratuitamente.",
   "whatsapp.connectionTitle": "Conexão da clínica",
   "whatsapp.tokenNote": "Token armazenado criptografado e nunca exibido.",
   "whatsapp.pinLabel": "PIN de verificação em duas etapas (6 dígitos)",
@@ -226,7 +226,7 @@ export const ptBR: Record<string, string> = {
   "whatsapp.ownerOnlyReconnect":
     "Somente o proprietário pode reconectar ou desconectar.",
   "whatsapp.noneConnected":
-    "Nenhum número conectado. Ao conectar, a SORA IA passa a responder no WhatsApp real da clínica e os lembretes usam o número da própria clínica.",
+    "Nenhum número conectado. Ao conectar, a MAJOR IA passa a responder no WhatsApp real da clínica e os lembretes usam o número da própria clínica.",
   "whatsapp.openingMeta": "Abrindo a Meta…",
   "whatsapp.connect": "Conectar WhatsApp",
   "whatsapp.askOwner":
@@ -239,10 +239,10 @@ export const ptBR: Record<string, string> = {
   "whatsapp.step2":
     "A Meta pede a criação ou seleção do WhatsApp Business e do número da clínica, além do cartão dela para as tarifas.",
   "whatsapp.step3":
-    "A Major Studio inscreve o app no WABA, cifra o token e ativa a SORA IA nesse número.",
+    "A Major Studio inscreve o app no WABA, cifra o token e ativa a MAJOR IA nesse número.",
   "whatsapp.isolationNoteBefore":
     "O número fica isolado por clínica: bloqueios, qualidade e custos de uma não afetam as outras. Para testar sem Meta, use o",
-  "whatsapp.simulatorLink": "simulador da SORA IA",
+  "whatsapp.simulatorLink": "simulador da MAJOR IA",
   "whatsapp.registration.REGISTERED": "registrado",
   "whatsapp.registration.FAILED": "não confirmado",
   "whatsapp.registration.PENDING": "pendente",
@@ -270,7 +270,7 @@ export const ptBR: Record<string, string> = {
   "whatsapp.loginNotCompleted": "Login na Meta não concluído.",
   "whatsapp.loginError": "Falha ao abrir o login da Meta.",
   "whatsapp.disconnectConfirm":
-    "Desconectar o WhatsApp? O número deixa de receber mensagens da SORA IA.",
+    "Desconectar o WhatsApp? O número deixa de receber mensagens da MAJOR IA.",
   "whatsapp.disconnectedNotice": "WhatsApp desconectado.",
   "whatsapp.disconnectError": "Falha ao desconectar o WhatsApp.",
   "whatsapp.connectionType": "Tipo de conexão",
@@ -316,13 +316,13 @@ export const ptBR: Record<string, string> = {
   "privacy.exported": "Exportação LGPD gerada.",
   "privacy.exportError": "Falha ao exportar dados.",
 
-  // SORA IA & Conversas
-  "ai.brand": "SORA IA",
-  "ai.title": "SORA IA & Conversas",
+  // MAJOR IA & Conversas
+  "ai.brand": "MAJOR IA",
+  "ai.title": "MAJOR IA & Conversas",
   "ai.subtitle":
     "Resumo do atendente virtual, histórico do WhatsApp e escalonamento para humano.",
   "ai.configureAgent": "Configurar agente",
-  "ai.status.OPEN": "SORA IA",
+  "ai.status.OPEN": "MAJOR IA",
   "ai.status.HUMAN": "Atendimento humano",
   "ai.status.CLOSED": "Encerrada",
   "ai.intent.booking": "Agendamento",
@@ -338,13 +338,13 @@ export const ptBR: Record<string, string> = {
   "ai.intent.location": "Endereço",
   "ai.filter.ALL": "Todas",
   "ai.filter.APPROVAL": "Aprovações",
-  "ai.filter.OPEN": "SORA IA",
+  "ai.filter.OPEN": "MAJOR IA",
   "ai.filter.HUMAN": "Humano",
   "ai.filter.CLOSED": "Encerradas",
   "ai.statAgentLabel": "Agente",
   "ai.statAgentNote": "Atendimento automático 24/7",
   "ai.statOpenLabel": "Conversas abertas",
-  "ai.statOpenNote": "Conduzidas pela SORA IA",
+  "ai.statOpenNote": "Conduzidas pela MAJOR IA",
   "ai.statHumanLabel": "Precisam de humano",
   "ai.statHumanNote": "Aguardando a equipe",
   "ai.statApprovalsLabel": "Aprovações",
@@ -353,7 +353,7 @@ export const ptBR: Record<string, string> = {
   "ai.statMessagesNote": "{count} agendamento(s) hoje",
   "ai.commandTitle": "Central de Comando",
   "ai.commandSubtitle":
-    "Fale ou escreva. A SORA IA consulta a agenda, prepara ações e pede sua confirmação antes de executar.",
+    "Fale ou escreva. A MAJOR IA consulta a agenda, prepara ações e pede sua confirmação antes de executar.",
   "ai.commandLabel": "Comando",
   "ai.commandPlaceholder":
     "Ex.: qual a agenda de amanhã? / encaixe a Maria com o João amanhã às 15h / gere o resumo financeiro do mês",
@@ -413,7 +413,7 @@ export const ptBR: Record<string, string> = {
   "ai.takeoverNotice": "Atendimento assumido pela equipe.",
   "ai.takeoverError": "Falha ao assumir conversa.",
   "ai.approveNotice":
-    "Exceção aprovada e conversa devolvida à SORA IA.",
+    "Exceção aprovada e conversa devolvida à MAJOR IA.",
   "ai.approveError": "Falha ao aprovar exceção.",
   "ai.simulateNotice": "Mensagem simulada e conversa atualizada.",
   "ai.simulateError": "Falha ao simular mensagem.",
@@ -431,7 +431,7 @@ export const ptBR: Record<string, string> = {
   "ai.creditsCreated": "{count} crédito(s) gerado(s) · R$ {amount}",
   "ai.noNewBirthdays": "Nenhum aniversariante novo para creditar.",
   "ai.creditsError": "Falha ao gerar créditos de aniversário.",
-  "ai.restricted": "Apenas dono ou administrador acessa a SORA IA.",
+  "ai.restricted": "Apenas dono ou administrador acessa a MAJOR IA.",
 
   // Link público (chaves remanescentes)
   "public.status.SCHEDULED": "Agendado",
@@ -544,7 +544,7 @@ export const enUS: Record<string, string> = {
   "settings.finance.fiscalEmail": "Tax email",
   "settings.finance.save": "Save finance",
 
-  "agent.title": "SORA AI agent",
+  "agent.title": "MAJOR AI agent",
   "agent.subtitle":
     "Name, tone of voice, greeting, policies and information used in the virtual attendant replies, plus the AI provider.",
   "agent.providerTitle": "AI provider",
@@ -562,7 +562,7 @@ export const enUS: Record<string, string> = {
   "agent.providerOptionGroq": "Groq",
   "agent.modelLabel": "Model",
   "agent.modelHint":
-    "Conversation model used by SORA AI. Refresh the list and choose a model available in the provider's current catalog.",
+    "Conversation model used by MAJOR AI. Refresh the list and choose a model available in the provider's current catalog.",
   "agent.modelHelpLabel": "Help about AI model",
   "agent.refreshModels": "Refresh models",
   "agent.modelsCount": "{chat} chat · {voice} voice",
@@ -688,7 +688,7 @@ export const enUS: Record<string, string> = {
   "whatsapp.serverNotConfiguredTitle":
     "Integration not yet configured on the server",
   "whatsapp.serverNotConfiguredText":
-    "The Major Studio administrator must set the Meta App ID, Embedded Signup Config ID and App Secret. Meanwhile, use the SORA AI simulator to validate the flow for free.",
+    "The Major Studio administrator must set the Meta App ID, Embedded Signup Config ID and App Secret. Meanwhile, use the MAJOR AI simulator to validate the flow for free.",
   "whatsapp.connectionTitle": "Clinic connection",
   "whatsapp.tokenNote": "Token stored encrypted and never displayed.",
   "whatsapp.pinLabel": "Two-step verification PIN (6 digits)",
@@ -713,7 +713,7 @@ export const enUS: Record<string, string> = {
   "whatsapp.ownerOnlyReconnect":
     "Only the owner can reconnect or disconnect.",
   "whatsapp.noneConnected":
-    "No number connected. Once connected, SORA AI starts replying on the clinic's real WhatsApp and reminders use the clinic's own number.",
+    "No number connected. Once connected, MAJOR AI starts replying on the clinic's real WhatsApp and reminders use the clinic's own number.",
   "whatsapp.openingMeta": "Opening Meta…",
   "whatsapp.connect": "Connect WhatsApp",
   "whatsapp.askOwner":
@@ -726,10 +726,10 @@ export const enUS: Record<string, string> = {
   "whatsapp.step2":
     "Meta asks to create or select the WhatsApp Business and the clinic number, plus its card for fees.",
   "whatsapp.step3":
-    "Major Studio registers the app on the WABA, encrypts the token and enables SORA AI on that number.",
+    "Major Studio registers the app on the WABA, encrypts the token and enables MAJOR AI on that number.",
   "whatsapp.isolationNoteBefore":
     "The number is isolated per clinic: blocks, quality and costs of one do not affect the others. To test without Meta, use the",
-  "whatsapp.simulatorLink": "SORA AI simulator",
+  "whatsapp.simulatorLink": "MAJOR AI simulator",
   "whatsapp.registration.REGISTERED": "registered",
   "whatsapp.registration.FAILED": "not confirmed",
   "whatsapp.registration.PENDING": "pending",
@@ -757,7 +757,7 @@ export const enUS: Record<string, string> = {
   "whatsapp.loginNotCompleted": "Meta login not completed.",
   "whatsapp.loginError": "Failed to open Meta login.",
   "whatsapp.disconnectConfirm":
-    "Disconnect WhatsApp? The number will stop receiving SORA AI messages.",
+    "Disconnect WhatsApp? The number will stop receiving MAJOR AI messages.",
   "whatsapp.disconnectedNotice": "WhatsApp disconnected.",
   "whatsapp.disconnectError": "Failed to disconnect WhatsApp.",
   "whatsapp.connectionType": "Connection type",
@@ -802,12 +802,12 @@ export const enUS: Record<string, string> = {
   "privacy.exported": "LGPD export generated.",
   "privacy.exportError": "Failed to export data.",
 
-  "ai.brand": "SORA AI",
-  "ai.title": "SORA AI & Conversations",
+  "ai.brand": "MAJOR AI",
+  "ai.title": "MAJOR AI & Conversations",
   "ai.subtitle":
     "Virtual attendant summary, WhatsApp history and human escalation.",
   "ai.configureAgent": "Configure agent",
-  "ai.status.OPEN": "SORA AI",
+  "ai.status.OPEN": "MAJOR AI",
   "ai.status.HUMAN": "Human service",
   "ai.status.CLOSED": "Closed",
   "ai.intent.booking": "Booking",
@@ -823,13 +823,13 @@ export const enUS: Record<string, string> = {
   "ai.intent.location": "Address",
   "ai.filter.ALL": "All",
   "ai.filter.APPROVAL": "Approvals",
-  "ai.filter.OPEN": "SORA AI",
+  "ai.filter.OPEN": "MAJOR AI",
   "ai.filter.HUMAN": "Human",
   "ai.filter.CLOSED": "Closed",
   "ai.statAgentLabel": "Agent",
   "ai.statAgentNote": "Automated service 24/7",
   "ai.statOpenLabel": "Open conversations",
-  "ai.statOpenNote": "Handled by SORA AI",
+  "ai.statOpenNote": "Handled by MAJOR AI",
   "ai.statHumanLabel": "Need a human",
   "ai.statHumanNote": "Waiting for the team",
   "ai.statApprovalsLabel": "Approvals",
@@ -838,7 +838,7 @@ export const enUS: Record<string, string> = {
   "ai.statMessagesNote": "{count} appointment(s) today",
   "ai.commandTitle": "Command Center",
   "ai.commandSubtitle":
-    "Speak or write. SORA AI checks the schedule, prepares actions and asks for your confirmation before executing.",
+    "Speak or write. MAJOR AI checks the schedule, prepares actions and asks for your confirmation before executing.",
   "ai.commandLabel": "Command",
   "ai.commandPlaceholder":
     "e.g. what is tomorrow's schedule? / fit Maria in with João tomorrow at 3pm / generate the month's finance summary",
@@ -898,7 +898,7 @@ export const enUS: Record<string, string> = {
   "ai.takeoverNotice": "Conversation taken over by the team.",
   "ai.takeoverError": "Failed to take over conversation.",
   "ai.approveNotice":
-    "Exception approved and conversation returned to SORA AI.",
+    "Exception approved and conversation returned to MAJOR AI.",
   "ai.approveError": "Failed to approve exception.",
   "ai.simulateNotice": "Message simulated and conversation updated.",
   "ai.simulateError": "Failed to simulate message.",
@@ -915,7 +915,7 @@ export const enUS: Record<string, string> = {
   "ai.creditsCreated": "{count} credit(s) generated · R$ {amount}",
   "ai.noNewBirthdays": "No new birthdays to credit.",
   "ai.creditsError": "Failed to generate birthday credits.",
-  "ai.restricted": "Only the owner or administrator can access SORA AI.",
+  "ai.restricted": "Only the owner or administrator can access MAJOR AI.",
 
   "public.status.SCHEDULED": "Scheduled",
   "public.status.PENDING_DEPOSIT": "Awaiting deposit",
@@ -1027,7 +1027,7 @@ export const esES: Record<string, string> = {
   "settings.finance.fiscalEmail": "Correo fiscal",
   "settings.finance.save": "Guardar finanzas",
 
-  "agent.title": "Agente SORA IA",
+  "agent.title": "Agente MAJOR IA",
   "agent.subtitle":
     "Nombre, tono de voz, saludo, políticas e información usados en las respuestas del atendiente virtual, además del proveedor de IA.",
   "agent.providerTitle": "Proveedor de IA",
@@ -1045,7 +1045,7 @@ export const esES: Record<string, string> = {
   "agent.providerOptionGroq": "Groq",
   "agent.modelLabel": "Modelo",
   "agent.modelHint":
-    "Modelo de conversación usado por SORA IA. Actualice la lista y elija un modelo disponible en el catálogo actual del proveedor.",
+    "Modelo de conversación usado por MAJOR IA. Actualice la lista y elija un modelo disponible en el catálogo actual del proveedor.",
   "agent.modelHelpLabel": "Ayuda sobre modelo de IA",
   "agent.refreshModels": "Actualizar modelos",
   "agent.modelsCount": "{chat} de chat · {voice} de voz",
@@ -1171,7 +1171,7 @@ export const esES: Record<string, string> = {
   "whatsapp.serverNotConfiguredTitle":
     "Integración aún no configurada en el servidor",
   "whatsapp.serverNotConfiguredText":
-    "El administrador de Major Studio debe definir el App ID, el Config ID de Embedded Signup y el App Secret de Meta. Mientras tanto, use el simulador de SORA IA para validar el flujo gratis.",
+    "El administrador de Major Studio debe definir el App ID, el Config ID de Embedded Signup y el App Secret de Meta. Mientras tanto, use el simulador de MAJOR IA para validar el flujo gratis.",
   "whatsapp.connectionTitle": "Conexión de la clínica",
   "whatsapp.tokenNote": "Token almacenado cifrado y nunca mostrado.",
   "whatsapp.pinLabel": "PIN de verificación en dos pasos (6 dígitos)",
@@ -1196,7 +1196,7 @@ export const esES: Record<string, string> = {
   "whatsapp.ownerOnlyReconnect":
     "Solo el propietario puede reconectar o desconectar.",
   "whatsapp.noneConnected":
-    "Ningún número conectado. Al conectar, SORA IA pasa a responder en el WhatsApp real de la clínica y los recordatorios usan el número de la propia clínica.",
+    "Ningún número conectado. Al conectar, MAJOR IA pasa a responder en el WhatsApp real de la clínica y los recordatorios usan el número de la propia clínica.",
   "whatsapp.openingMeta": "Abriendo Meta…",
   "whatsapp.connect": "Conectar WhatsApp",
   "whatsapp.askOwner":
@@ -1209,10 +1209,10 @@ export const esES: Record<string, string> = {
   "whatsapp.step2":
     "Meta pide la creación o selección de WhatsApp Business y del número de la clínica, además de su tarjeta para las tarifas.",
   "whatsapp.step3":
-    "Major Studio inscribe la app en el WABA, cifra el token y activa SORA IA en ese número.",
+    "Major Studio inscribe la app en el WABA, cifra el token y activa MAJOR IA en ese número.",
   "whatsapp.isolationNoteBefore":
     "El número queda aislado por clínica: bloqueos, calidad y costos de una no afectan a las otras. Para probar sin Meta, use el",
-  "whatsapp.simulatorLink": "simulador de SORA IA",
+  "whatsapp.simulatorLink": "simulador de MAJOR IA",
   "whatsapp.registration.REGISTERED": "registrado",
   "whatsapp.registration.FAILED": "no confirmado",
   "whatsapp.registration.PENDING": "pendiente",
@@ -1240,7 +1240,7 @@ export const esES: Record<string, string> = {
   "whatsapp.loginNotCompleted": "Inicio de sesión en Meta no completado.",
   "whatsapp.loginError": "Error al abrir el inicio de sesión de Meta.",
   "whatsapp.disconnectConfirm":
-    "¿Desconectar WhatsApp? El número deja de recibir mensajes de SORA IA.",
+    "¿Desconectar WhatsApp? El número deja de recibir mensajes de MAJOR IA.",
   "whatsapp.disconnectedNotice": "WhatsApp desconectado.",
   "whatsapp.disconnectError": "Error al desconectar WhatsApp.",
   "whatsapp.connectionType": "Tipo de conexión",
@@ -1285,12 +1285,12 @@ export const esES: Record<string, string> = {
   "privacy.exported": "Exportación LGPD generada.",
   "privacy.exportError": "Error al exportar datos.",
 
-  "ai.brand": "SORA IA",
-  "ai.title": "SORA IA y Conversaciones",
+  "ai.brand": "MAJOR IA",
+  "ai.title": "MAJOR IA y Conversaciones",
   "ai.subtitle":
     "Resumen del atendiente virtual, historial de WhatsApp y escalamiento a humano.",
   "ai.configureAgent": "Configurar agente",
-  "ai.status.OPEN": "SORA IA",
+  "ai.status.OPEN": "MAJOR IA",
   "ai.status.HUMAN": "Atención humana",
   "ai.status.CLOSED": "Cerrada",
   "ai.intent.booking": "Reserva",
@@ -1306,13 +1306,13 @@ export const esES: Record<string, string> = {
   "ai.intent.location": "Dirección",
   "ai.filter.ALL": "Todas",
   "ai.filter.APPROVAL": "Aprobaciones",
-  "ai.filter.OPEN": "SORA IA",
+  "ai.filter.OPEN": "MAJOR IA",
   "ai.filter.HUMAN": "Humano",
   "ai.filter.CLOSED": "Cerradas",
   "ai.statAgentLabel": "Agente",
   "ai.statAgentNote": "Atención automática 24/7",
   "ai.statOpenLabel": "Conversaciones abiertas",
-  "ai.statOpenNote": "Atendidas por SORA IA",
+  "ai.statOpenNote": "Atendidas por MAJOR IA",
   "ai.statHumanLabel": "Necesitan un humano",
   "ai.statHumanNote": "Esperando al equipo",
   "ai.statApprovalsLabel": "Aprobaciones",
@@ -1321,7 +1321,7 @@ export const esES: Record<string, string> = {
   "ai.statMessagesNote": "{count} reserva(s) hoy",
   "ai.commandTitle": "Central de Comandos",
   "ai.commandSubtitle":
-    "Hable o escriba. SORA IA consulta la agenda, prepara acciones y pide su confirmación antes de ejecutar.",
+    "Hable o escriba. MAJOR IA consulta la agenda, prepara acciones y pide su confirmación antes de ejecutar.",
   "ai.commandLabel": "Comando",
   "ai.commandPlaceholder":
     "Ej.: ¿cuál es la agenda de mañana? / encaje a María con Juan mañana a las 15h / genere el resumen financiero del mes",
@@ -1381,7 +1381,7 @@ export const esES: Record<string, string> = {
   "ai.takeoverNotice": "Atención asumida por el equipo.",
   "ai.takeoverError": "Error al asumir conversación.",
   "ai.approveNotice":
-    "Excepción aprobada y conversación devuelta a SORA IA.",
+    "Excepción aprobada y conversación devuelta a MAJOR IA.",
   "ai.approveError": "Error al aprobar excepción.",
   "ai.simulateNotice": "Mensaje simulado y conversación actualizada.",
   "ai.simulateError": "Error al simular mensaje.",
@@ -1399,7 +1399,7 @@ export const esES: Record<string, string> = {
   "ai.creditsCreated": "{count} crédito(s) generado(s) · R$ {amount}",
   "ai.noNewBirthdays": "Ningún cumpleañero nuevo para acreditar.",
   "ai.creditsError": "Error al generar créditos de cumpleaños.",
-  "ai.restricted": "Solo dueño o administrador accede a SORA IA.",
+  "ai.restricted": "Solo dueño o administrador accede a MAJOR IA.",
 
   "public.status.SCHEDULED": "Agendado",
   "public.status.PENDING_DEPOSIT": "Esperando señal",

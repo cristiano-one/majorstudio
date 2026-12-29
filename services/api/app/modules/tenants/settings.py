@@ -19,7 +19,7 @@ from app.models import (
 DEFAULT_THEME_COLOR = "#4f46e5"
 DEFAULT_LOCALE = "pt-BR"
 SUPPORTED_LOCALES = frozenset({"pt-BR", "en-US", "es-ES"})
-DEFAULT_AGENT_NAME = "Sora"
+DEFAULT_AGENT_NAME = "Major"
 DEFAULT_AI_PROVIDER = "mock"
 DEFAULT_AI_MODEL = "openai/gpt-oss-120b"
 DEFAULT_AI_TRANSCRIPTION_MODEL = "whisper-large-v3-turbo"

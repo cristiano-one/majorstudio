@@ -340,7 +340,7 @@ def upgrade() -> None:
     )
 
     # Auditoria é append-only para o role de runtime.
-    op.execute("REVOKE UPDATE, DELETE ON audit_logs FROM sora_app")
+    op.execute("REVOKE UPDATE, DELETE ON audit_logs FROM major_app")
 
 
 def downgrade() -> None:

@@ -1,4 +1,4 @@
-"""Transcrição de áudio dos comandos da SORA IA (Whisper na Groq)."""
+"""Transcrição de áudio dos comandos da MAJOR IA (Whisper na Groq)."""
 
 from __future__ import annotations
 

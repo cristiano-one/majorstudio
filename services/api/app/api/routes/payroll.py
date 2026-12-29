@@ -245,7 +245,7 @@ async def partner_statement_csv_endpoint(
             "to_date": to_date.isoformat(),
         },
     )
-    filename = f"sora-repasse-{user_id}-{from_date}-{to_date}.csv"
+    filename = f"major-repasse-{user_id}-{from_date}-{to_date}.csv"
     return Response(
         content=csv_content,
         media_type="text/csv; charset=utf-8",
