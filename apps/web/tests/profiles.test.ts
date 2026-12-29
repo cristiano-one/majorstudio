@@ -30,7 +30,7 @@ const ALWAYS_ENABLED = [
   "cash_register",
   "commissions",
   "payroll",
-  "sora_ai",
+  "major_ai",
   "automations",
   "payments",
   "public_booking",
@@ -132,7 +132,7 @@ describe("hasCapability", () => {
     expect(hasCapability(me, "medical_records")).toBe(false);
     // Chave ausente no mapa da API cai no fallback local do perfil.
     expect(hasCapability(me, "waiting_room")).toBe(true);
-    expect(hasCapability(me, "sora_ai")).toBe(true);
+    expect(hasCapability(me, "major_ai")).toBe(true);
   });
 
   it("permite override vindo da API em perfil comercial", () => {

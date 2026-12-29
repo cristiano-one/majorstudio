@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# Sora — Restore completo (base + storage) a partir do restic
+# Major — Restore completo (base + storage) a partir do restic
 # ==============================================================================
 # ATENÇÃO: substitui os dados atuais da base e do storage.
 #
@@ -44,11 +44,11 @@ source "$RESTIC_ENV_FILE"
 [ -n "${RESTIC_PASSWORD:-}" ] || die "RESTIC_PASSWORD não definido em $RESTIC_ENV_FILE."
 
 require_env_file
-cd "$SORA_ROOT"
+cd "$MAJOR_ROOT"
 
-HOSTNAME_TAG="$(hostname -s 2>/dev/null || echo 'sora-server')"
+HOSTNAME_TAG="$(hostname -s 2>/dev/null || echo 'major-server')"
 RESTORE_TAG="${RESTORE_TAG:-$HOSTNAME_TAG}"
-BACKUP_DIR="${BACKUP_DIR:-$SORA_ROOT/backups}"
+BACKUP_DIR="${BACKUP_DIR:-$MAJOR_ROOT/backups}"
 install -d -m 700 "$BACKUP_DIR"
 
 DB_NAME="$(env_get POSTGRES_DB)"
@@ -96,7 +96,7 @@ fi
 log "== 1/6 Restaurando snapshot $SNAPSHOT =="
 restic restore "$SNAPSHOT" "${SNAP_FILTER[@]}" --target "$RESTORE_DIR"
 
-DUMP_FILE="$(find "$RESTORE_DIR" -type f -name 'sora-*.dump' -printf '%T@ %p\n' 2>/dev/null | sort -rn | head -n1 | cut -d' ' -f2-)"
+DUMP_FILE="$(find "$RESTORE_DIR" -type f -name 'major-*.dump' -printf '%T@ %p\n' 2>/dev/null | sort -rn | head -n1 | cut -d' ' -f2-)"
 [ -n "$DUMP_FILE" ] || die "dump não encontrado no snapshot $SNAPSHOT."
 STORAGE_SRC="$(find "$RESTORE_DIR" -type d -name 'storage-snapshot' 2>/dev/null | head -n1)"
 
@@ -104,7 +104,7 @@ log "== 2/6 Dump de segurança do estado atual =="
 if [ "$SAFETY_DUMP" -eq 1 ]; then
   SAFETY_DIR="$BACKUP_DIR/pre-restore"
   install -d -m 700 "$SAFETY_DIR"
-  SAFETY="$SAFETY_DIR/sora-$(date +%Y%m%d-%H%M%S).dump"
+  SAFETY="$SAFETY_DIR/major-$(date +%Y%m%d-%H%M%S).dump"
   if compose exec -T postgres sh -c 'exec pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "$SAFETY.tmp"; then
     mv "$SAFETY.tmp" "$SAFETY"
     chmod 600 "$SAFETY"

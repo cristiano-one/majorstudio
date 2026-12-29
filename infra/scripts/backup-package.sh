@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# Sora — Gera pacote de backup portátil (dump + storage) no servidor
+# Major — Gera pacote de backup portátil (dump + storage) no servidor
 # ==============================================================================
 # Cria um arquivo .tar autocontido com: dump do PostgreSQL (formato custom),
 # snapshot do bucket de storage (prontuários/anexos) e MANIFEST.txt com SHA-256
@@ -12,7 +12,7 @@
 #   ./infra/scripts/backup-package.sh --out-dir=/caminho
 #
 # Saída (stdout): três linhas para o lado local conferir:
-#   TAR_PATH=/caminho/sora-AAAAMMDD-HHMMSS.tar
+#   TAR_PATH=/caminho/major-AAAAMMDD-HHMMSS.tar
 #   TAR_SHA256=<sha256 do .tar>
 #   TAR_BYTES=<tamanho em bytes>
 #
@@ -27,10 +27,10 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/common.sh"
 
 require_env_file
-cd "$SORA_ROOT"
+cd "$MAJOR_ROOT"
 
 DB_ONLY=0
-OUT_DIR="${BACKUP_LOCAL_DIR:-$SORA_ROOT/backups/local}"
+OUT_DIR="${BACKUP_LOCAL_DIR:-$MAJOR_ROOT/backups/local}"
 
 for a in "$@"; do
   case "$a" in
@@ -46,19 +46,19 @@ case "$DB_NAME" in ''|*[!A-Za-z0-9_]*) die "POSTGRES_DB inválido no .env: '$DB_
 case "$DB_USER" in ''|*[!A-Za-z0-9_]*) die "POSTGRES_USER inválido no .env: '$DB_USER'" ;; esac
 
 TS="$(date +%Y%m%d-%H%M%S)"
-STAGE="$OUT_DIR/sora-$TS"
+STAGE="$OUT_DIR/major-$TS"
 install -d -m 700 "$STAGE"
 cleanup_stage() { rm -rf "$STAGE"; }
 trap cleanup_stage EXIT
-HOSTNAME_TAG="$(hostname -s 2>/dev/null || echo 'sora-server')"
+HOSTNAME_TAG="$(hostname -s 2>/dev/null || echo 'major-server')"
 
 log "== pg_dump =="
 compose exec -T postgres pg_dump -U "$DB_USER" -d "$DB_NAME" -Fc \
-  > "$STAGE/sora-$TS.dump.tmp"
-mv "$STAGE/sora-$TS.dump.tmp" "$STAGE/sora-$TS.dump"
-chmod 600 "$STAGE/sora-$TS.dump"
-[ -s "$STAGE/sora-$TS.dump" ] || die "backup vazio."
-compose exec -T postgres pg_restore --list < "$STAGE/sora-$TS.dump" >/dev/null \
+  > "$STAGE/major-$TS.dump.tmp"
+mv "$STAGE/major-$TS.dump.tmp" "$STAGE/major-$TS.dump"
+chmod 600 "$STAGE/major-$TS.dump"
+[ -s "$STAGE/major-$TS.dump" ] || die "backup vazio."
+compose exec -T postgres pg_restore --list < "$STAGE/major-$TS.dump" >/dev/null \
   || die "dump inválido (pg_restore --list falhou)."
 
 STORAGE_OBJECTS=0
@@ -79,19 +79,19 @@ if [ "$DB_ONLY" -ne 1 ]; then
 fi
 
 log "== MANIFEST e tar =="
-DUMP_SHA="$(sha256sum "$STAGE/sora-$TS.dump" | awk '{print $1}')"
-DUMP_BYTES="$(stat -c %s "$STAGE/sora-$TS.dump")"
+DUMP_SHA="$(sha256sum "$STAGE/major-$TS.dump" | awk '{print $1}')"
+DUMP_BYTES="$(stat -c %s "$STAGE/major-$TS.dump")"
 {
   echo "format=1"
   echo "created_at=$(date -Is)"
   echo "hostname=$HOSTNAME_TAG"
-  echo "dump_file=sora-$TS.dump"
+  echo "dump_file=major-$TS.dump"
   echo "dump_sha256=$DUMP_SHA"
   echo "dump_bytes=$DUMP_BYTES"
   echo "storage_objects=$STORAGE_OBJECTS"
 } > "$STAGE/MANIFEST.txt"
 
-TAR="$OUT_DIR/sora-$TS.tar"
+TAR="$OUT_DIR/major-$TS.tar"
 tar -C "$STAGE" -cf "$TAR" .
 chmod 600 "$TAR"
 

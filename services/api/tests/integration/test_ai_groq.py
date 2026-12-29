@@ -348,7 +348,7 @@ async def test_groq_rewrites_simulator_reply_and_fallback_is_safe(
     phone = _phone()
 
     async def fake_chat(**kwargs: object) -> str:
-        return "Oi! Sou a Sora da Clínica RBAC. Como posso ajudar hoje?"
+        return "Oi! Sou a Major da Clínica RBAC. Como posso ajudar hoje?"
 
     monkeypatch.setattr("app.modules.ai.llm.chat_completion", fake_chat)
     simulated = await auth_client.post(
@@ -375,7 +375,7 @@ async def test_groq_rewrites_simulator_reply_and_fallback_is_safe(
     assert fallback.status_code == 200
     assert fallback.json()["intent"] == "greeting"
     assert "Como posso ajudar hoje" not in fallback.json()["reply"]
-    assert "Sora" in fallback.json()["reply"]
+    assert "Major" in fallback.json()["reply"]
 
 
 async def test_groq_never_receives_real_magic_link(

@@ -1,7 +1,7 @@
 # Execução — Fase 1: Fundação Zero-Leak, RBAC, Banco Multi-Tenant e Cadastros Base
 
 > **Documento de execução (backlog granular).** Complementa — não substitui — o
-> [`plano-implementacao-mvp-sora.md`](plano-implementacao-mvp-sora.md), que segue
+> [`plano-implementacao-mvp-major-studio.md`](plano-implementacao-mvp-major-studio.md), que segue
 > como **fonte de verdade da arquitetura**. Aqui a Fase 1 é quebrada em passos
 > ordenados, cada um mapeado para um PR pequeno em `develop` e para os testes
 > Zero-Leak obrigatórios do [`AGENTS.md`](../../AGENTS.md).
@@ -14,8 +14,8 @@
 | :--- | :---: | :--- |
 | Padronização do monorepo (`.gitignore`, `.editorconfig`, `.env.example`, Makefile, pre-commit) | ✅ Concluído | commit `646eeec` |
 | Infra local (`docker-compose.dev.yml`): Traefik + Postgres 16 + Redis 7 + MinIO | ✅ Concluído | commit `c0f78de` |
-| Init RLS do PostgreSQL (`01-init-rls-roles.sh`: role `sora_app` `NOBYPASSRLS`) | ✅ Concluído | commit `c0f78de` |
-| Traefik v3 (roteamento `api.sora.localhost` / wildcard `*.sora.localhost`) | ✅ Concluído | `infra/traefik/*` |
+| Init RLS do PostgreSQL (`01-init-rls-roles.sh`: role `major_app` `NOBYPASSRLS`) | ✅ Concluído | commit `c0f78de` |
+| Traefik v3 (roteamento `api.major.localhost` / wildcard `*.major.localhost`) | ✅ Concluído | `infra/traefik/*` |
 | CI/CD (pipeline + PR template + dependabot) | ✅ Concluído | commit `1e5a593` |
 | **Backend `services/api`** | ✅ **Fase 1 concluída** | Passos 1–10 (RLS, auth, RBAC, cadastros, prontuário, auditoria) |
 | **`apps/web` (preview)** | 🟡 **Slice de login + dashboard** | antecipação da Fase 3 |

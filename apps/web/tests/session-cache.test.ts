@@ -159,13 +159,13 @@ describe("session cache", () => {
 
     await cached("me", 60_000, loader);
     window.dispatchEvent(
-      new StorageEvent("storage", { key: "sora.access_token" }),
+      new StorageEvent("storage", { key: "major.access_token" }),
     );
     await cached("me", 60_000, loader);
     expect(loader).toHaveBeenCalledTimes(2);
 
     window.dispatchEvent(
-      new StorageEvent("storage", { key: "sora.refresh_token" }),
+      new StorageEvent("storage", { key: "major.refresh_token" }),
     );
     await cached("me", 60_000, loader);
     expect(loader).toHaveBeenCalledTimes(3);
@@ -176,7 +176,7 @@ describe("session cache", () => {
 
     await cached("me", 60_000, loader);
     window.dispatchEvent(
-      new StorageEvent("storage", { key: "sora.theme_mode" }),
+      new StorageEvent("storage", { key: "major.theme_mode" }),
     );
     await cached("me", 60_000, loader);
     expect(loader).toHaveBeenCalledTimes(1);

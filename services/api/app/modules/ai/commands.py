@@ -1,4 +1,4 @@
-"""Execução dos comandos da SORA IA (agente + confirmação de rascunhos)."""
+"""Execução dos comandos da MAJOR IA (agente + confirmação de rascunhos)."""
 
 from __future__ import annotations
 
@@ -195,7 +195,7 @@ async def _persist_vault(vault: PiiVault | None) -> None:
         await vault.save()
     except Exception:
         logger.warning(
-            "SORA IA: falha ao persistir cofre PII do comando (tenant_id=%s)",
+            "MAJOR IA: falha ao persistir cofre PII do comando (tenant_id=%s)",
             vault.tenant_id,
         )
 
@@ -308,7 +308,7 @@ def _text_from_message(message: ModelMessage) -> tuple[str, str] | None:
         ]
         text = " ".join(item for item in texts if item)
         if text:
-            return "SORA", text
+            return "MAJOR", text
     return None
 
 
@@ -588,7 +588,7 @@ async def _save_history(
         )
     except Exception:
         logger.exception(
-            "Falha ao salvar histórico da SORA IA (tenant_id=%s)",
+            "Falha ao salvar histórico da MAJOR IA (tenant_id=%s)",
             tenant_id,
         )
 
@@ -635,7 +635,7 @@ def _rate_limit_message(model: str, exc: Exception) -> str:
     return (
         "O limite diário de tokens do provedor de IA foi atingido para o "
         f"modelo “{model}”. {_rate_limit_wait(exc)} Você também pode trocar "
-        "o modelo em Configurações → Agente SORA IA."
+        "o modelo em Configurações → Agente MAJOR IA."
     )
 
 
@@ -1056,17 +1056,17 @@ async def run_command(
         raise AiCommandUnavailableError("Clínica não encontrada.")
     if tenant_settings is None:
         raise AiCommandUnavailableError(
-            "A SORA IA ainda não foi configurada. Configure um provedor de IA "
+            "A MAJOR IA ainda não foi configurada. Configure um provedor de IA "
             "em Configurações > Agente."
         )
     if tenant_settings.ai_provider not in supported_chat_providers():
         raise AiCommandUnavailableError(
-            "A SORA IA está em modo determinístico. Configure um provedor de IA "
+            "A MAJOR IA está em modo determinístico. Configure um provedor de IA "
             "em Configurações > Agente."
         )
     if not tenant_settings.ai_api_key_encrypted:
         raise AiCommandUnavailableError(
-            "Cadastre a chave do provedor de IA para usar os comandos da SORA IA."
+            "Cadastre a chave do provedor de IA para usar os comandos da MAJOR IA."
         )
 
     conversation_id = conversation_id or uuid4()
@@ -1089,7 +1089,7 @@ async def run_command(
         except Exception:
             users = []
             logger.warning(
-                "SORA IA: não foi possível pré-registrar usuários no cofre PII "
+                "MAJOR IA: não foi possível pré-registrar usuários no cofre PII "
                 "(tenant_id=%s)",
                 principal.tenant_id,
             )
@@ -1186,7 +1186,7 @@ async def run_command(
         fast_reply = await _try_fast_command(deps, text)
     except Exception:
         logger.exception(
-            "Falha no fast-path da SORA IA (tenant_id=%s)",
+            "Falha no fast-path da MAJOR IA (tenant_id=%s)",
             principal.tenant_id,
         )
         fast_reply = None
@@ -1245,7 +1245,8 @@ async def run_command(
             except Exception as retry_exc:
                 tenant_settings.ai_model = previous
                 logger.exception(
-                    "Fallback de modelo da SORA IA falhou (tenant_id=%s, anterior=%s, fallback=%s)",
+                    "Fallback de modelo da MAJOR IA falhou "
+                    "(tenant_id=%s, anterior=%s, fallback=%s)",
                     principal.tenant_id,
                     previous,
                     fallback,
@@ -1253,7 +1254,7 @@ async def run_command(
                 raise AiCommandUnavailableError(
                     f"O modelo “{previous}” não está disponível e o fallback "
                     f"“{fallback}” também falhou. Ajuste o modelo em "
-                    "Configurações → Agente SORA IA."
+                    "Configurações → Agente MAJOR IA."
                 ) from retry_exc
 
             try:
@@ -1270,7 +1271,7 @@ async def run_command(
             note = (
                 f"\n\n⚠️ O modelo anterior ({previous}) não estava disponível "
                 f"no provedor de IA; passei a usar {fallback}. Você pode "
-                "ajustar em Configurações → Agente SORA IA."
+                "ajustar em Configurações → Agente MAJOR IA."
             )
             await _save_history(
                 redis,
@@ -1295,7 +1296,7 @@ async def run_command(
 
         raise AiCommandUnavailableError(
             f"O modelo “{previous}” não está disponível no provedor de IA. "
-            "Abra Configurações → Agente SORA IA, clique em “Atualizar "
+            "Abra Configurações → Agente MAJOR IA, clique em “Atualizar "
             "modelos” e selecione um modelo da lista."
         ) from exc
     except ModelRateLimitError as exc:
@@ -1328,7 +1329,7 @@ async def run_command(
                 tenant_settings.ai_model = previous
                 deps.tenant_settings = tenant_settings
                 logger.exception(
-                    "Fallback temporário da SORA IA falhou "
+                    "Fallback temporário da MAJOR IA falhou "
                     "(tenant_id=%s, anterior=%s, fallback=%s)",
                     principal.tenant_id,
                     previous,
@@ -1382,7 +1383,7 @@ async def run_command(
         ) from exc
     except (ModelRequestRejectedError, ModelEmptyResponseError, ToolRetryError) as exc:
         logger.warning(
-            "SORA IA: resposta inválida do modelo após retry (%s, tenant_id=%s)",
+            "MAJOR IA: resposta inválida do modelo após retry (%s, tenant_id=%s)",
             type(exc).__name__,
             principal.tenant_id,
         )
@@ -1392,7 +1393,7 @@ async def run_command(
         ) from exc
     except Exception as exc:
         logger.exception(
-            "Falha ao executar comando da SORA IA (tenant_id=%s)",
+            "Falha ao executar comando da MAJOR IA (tenant_id=%s)",
             principal.tenant_id,
         )
         detail = str(exc).lower()

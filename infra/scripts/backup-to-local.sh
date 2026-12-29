@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# Sora — Baixa um backup fiel (base + storage) do servidor para a MÁQUINA LOCAL
+# Major — Baixa um backup fiel (base + storage) do servidor para a MÁQUINA LOCAL
 # ==============================================================================
 # Executar no seu computador, NÃO no servidor. Gera o pacote no nó (via
 # backup-package.sh) e baixa por SSH com conferência de tamanho e SHA-256.
@@ -10,22 +10,22 @@
 #
 # Opções:
 #   --db-only        só a base (pg_dump), sem o storage/anexos
-#   --dir=CAMINHO    diretório de destino local (default: $SORA_BACKUPS_DIR)
+#   --dir=CAMINHO    diretório de destino local (default: $MAJOR_BACKUPS_DIR)
 #   --out=ARQUIVO    caminho/nome exato do arquivo de saída
-#   --remote-base=P  caminho do repo no nó (default: /opt/sora)
+#   --remote-base=P  caminho do repo no nó (default: /opt/major-studio)
 #   --no-verify      pula a conferência de tamanho/SHA-256 ao final
 #   --force          sobrescreve um arquivo de destino já existente
 #   --keep-remote    não apaga o .tar do staging do nó ao final
 #
-# O arquivo sai com o mesmo nome do pacote gerado no nó (sora-<data>.tar) para
+# O arquivo sai com o mesmo nome do pacote gerado no nó (major-<data>.tar) para
 # o restore-from-local.sh (futuro) achar sozinho. O download usa rsync
 # --partial --inplace: uma queda no meio retoma de onde parou (rode de novo).
 # ==============================================================================
 
 set -euo pipefail
 
-BACKUPS_ROOT="${SORA_BACKUPS_DIR:-$HOME/Backups/sora}"
-REMOTE_BASE="/opt/sora"
+BACKUPS_ROOT="${MAJOR_BACKUPS_DIR:-$HOME/Backups/major}"
+REMOTE_BASE="/opt/major-studio"
 OUT_DIR=""
 OUT_FILE=""
 VERIFY=1

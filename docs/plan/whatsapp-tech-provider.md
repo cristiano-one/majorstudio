@@ -27,7 +27,7 @@
 - Worker de fila (`python -m app.workers.queue`, serviço `worker` no compose de
   produção) consome as filas `tenant:{tenant_id}:queue:{nome}` com contexto RLS
   do tenant, retry (`QUEUE_MAX_ATTEMPTS`), lock com TTL e dead-letter por
-  tenant. O processamento (SORA IA, persistência, janela 24h e envio) roda fora
+  tenant. O processamento (MAJOR IA, persistência, janela 24h e envio) roda fora
   do webhook.
 - Janela de atendimento de 24h (`AiConversation.last_inbound_at`):
   - dentro da janela, respostas humanas e automações usam texto livre;
@@ -50,14 +50,14 @@
     frases equivalentes desliga o opt-in, pausa automações, registra
     `whatsapp_opt_out_at` / source `WHATSAPP`, audita `client.whatsapp_opt_out`
     (ator `SYSTEM`, sem telefone/texto no details) e responde a confirmação
-    sem chamar a SORA IA;
+    sem chamar a MAJOR IA;
   - automações e aviso de aniversário respeitam opt-in, pausa, bloqueio e a
     janela de 24h.
 - RLS na tabela `tenant_whatsapp_accounts` e RBAC:
   - `OWNER` conecta/desconecta;
   - `OWNER` e `ADMIN` visualizam;
   - `COLLABORATOR` não acessa.
-- Simulador local em `/sora-ia` continua funcionando sem Meta.
+- Simulador local em `/major-ia` continua funcionando sem Meta.
 
 Fluxo:
 
@@ -68,9 +68,9 @@ Cliente WhatsApp
   -> resolve tenant pelo phone_number_id (SECURITY DEFINER)
   -> enfileira job whatsapp.inbound em tenant:{id}:queue:default (dedupe por message_id)
   -> worker consome com RLS do tenant
-  -> SORA IA grava conversa e verifica janela 24h / opt-out
+  -> MAJOR IA grava conversa e verifica janela 24h / opt-out
   -> resposta enviada com o token da clínica
-  -> aparece em /sora-ia
+  -> aparece em /major-ia
 ```
 
 ## 1. Configurar o app na Meta
@@ -188,9 +188,9 @@ a Meta.
    - `Oi, quero agendar um horário`
    - `Quais os preços?`
    - `Meus agendamentos`
-6. A resposta da SORA IA deve chegar no WhatsApp (o webhook enfileira e o
+6. A resposta da MAJOR IA deve chegar no WhatsApp (o webhook enfileira e o
    worker processa; o atraso máximo padrão é o `QUEUE_POLL_INTERVAL_SECONDS=5`).
-7. A conversa aparece em `/sora-ia`, com histórico e opção de takeover humano.
+7. A conversa aparece em `/major-ia`, com histórico e opção de takeover humano.
 8. Teste a janela de 24h: force uma conversa com `last_inbound_at` > 24h (ou
    aguarde) e confirme que mensagem humana do painel retorna `409` e que uma
    automação sem template fica `SKIPPED`; com template configurado, a Meta
@@ -214,7 +214,7 @@ template aprovado; veja a configuração na seção 10 e o deploy na seção 8.
 | Webhook responde `403` | `WHATSAPP_APP_SECRET` ausente/errado ou assinatura `X-Hub-Signature-256` inválida |
 | Webhook responde `503` | Redis/fila indisponível; a Meta reenviará preservando o dedupe |
 | Webhook retorna `200` mas não responde | `worker` está rodando? Fila `tenant:{id}:queue:default` acumulando? `subscribed_apps` executado? token válido? |
-| Mensagem não chega no `/sora-ia` | `phone_number_id` desconhecido, tenant inativo, worker parado ou job em dead-letter (`tenant:{id}:queue:default:dead`) |
+| Mensagem não chega no `/major-ia` | `phone_number_id` desconhecido, tenant inativo, worker parado ou job em dead-letter (`tenant:{id}:queue:default:dead`) |
 | Resposta não sai | token expirado/revogado, número sem pagamento ou janela de 24h fechada |
 | Automação `SKIPPED` fora da janela | configure `meta_template_name`/idioma/parâmetros na régua (seção 10) |
 | Mensagem humana retorna `409` | janela 24h fechada: use template aprovado (automação/API) ou aguarde inbound do cliente |
@@ -250,8 +250,8 @@ gera todos os segredos aleatórios):
       `WEB_IMAGE`, `IMAGE_TAG`.
 - [ ] Banco/Redis: `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`,
       `POSTGRES_APP_USER`, `POSTGRES_APP_PASSWORD`,
-      `DATABASE_URL` (role `sora_app`, sem bypass RLS), `MIGRATION_DATABASE_URL`
-      (owner `sora`), `REDIS_PASSWORD`, `REDIS_URL`.
+      `DATABASE_URL` (role `major_app`, sem bypass RLS), `MIGRATION_DATABASE_URL`
+      (owner `major`), `REDIS_PASSWORD`, `REDIS_URL`.
 - [ ] App/segurança: `APP_ENV=production`, `APP_SECRET_KEY`, `ENCRYPTION_KEY`,
       `JWT_SECRET_KEY`, `INTERNAL_API_TOKEN` (obrigatório; bootstrap gera 48
       chars), `WEB_BASE_URL` (compose define `https://app.${DOMAIN_BASE}`;
@@ -266,7 +266,7 @@ gera todos os segredos aleatórios):
       Meta). `WHATSAPP_TEST_NUMBER_ENABLED` deve ficar ausente/`false`.
 - [ ] Pagamentos: `PAYMENT_PROVIDER=mock` ainda (Pix real não integrado nesta
       fase); `PAYMENT_WEBHOOK_SECRET` gerado.
-- [ ] Storage/SeaweedFS: `STORAGE_PROVIDER=s3`, `STORAGE_BUCKET=sora-private`,
+- [ ] Storage/SeaweedFS: `STORAGE_PROVIDER=s3`, `STORAGE_BUCKET=major-private`,
       `STORAGE_REGION=us-east-1`, `STORAGE_ENDPOINT=http://seaweedfs:8333`,
       `STORAGE_PUBLIC_ENDPOINT=https://storage.<domínio>` (URLs pré-assinadas de
       anexos no celular/web; o compose usa esse valor por padrão),
@@ -283,7 +283,7 @@ gera todos os segredos aleatórios):
 ### 8.3 Bootstrap, deploy, Portainer e migrations
 
 - [ ] `sudo ./infra/scripts/bootstrap-server.sh --domain <domínio> --email <email> --repo <repo>`
-      (gera `/opt/sora/.env`, SeaweedFS, cron de backup).
+      (gera `/opt/major-studio/.env`, SeaweedFS, cron de backup).
 - [ ] Preencher manualmente no `.env` do servidor: `WHATSAPP_APP_ID`,
       `WHATSAPP_APP_SECRET`, `WHATSAPP_CONFIG_ID`, credenciais SMTP e, se
       aplicável, `SYSTEM_ADMIN_PASSWORD`.
@@ -291,13 +291,13 @@ gera todos os segredos aleatórios):
 - [ ] Produção via Portainer: stack com compose path
       `infra/compose/docker-compose.prod.yml` (ou adicionar
       `infra/compose/docker-compose.tls-dns.yml`), branch `main`, variáveis
-      copiadas do `/opt/sora/.env`, **Pull and redeploy**.
+      copiadas do `/opt/major-studio/.env`, **Pull and redeploy**.
 - [ ] Migrations: `alembic upgrade head` com `MIGRATION_DATABASE_URL`
       (no deploy CLI o `deploy.sh` executa automaticamente; no Portainer rodar
       no container `api` ou via SSH). Confirmar `0047_whatsapp_window_templates`
       e `0048_whatsapp_consent_optout` aplicadas.
 - [ ] Subir/confirmar `traefik`, `api`, `web`, `worker`, `scheduler`,
-      `postgres`, `redis`, `seaweedfs` (volume `sora_seaweedfsdata`); bucket
+      `postgres`, `redis`, `seaweedfs` (volume `major_seaweedfsdata`); bucket
       criado no startup do `seaweedfs`.
 - [ ] Confirmar healthchecks: `api` (`/health`), `web` (`/`), `postgres`,
       `redis`, `seaweedfs` (`/readyz` na porta 8333).
@@ -343,7 +343,7 @@ gera todos os segredos aleatórios):
 - [ ] `OWNER` conecta o número de produção via `/configuracoes/whatsapp`
       (cartão cadastrado na conta Meta da clínica) e valida o status conectado.
 - [ ] Enviar mensagens reais de outro celular e confirmar respostas no WhatsApp
-      e no `/sora-ia`.
+      e no `/major-ia`.
 - [ ] Validar fora da janela 24h: automação com template aprovado chega; sem
       template fica `SKIPPED`; mensagem humana retorna `409`.
 - [ ] Validar opt-out (`PARAR`) e reativação via painel (reativar opt-in e
@@ -389,7 +389,7 @@ O webhook e o envio usam o mesmo caminho da conexão real.
 
 Passos: adicione e verifique seu celular como destinatário de teste na Meta,
 conecte o número de teste na Major Studio, envie um “Oi” do celular para o número de
-teste e acompanhe a resposta em `/sora-ia`. Limitações: o número de teste envia
+teste e acompanhe a resposta em `/major-ia`. Limitações: o número de teste envia
 apenas para destinatários verificados e o token temporário expira (renove ou
 use token de usuário do sistema); essa conexão não substitui o Embedded Signup
 de produção.
@@ -432,7 +432,7 @@ Comportamento na execução:
   (`POST /ai/conversations/{id}/approve`) em conversa WhatsApp fora da janela
   retornam `409` sem gravar/enviar a mensagem. O painel ainda não compõe
   templates manualmente.
-- A SORA IA responde sempre a um inbound (que reabre a janela); o opt-out
+- A MAJOR IA responde sempre a um inbound (que reabre a janela); o opt-out
   também responde à mensagem recebida.
 - O crédito de aniversário é criado mesmo fora da janela, mas o aviso em texto
   livre só é enviado se o cliente tiver opt-in, não estiver pausado/bloqueado e
@@ -456,7 +456,7 @@ Comportamento na execução:
   `whatsapp_opt_out_at`, mas **não** limpa `automation_paused`: o operador deve
   retomar as automações no toggle separado.
 - Mensagens transacionais de clientes (inbound) continuam sendo atendidas pela
-  SORA IA mesmo com opt-in desligado; o opt-out bloqueia automações/avisos
+  MAJOR IA mesmo com opt-in desligado; o opt-out bloqueia automações/avisos
   proativos.
 
 ## 11. Limitações atuais

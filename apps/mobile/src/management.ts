@@ -17,7 +17,7 @@ export type ManagementModuleKey =
   | "partner_payouts"
   | "tithe"
   | "automations"
-  | "sora"
+  | "major"
   | "my_commission";
 
 export type ManagementModuleSection = "operation" | "management";
@@ -365,22 +365,22 @@ export const MANAGEMENT_MODULES: ManagementModuleDefinition[] = [
     canAccess: MANAGER_ONLY,
   },
   {
-    key: "sora",
+    key: "major",
     section: "management",
     icon: "✦",
     labels: {
       "pt-BR": {
-        title: "SORA IA",
+        title: "MAJOR IA",
         subtitle:
           "Central de conversas WhatsApp, aprovações humanas e persona do agente.",
       },
       "en-US": {
-        title: "SORA AI",
+        title: "MAJOR AI",
         subtitle:
           "WhatsApp conversation hub, human approvals and agent persona.",
       },
       "es-ES": {
-        title: "SORA IA",
+        title: "MAJOR IA",
         subtitle:
           "Central de conversaciones WhatsApp, aprobaciones humanas y persona del agente.",
       },

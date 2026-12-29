@@ -42,7 +42,7 @@ def upgrade() -> None:
         "REVOKE ALL ON FUNCTION public.resolve_tenant_id_by_slug(text) FROM PUBLIC"
     )
     op.execute(
-        "GRANT EXECUTE ON FUNCTION public.resolve_tenant_id_by_slug(text) TO sora_app"
+        "GRANT EXECUTE ON FUNCTION public.resolve_tenant_id_by_slug(text) TO major_app"
     )
 
 

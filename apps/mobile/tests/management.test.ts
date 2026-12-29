@@ -34,7 +34,7 @@ function settings(
     deposit_score_threshold: null,
     deposit_amount_low_score: null,
     theme_primary_color: "#4f46e5",
-    agent_name: "SORA",
+    agent_name: "MAJOR",
     ...overrides,
   };
 }
@@ -61,7 +61,7 @@ const EXPECTED_OWNER_KEYS: ManagementModuleKey[] = [
   "payroll",
   "partner_payouts",
   "automations",
-  "sora",
+  "major",
 ];
 
 describe("cadastro de módulos de Gestão", () => {
@@ -85,7 +85,7 @@ describe("cadastro de módulos de Gestão", () => {
       "partner_payouts",
       "tithe",
       "automations",
-      "sora",
+      "major",
     ]);
 
     const locales: Locale[] = ["pt-BR", "en-US", "es-ES"];
@@ -125,7 +125,7 @@ describe("cadastro de módulos de Gestão", () => {
       "partner_payouts",
       "tithe",
       "automations",
-      "sora",
+      "major",
     ]);
   });
 });
@@ -178,7 +178,7 @@ describe("visibilidade do hub por papel", () => {
       "partner_payouts",
       "tithe",
       "automations",
-      "sora",
+      "major",
     ]);
   });
 
@@ -215,7 +215,7 @@ describe("visibilidade do hub por papel", () => {
       "subscriptions",
       "finance",
       "automations",
-      "sora",
+      "major",
     ]);
 
     const clinicAdmin = user({

@@ -246,8 +246,8 @@ const SECTIONS: NavSection[] = [
         ],
       },
       {
-        href: "/sora-ia",
-        label: "SORA IA",
+        href: "/major-ia",
+        label: "MAJOR IA",
         icon: "✦",
         manager: true,
         hint: "Central de conversas WhatsApp, aprovações humanas, persona do agente e comandos internos.",
@@ -271,7 +271,7 @@ const SECTIONS: NavSection[] = [
           },
           {
             href: "/configuracoes/agente",
-            label: "Agente SORA IA",
+            label: "Agente MAJOR IA",
             hint: "Provedor, modelo, chave de IA e persona do atendente. Credenciais só o Dono altera.",
           },
           {
@@ -372,11 +372,11 @@ export function AppShell({ children }: { children: ReactNode }) {
       setTitheEnabled(data.enable_tithe_and_offering);
       setCashRegisterEnabled(data.cash_register_enabled);
     }
-    window.addEventListener("sora-theme", handleTheme);
-    window.addEventListener("sora-settings", handleSettings);
+    window.addEventListener("major-theme", handleTheme);
+    window.addEventListener("major-settings", handleSettings);
     return () => {
-      window.removeEventListener("sora-theme", handleTheme);
-      window.removeEventListener("sora-settings", handleSettings);
+      window.removeEventListener("major-theme", handleTheme);
+      window.removeEventListener("major-settings", handleSettings);
     };
   }, []);
 

@@ -607,7 +607,7 @@ async def export_endpoint(
         ip_address=client_ip(request),
         details={"from_date": from_date.isoformat(), "to_date": to_date.isoformat()},
     )
-    filename = f"sora-financeiro-{from_date}-{to_date}.csv"
+    filename = f"major-financeiro-{from_date}-{to_date}.csv"
     return Response(
         content=csv_content,
         media_type="text/csv; charset=utf-8",

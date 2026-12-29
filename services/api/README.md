@@ -8,7 +8,7 @@ Backend multi-tenant da plataforma **Major Studio**, com arquitetura **Zero-Leak
 - Python 3.12 + FastAPI (async) + Pydantic v2
 - SQLAlchemy 2.0 (async) + asyncpg + Alembic
 - Redis 7 (locks, refresh tokens, filas)
-- PostgreSQL 16 com RLS (`sora_app` `NOBYPASSRLS` em runtime; `sora` só para migrations)
+- PostgreSQL 16 com RLS (`major_app` `NOBYPASSRLS` em runtime; `major` só para migrations)
 
 ## Setup
 
@@ -28,8 +28,8 @@ uv run alembic downgrade base   # rollback completo
 ```
 
 As migrations criam as policies de **Row-Level Security**. O runtime usa o
-`DATABASE_URL` com o role `sora_app` (`NOBYPASSRLS`); o `MIGRATION_DATABASE_URL`
-com o owner `sora` fica restrito ao Alembic (DDL).
+`DATABASE_URL` com o role `major_app` (`NOBYPASSRLS`); o `MIGRATION_DATABASE_URL`
+com o owner `major` fica restrito ao Alembic (DDL).
 
 ## Autenticação (JWT + Redis)
 
@@ -141,7 +141,7 @@ cotas por ciclo, intervalo mínimo e dias da semana permitidos.
   pré-assinadas com TTL de **60s**.
 
 Ações sensíveis gravam `AuditLog` append-only (UPDATE/DELETE revogados para
-`sora_app`). O score e o bloqueio são confidenciais da clínica.
+`major_app`). O score e o bloqueio são confidenciais da clínica.
 
 ### Créditos de aniversário no prontuário
 
@@ -267,7 +267,7 @@ gateway real; ele usa os lançamentos manuais para validar o fluxo.
   libera agendamento/assinatura e audita a ação. Idempotente para pagamentos já
   pagos.
 
-## SORA IA (Fase 5)
+## MAJOR IA (Fase 5)
 
 - `POST /api/v1/ai/whatsapp/webhook` — **interno** (`X-Internal-Token`), recebe
   `{tenant_slug, phone, text}` do roteador de WhatsApp.
@@ -332,7 +332,7 @@ uv run uvicorn app.main:app --reload --port 8000
 ```
 
 - Health check: `GET http://127.0.0.1:8000/health`
-- Domínio roteado pelo Traefik (dev): `http://api.sora.localhost:8000`
+- Domínio roteado pelo Traefik (dev): `http://api.major.localhost:8000`
 
 > As variáveis de ambiente são lidas de `.env` (raiz do monorepo) ou do ambiente.
 > Veja o modelo em `.env.example` na raiz.

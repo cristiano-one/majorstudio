@@ -29,7 +29,7 @@ Para evitar os principais motivos de reclamações no Reclame Aqui (Trinks, Avec
 Como o sistema lida com múltiplas clínicas (Multi-Tenant), dados financeiros, fotos clínicas (antes/depois) e agentes de IA no WhatsApp, a segurança foi desenhada em **6 camadas de isolamento (Defense in Depth)**:
 
 ### Camada 1: Isolamento Multi-Tenant no Banco de Dados e Redis
-- **Row-Level Security (RLS) no PostgreSQL + Role `NOBYPASSRLS`:** Todas as tabelas possuem `tenant_id` (UUID) com políticas RLS nativas do banco ativadas (`ENABLE ROW LEVEL SECURITY` e `FORCE ROW LEVEL SECURITY`). O banco é inicializado (`infra/postgres/init/01-init-rls-roles.sh`) com separação estrita de usuários: o owner (`sora`, via `MIGRATION_DATABASE_URL`) é usado exclusivamente pelo Alembic para migrations DDL, enquanto o FastAPI conecta em runtime com o role `sora_app` (`NOSUPERUSER` + `NOBYPASSRLS`, via `DATABASE_URL`). A cada requisição no FastAPI, uma dependência injeta `SET LOCAL app.current_tenant_id = '<uuid>'` na transação. **Mesmo se houver um bug em uma query SQL/ORM sem filtro `WHERE`, o banco de dados bloqueia qualquer leitura ou escrita de outra clínica.**
+- **Row-Level Security (RLS) no PostgreSQL + Role `NOBYPASSRLS`:** Todas as tabelas possuem `tenant_id` (UUID) com políticas RLS nativas do banco ativadas (`ENABLE ROW LEVEL SECURITY` e `FORCE ROW LEVEL SECURITY`). O banco é inicializado (`infra/postgres/init/01-init-rls-roles.sh`) com separação estrita de usuários: o owner (`major`, via `MIGRATION_DATABASE_URL`) é usado exclusivamente pelo Alembic para migrations DDL, enquanto o FastAPI conecta em runtime com o role `major_app` (`NOSUPERUSER` + `NOBYPASSRLS`, via `DATABASE_URL`). A cada requisição no FastAPI, uma dependência injeta `SET LOCAL app.current_tenant_id = '<uuid>'` na transação. **Mesmo se houver um bug em uma query SQL/ORM sem filtro `WHERE`, o banco de dados bloqueia qualquer leitura ou escrita de outra clínica.**
 - **Isolamento de Chaves no Redis:** Wrapper obrigatório no backend que prefixa todas as operações com `tenant:{tenant_id}:*` (para locks de agenda, cache e filas), impedindo colisão ou leitura cruzada em memória.
 
 ### Camada 2: Controle de Acesso Granular em 3 Níveis (RBAC + Escopo Zero-Leak)
@@ -98,7 +98,7 @@ O sistema interno possui **3 níveis de acesso autenticados** (tanto no `apps/we
 ## 3. Stack Tecnológica e Estrutura do Monorepo
 
 ```text
-sora/
+major/
 ├── apps/
 │   ├── web/                 # Next.js (App Router) + React + TypeScript + Tailwind + shadcn/ui
 │   │   ├── (public)/        # Link leve para WhatsApp (SSR rápido, SEO, Agendamento + Pix QR Code)
@@ -127,10 +127,10 @@ sora/
 ### Papel de Cada Tecnologia na Stack
 - **Traefik v3 (Proxy Reverso, Domínios/Subdomínios e Edge Security):**
   1. **Roteamento de Domínios e Subdomínios via Docker Labels:**
-     - `api.sora.app` (`api.sora.localhost` em dev) $\rightarrow$ `services/api` (FastAPI + Webhooks de WhatsApp e Gateway Pix).
-     - `app.sora.app` (`app.sora.localhost` em dev) $\rightarrow$ `apps/web` (Painel de Gestão Web para Dono, Admin e Colaborador).
-     - `{clinica}.sora.app` (Subdomínio Wildcard por tenant) e `sora.app/{clinica}` (Rota por slug) $\rightarrow$ `apps/web` (Link Leve Público de Agendamento, resolvido pelo `middleware.ts` do Next.js via header `Host`).
-  2. **HTTPS / Let's Encrypt Automático (Incluindo Wildcard `*.sora.app`):** Essencial para os webhooks de WhatsApp e Pix e para dar identidade própria a cada clínica/barbearia sem configuração manual de certificados.
+     - `api.major.app` (`api.major.localhost` em dev) $\rightarrow$ `services/api` (FastAPI + Webhooks de WhatsApp e Gateway Pix).
+     - `app.major.app` (`app.major.localhost` em dev) $\rightarrow$ `apps/web` (Painel de Gestão Web para Dono, Admin e Colaborador).
+     - `{clinica}.major.app` (Subdomínio Wildcard por tenant) e `major.app/{clinica}` (Rota por slug) $\rightarrow$ `apps/web` (Link Leve Público de Agendamento, resolvido pelo `middleware.ts` do Next.js via header `Host`).
+  2. **HTTPS / Let's Encrypt Automático (Incluindo Wildcard `*.major.app`):** Essencial para os webhooks de WhatsApp e Pix e para dar identidade própria a cada clínica/barbearia sem configuração manual de certificados.
   3. **Segurança de Borda (Zero-Leak Edge):** Rate limiting por IP na borda, headers de segurança (`HSTS`, proteção de rotas sensíveis), redirecionamento HTTP $\rightarrow$ HTTPS e isolamento de rede Docker (`PostgreSQL` e `Redis` acessíveis apenas na rede interna, nunca expostos à internet).
 - **Python + FastAPI (`services/api`):** Backend assíncrono de alta velocidade, validação rígida de dados com Pydantic v2, controle de permissões em 3 níveis (`OWNER`, `ADMIN`, `COLLABORATOR`), integração nativa com ecossistema de IA (agentes de voz/texto e WhatsApp) e motor financeiro preciso (`Decimal`).
 - **PostgreSQL 16:** Banco relacional principal com **Row-Level Security (RLS)** para isolamento multi-tenant, transações ACID para o financeiro e suporte JSONB para fichas personalizadas de anamnese/prontuário.
@@ -140,11 +140,11 @@ sora/
   3. **Filas e Jobs Agendados:** Disparo de mensagens de WhatsApp, processamento de áudios/comandos do agente e rotina diária de lembretes de aniversário (7 dias antes).
   4. **Segurança:** Rate limiting por IP/Telefone e blacklist/rotação de tokens JWT.
 - **Next.js / React (`apps/web`):**
-  1. **Link Leve no WhatsApp (`{clinica}.sora.app` ou `sora.app/{clinica}`):** Carregamento instantâneo no navegador interno do WhatsApp (iPhone/Safari e Android/Chrome), ótimo SEO para a clínica/barbearia e fluxo de agendamento sem necessidade de instalar app.
-  2. **Painel Administrativo Web (`app.sora.app`):** Telas adaptadas conforme o nível de acesso (**Dono/Gestor**, **Admin** ou **Barbeiro/Colaborador**).
+  1. **Link Leve no WhatsApp (`{clinica}.major.app` ou `major.app/{clinica}`):** Carregamento instantâneo no navegador interno do WhatsApp (iPhone/Safari e Android/Chrome), ótimo SEO para a clínica/barbearia e fluxo de agendamento sem necessidade de instalar app.
+  2. **Painel Administrativo Web (`app.major.app`):** Telas adaptadas conforme o nível de acesso (**Dono/Gestor**, **Admin** ou **Barbeiro/Colaborador**).
 - **React Native / Expo (`apps/mobile` — Nativo para iPhone/iOS e Android):**
   - Aplicativo compilado nativamente para **iPhone (iOS / App Store)** e **Android (Google Play)** a partir da mesma base TypeScript (via Expo + EAS Build).
-  - Experiência fluida no bolso do **Barbeiro/Colaborador**, **Admin** e **Dono/Gestor**: biometria (FaceID no iPhone / Impressão Digital no Android), notificações push em tempo real (APNs + FCM), gravação de áudio para a **SORA IA**, uso da câmera/galeria para anexar fotos ao prontuário do cliente e fechamento de atendimento em poucos toques.
+  - Experiência fluida no bolso do **Barbeiro/Colaborador**, **Admin** e **Dono/Gestor**: biometria (FaceID no iPhone / Impressão Digital no Android), notificações push em tempo real (APNs + FCM), gravação de áudio para a **MAJOR IA**, uso da câmera/galeria para anexar fotos ao prontuário do cliente e fechamento de atendimento em poucos toques.
 
 ### 3.1. Identidade Visual, Tema Customizável e Navegação Lateral (UI/UX Design System)
 
@@ -167,7 +167,7 @@ sora/
    - Em vez de uma barra lateral apenas com ícones soltos, o menu lateral esquerdo segue o padrão **expandido com Ícone + Descrição em Texto**, agrupado por categorias em caixa alta (exibindo apenas o que o nível RBAC do usuário permite):
      - **Topo da Sidebar:** Logo e Nome da Clínica / Studio.
      - **Seção `AGENDA & ATENDIMENTO`:** Agenda do Dia, Novo Agendamento, Fila / Recepção.
-     - **Seção `SORA IA & WHATSAPP`:** Conversas da SORA IA (Inbox/Feed), Configurar Atendente IA, Automações & Aniversários.
+     - **Seção `MAJOR IA & WHATSAPP`:** Conversas da MAJOR IA (Inbox/Feed), Configurar Atendente IA, Automações & Aniversários.
      - **Seção `CLIENTES & CLÍNICA`:** Clientes & Score, Prontuários & Fotos, Clube de Assinaturas, Serviços & Pacotes, Estoque / Insumos.
      - **Seção `FINANCEIRO` *(filtrado por RBAC)*:** Caixa do Dia / Vendas, Comissões & Folha, DRE (Lucro Líquido), Contas & Extrato, Dízimo & Oferta.
      - **Seção `GESTÃO & SISTEMA`:** Colaboradores, Aparência & Cores, Configurações da Clínica.
@@ -183,8 +183,8 @@ Todos os 3 níveis internos têm acesso tanto ao **App Mobile (`apps/mobile`)** 
 | :--- | :---: | :---: | :---: | :---: |
 | **Agendamento & Validação de Tempo** | ✅ (Agenda p/ si) | ✅ (Apenas **sua** agenda) | ✅ (Agenda de **todos**) | ✅ (Agenda de **todos**) |
 | **Sinal via QR Code Pix** | ✅ (Paga o Pix) | 🔔 (Vê status na sua agenda) | ✅ (Acompanha e gerencia) | ✅ (Configura regras e contas) |
-| **SORA IA — Copiloto Interno (Voz/Texto)** | ❌ | ✅ (Realoca/lança **seus** clientes) | ✅ (Opera agenda geral e caixa do dia) | ✅ (Acesso total + consultas DRE/Caixa) |
-| **SORA IA — Atendente WhatsApp & Conversas**| 🔗 (Atendido por ela) | 🔔 (Notificado pela SORA IA) | 💬 (Vê conversas, intervém e configura persona) | ⚙️ (Vê conversas, configura nome/persona e regras) |
+| **MAJOR IA — Copiloto Interno (Voz/Texto)** | ❌ | ✅ (Realoca/lança **seus** clientes) | ✅ (Opera agenda geral e caixa do dia) | ✅ (Acesso total + consultas DRE/Caixa) |
+| **MAJOR IA — Atendente WhatsApp & Conversas**| 🔗 (Atendido por ela) | 🔔 (Notificado pela MAJOR IA) | 💬 (Vê conversas, intervém e configura persona) | ⚙️ (Vê conversas, configura nome/persona e regras) |
 | **Prontuário (Fotos, Docs, Textos)** | ❌ | ✅ (Clientes que atende — câmera/upload) | ✅ (Todos os clientes da clínica) | ✅ (Todos os clientes da clínica) |
 | **Score do Cliente (Carinha +/- e Nota)**| ❌ *(100% Oculto)* | ✅ (Avalia no pós-atendimento) | ✅ (Avalia, edita score e bloqueia) | ✅ (Configura motor e regras de score) |
 | **Telefone Completo / Exportação Base** | ❌ | 🔒 (Telefone mascarado / Sem exportação) | 🔒 (Vê telefone p/ operação / **Sem exportação em massa**) | ✅ (Acesso total + **Exportação 1-click**) |
@@ -216,14 +216,14 @@ Todos os 3 níveis internos têm acesso tanto ao **App Mobile (`apps/mobile`)** 
    - **Exigência de Sinal (`requires_deposit`):** Ocorre se **(a)** o serviço escolhido exige sinal por padrão **OU** **(b)** o Score do cliente está abaixo do limite mínimo configurado pela clínica (calculado por faltas anteriores, cancelamentos em cima da hora ou avaliação negativa registrada pelo profissional após o atendimento).
    - Quando exigido, o horário entra em status `PENDING_DEPOSIT` com lock no Redis (TTL de 10 min) e gera um **QR Code Pix Copia e Cola** (via adaptador de pagamento).
 
-### 5.2. SORA IA: Atendente Virtual no WhatsApp, Central de Conversas (Estilo Mangomint) e Copiloto Interno (`PydanticAI`)
+### 5.2. MAJOR IA: Atendente Virtual no WhatsApp, Central de Conversas (Estilo Mangomint) e Copiloto Interno (`PydanticAI`)
 
-#### Branding e Posicionamento: **SORA IA**
-Assim como plataformas globais de referência (ex: Mangomint e sua recepcionista de IA), a inteligência artificial oficial da plataforma terá marca e destaque próprio: **SORA IA**.
-- **Slogan e Proposta de Valor:** A **SORA IA** atua 24/7 como a recepcionista virtual da clínica/barbearia no WhatsApp (convertendo conversas em agendamentos preenchidos na agenda sem perder oportunidades enquanto a equipe está atendendo) e como Copiloto de Voz/Texto no bolso do profissional (iPhone e Android).
-- **Nome Personalizável do Agente Atendente por Clínica:** Embora o motor e a marca sejam **SORA IA**, o Administrador/Gestor pode configurar o **nome de apresentação do atendente virtual** da sua clínica (ex: *"Bia"*, *"Carol"*, *"Lucas"*, *"Atendente Studio X"* ou manter *"Sora"*), além do tom de voz, mensagem de boas-vindas e instruções específicas do negócio.
+#### Branding e Posicionamento: **MAJOR IA**
+Assim como plataformas globais de referência (ex: Mangomint e sua recepcionista de IA), a inteligência artificial oficial da plataforma terá marca e destaque próprio: **MAJOR IA**.
+- **Slogan e Proposta de Valor:** A **MAJOR IA** atua 24/7 como a recepcionista virtual da clínica/barbearia no WhatsApp (convertendo conversas em agendamentos preenchidos na agenda sem perder oportunidades enquanto a equipe está atendendo) e como Copiloto de Voz/Texto no bolso do profissional (iPhone e Android).
+- **Nome Personalizável do Agente Atendente por Clínica:** Embora o motor e a marca sejam **MAJOR IA**, o Administrador/Gestor pode configurar o **nome de apresentação do atendente virtual** da sua clínica (ex: *"Bia"*, *"Carol"*, *"Lucas"*, *"Atendente Studio X"* ou manter *"Major"*), além do tom de voz, mensagem de boas-vindas e instruções específicas do negócio.
 
-#### Escolha Tecnológica para a SORA IA: Por que `PydanticAI` + Redis (em vez de LangChain puro ou CrewAI)?
+#### Escolha Tecnológica para a MAJOR IA: Por que `PydanticAI` + Redis (em vez de LangChain puro ou CrewAI)?
 Para um sistema multi-tenant com exigência **Zero-Leak** e **baixo custo de tokens**, avaliamos as principais tecnologias do mercado Python:
 - **LangChain (Clássico):** *Descartado.* Possui abstrações excessivas que ocultam o prompt real, dificultam a auditoria de segurança e adicionam overhead desnecessário.
 - **CrewAI / AutoGen:** *Descartados.* Focados em múltiplos agentes conversando entre si, o que multiplica o gasto de tokens e aumenta a latência (inviável para um barbeiro/esteticista esperando resposta rápida no celular).
@@ -237,23 +237,23 @@ Para um sistema multi-tenant com exigência **Zero-Leak** e **baixo custo de tok
 #### Funcionamento na Prática:
 1. **Economia Inteligente no WhatsApp (Roteador Determinístico + Link Mágico em `apps/web`):**
    - Trocar dezenas de mensagens no WhatsApp encarece o custo de API do WhatsApp e o consumo de tokens de IA.
-   - **Camada 0 (Sem custo de IA):** Quando o cliente manda um "Oi" ou "Quero agendar" no WhatsApp da clínica/barbearia, um roteador determinístico no FastAPI (sem gastar tokens de LLM!) identifica o número do remetente, gera um **Token Mágico Temporário no Redis** (TTL de 20 minutos, vinculado ao `tenant_id` e ao telefone validado) e responde em **uma única mensagem** (assinada com o nome configurado para o agente da clínica) com o link curto personalizado (`[clinica].sora.app?t=[token]` ou `sora.app/[clinica]?t=[token]`).
+   - **Camada 0 (Sem custo de IA):** Quando o cliente manda um "Oi" ou "Quero agendar" no WhatsApp da clínica/barbearia, um roteador determinístico no FastAPI (sem gastar tokens de LLM!) identifica o número do remetente, gera um **Token Mágico Temporário no Redis** (TTL de 20 minutos, vinculado ao `tenant_id` e ao telefone validado) e responde em **uma única mensagem** (assinada com o nome configurado para o agente da clínica) com o link curto personalizado (`[clinica].major.app?t=[token]` ou `major.app/[clinica]?t=[token]`).
    - Ao tocar no link, o navegador abre a página ultra-leve (`apps/web`) **com o cliente já autenticado e validado**. Lá ele escolhe o serviço (vendo valores médios, se ativo), profissional, horário livre validado, contrata assinatura ou paga o sinal.
-   - **Camada 1 (SORA IA com `PydanticAI` no WhatsApp):** O LLM só é acionado quando o cliente envia uma dúvida aberta ou áudio (ex: *"qual o valor médio da limpeza de pele e tem vaga quinta à tarde?"*). A **SORA IA** responde a dúvida consultando apenas os slots booleanos livres, pode agendar/reagendar diretamente ou entregar o Link Mágico pré-selecionado naquele serviço/dia.
-2. **Sessão "Central SORA IA & Conversas" no Painel Web e App (Inspirado no Mangomint):**
-   - Uma sessão dedicada no menu lateral (`SORA IA & WHATSAPP`) para dar transparência total e controle ao Gestor e ao Admin:
-     - **Resumo Diário da SORA IA ("Enquanto você atendia..."):** Card de destaque no topo mostrando o impacto em tempo real (ex: *"Bom dia! Hoje a SORA IA (Bia) atendeu 14 conversas, realizou 6 novos agendamentos, 2 reagendamentos e tirou 5 dúvidas"*).
-     - **Feed / Inbox de Conversas do Atendente IA:** Lista todas as conversas conduzidas pelo agente no WhatsApp com tags visuais automáticas (`Agendado pela SORA IA`, `Reagendado`, `Dúvida Respondida`, `Aguardando Sinal Pix`, `Escalonado para Humano`). Ao clicar, o Admin/Gestor vê o diálogo completo entre o cliente e a IA.
-     - **Escalonamento Inteligente ("Precisa de Aprovação / Assumir Conversa"):** Quando um cliente pede uma exceção à regra (ex: *"acordei doente hoje, consegue reagendar sem cobrar a taxa/sinal?"*), a **SORA IA** consulta o histórico/score do cliente, coloca a conversa em `Precisa de Aprovação`, mostra uma nota contextual ao Admin/Gestor (ex: *"Cliente fiel com 12 agendamentos concluídos e nenhuma falta"*) e permite aprovar com 1 clique ou assumir a conversa manualmente.
+   - **Camada 1 (MAJOR IA com `PydanticAI` no WhatsApp):** O LLM só é acionado quando o cliente envia uma dúvida aberta ou áudio (ex: *"qual o valor médio da limpeza de pele e tem vaga quinta à tarde?"*). A **MAJOR IA** responde a dúvida consultando apenas os slots booleanos livres, pode agendar/reagendar diretamente ou entregar o Link Mágico pré-selecionado naquele serviço/dia.
+2. **Sessão "Central MAJOR IA & Conversas" no Painel Web e App (Inspirado no Mangomint):**
+   - Uma sessão dedicada no menu lateral (`MAJOR IA & WHATSAPP`) para dar transparência total e controle ao Gestor e ao Admin:
+     - **Resumo Diário da MAJOR IA ("Enquanto você atendia..."):** Card de destaque no topo mostrando o impacto em tempo real (ex: *"Bom dia! Hoje a MAJOR IA (Bia) atendeu 14 conversas, realizou 6 novos agendamentos, 2 reagendamentos e tirou 5 dúvidas"*).
+     - **Feed / Inbox de Conversas do Atendente IA:** Lista todas as conversas conduzidas pelo agente no WhatsApp com tags visuais automáticas (`Agendado pela MAJOR IA`, `Reagendado`, `Dúvida Respondida`, `Aguardando Sinal Pix`, `Escalonado para Humano`). Ao clicar, o Admin/Gestor vê o diálogo completo entre o cliente e a IA.
+     - **Escalonamento Inteligente ("Precisa de Aprovação / Assumir Conversa"):** Quando um cliente pede uma exceção à regra (ex: *"acordei doente hoje, consegue reagendar sem cobrar a taxa/sinal?"*), a **MAJOR IA** consulta o histórico/score do cliente, coloca a conversa em `Precisa de Aprovação`, mostra uma nota contextual ao Admin/Gestor (ex: *"Cliente fiel com 12 agendamentos concluídos e nenhuma falta"*) e permite aprovar com 1 clique ou assumir a conversa manualmente.
      - **Aba de Configurações do Agente Atendente:** Onde o Gestor/Admin define:
-       - **Nome do Agente Atendente** (ex: *"Bia"*, *"Sora"*, *"Lucas"*).
+       - **Nome do Agente Atendente** (ex: *"Bia"*, *"Major"*, *"Lucas"*).
        - **Tom de Voz e Saudação Personalizada** (ex: mais formal para clínica médica/estética ou mais descontraído para barbearia).
-       - **O que a SORA IA sabe (Base de Conhecimento & Regras):** Exibição ou não de valores médios, política de cancelamento/atraso, informações de estacionamento/endereço e sugestões de upsell (ex: *"quando agendar corte, sugerir hidratação ou plano de assinatura"*).
-3. **SORA IA Copiloto no App Mobile iPhone/Android (Para Barbeiro/Colaborador, Admin e Gestor):**
+       - **O que a MAJOR IA sabe (Base de Conhecimento & Regras):** Exibição ou não de valores médios, política de cancelamento/atraso, informações de estacionamento/endereço e sugestões de upsell (ex: *"quando agendar corte, sugerir hidratação ou plano de assinatura"*).
+3. **MAJOR IA Copiloto no App Mobile iPhone/Android (Para Barbeiro/Colaborador, Admin e Gestor):**
    - O profissional fala (áudio transcrito via Whisper) ou escreve no App: *"Avise a Maria que vou precisar realocá-la para às 16h"*.
-   - A **SORA IA** usa o `RunContext` blindado (se for `COLLABORATOR`, busca apenas na agenda dele; se for `OWNER`/`ADMIN`, pode especificar o profissional), valida que as 16h não geram conflito, move o agendamento após confirmação rápida e dispara a notificação no WhatsApp para a Maria com link de confirmação em 1 clique.
+   - A **MAJOR IA** usa o `RunContext` blindado (se for `COLLABORATOR`, busca apenas na agenda dele; se for `OWNER`/`ADMIN`, pode especificar o profissional), valida que as 16h não geram conflito, move o agendamento após confirmação rápida e dispara a notificação no WhatsApp para a Maria com link de confirmação em 1 clique.
 
-### 5.2.1. Central de Comando SORA IA (Voz/Texto) — Implementada
+### 5.2.1. Central de Comando MAJOR IA (Voz/Texto) — Implementada
 
 **Objetivo:** dar a cada usuário interno (Web e App Mobile) uma secretária executiva por voz ou texto, capaz de consultar a agenda, verificar disponibilidade, preparar agendamentos/reagendamentos/cancelamentos, resolver conflitos e gerar resumos operacionais e financeiros — sempre respeitando o RBAC.
 
@@ -282,7 +282,7 @@ Para um sistema multi-tenant com exigência **Zero-Leak** e **baixo custo de tok
 - `POST /api/v1/ai/command` — texto → resposta + rascunhos.
 - `POST /api/v1/ai/command/confirm` — confirmação explícita de um rascunho.
 - `POST /api/v1/ai/command/transcribe` — áudio → texto via **Groq Whisper** (`whisper-large-v3-turbo`), com a chave da própria clínica, limite de 10 MB e validação de MIME.
-- **Web:** caixa de comando em `/sora-ia` com texto e gravação pelo microfone (`MediaRecorder`).
+- **Web:** caixa de comando em `/major-ia` com texto e gravação pelo microfone (`MediaRecorder`).
 - **Mobile:** aba **Comando** com texto e gravação de voz nativa (`expo-audio`), confirmação de rascunhos e o mesmo RBAC do backend.
 
 #### Metas de implementação
@@ -337,7 +337,7 @@ O módulo financeiro será construído em formato de **Dashboard modular**, sepa
 
 ### Fase 1: Fundação Zero-Leak, Traefik (Proxy/Domínios), RBAC 3 Níveis, Banco Multi-Tenant e Cadastros Base
 - Configuração do monorepo (`services/api`, `apps/web`, `apps/mobile`, `infra/traefik`) e Docker Compose (`traefik`, `postgres`, `redis`, `api`, `web`).
-- Configuração do **Traefik v3** para roteamento de domínios e subdomínios (`api.sora.app`, `app.sora.app`, wildcard `{clinica}.sora.app` e fallback `sora.app/{clinica}`), SSL automático (Let's Encrypt) e middlewares de segurança/Rate Limit.
+- Configuração do **Traefik v3** para roteamento de domínios e subdomínios (`api.major.app`, `app.major.app`, wildcard `{clinica}.major.app` e fallback `major.app/{clinica}`), SSL automático (Let's Encrypt) e middlewares de segurança/Rate Limit.
 - Autenticação JWT + Refresh Token no Redis + Middleware PostgreSQL RLS (`tenant_id`) + RBAC em 3 níveis (`OWNER`, `ADMIN`, `COLLABORATOR`).
 - Cadastro de Empresa (modo simplificado para **MEI** vs. Completo), Usuários e Colaboradores (regras de comissão).
 - Cadastro de Serviços, Pacotes e **Planos de Assinatura** (duração, valor, limites de uso, toggle de valor médio, custo de insumo e sinal).
@@ -359,10 +359,10 @@ O módulo financeiro será construído em formato de **Dashboard modular**, sepa
 - Implementação da opção configurável de Dízimo e Oferta no painel exclusivo do `Dono/Gestor`.
 - Funcionalidade de Exportação Transparente de Dados (Portabilidade em 1 clique exclusiva para o `Dono/Gestor`).
 
-### Fase 5: SORA IA (Copiloto, Atendente WhatsApp & Central de Conversas), Aniversários e Gateway Final
-- **Central de Comando SORA IA (implementada):** agente PydanticAI por clínica com consulta de agenda/disponibilidade, resumo do dia e financeiro por RBAC, além de rascunhos confirmáveis para agendar, reagendar e cancelar. Web com texto + voz (MediaRecorder) e App Mobile com comando por texto.
-- **SORA IA Copiloto no App Mobile (iPhone e Android):** evolução da Central de Comando com voz no app (`expo-audio`) e memória de conversa.
-- **SORA IA Atendente de WhatsApp + Central de Conversas (Estilo Mangomint):** Sessão dedicada com resumo diário de atendimentos da IA, histórico de conversas com clientes, escalonamento para aprovação humana e tela de configuração do nome/persona do agente atendente pelo Admin/Gestor.
+### Fase 5: MAJOR IA (Copiloto, Atendente WhatsApp & Central de Conversas), Aniversários e Gateway Final
+- **Central de Comando MAJOR IA (implementada):** agente PydanticAI por clínica com consulta de agenda/disponibilidade, resumo do dia e financeiro por RBAC, além de rascunhos confirmáveis para agendar, reagendar e cancelar. Web com texto + voz (MediaRecorder) e App Mobile com comando por texto.
+- **MAJOR IA Copiloto no App Mobile (iPhone e Android):** evolução da Central de Comando com voz no app (`expo-audio`) e memória de conversa.
+- **MAJOR IA Atendente de WhatsApp + Central de Conversas (Estilo Mangomint):** Sessão dedicada com resumo diário de atendimentos da IA, histórico de conversas com clientes, escalonamento para aprovação humana e tela de configuração do nome/persona do agente atendente pelo Admin/Gestor.
 - Worker agendado no Redis para identificar aniversariantes 7 dias antes e enviar mensagem com crédito promocional configurável.
 - **Integração do Gateway de Pagamento Real** (plugando o provedor definitivo no `PaymentGatewayPort` para Pix dinâmico, cobrança recorrente dos planos de assinatura e webhooks automáticos).
 

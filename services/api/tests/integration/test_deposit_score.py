@@ -153,7 +153,7 @@ async def test_owner_reads_and_updates_settings(
         "deposit_amount_low_score": None,
         "theme_primary_color": "#4f46e5",
         "locale": "pt-BR",
-        "agent_name": "Sora",
+        "agent_name": "Major",
         "agent_tone": "acolhedor",
         "agent_welcome_message": None,
         "agent_knowledge": None,

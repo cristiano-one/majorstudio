@@ -8,11 +8,11 @@ pytestmark = pytest.mark.security
 
 
 def _configure(monkeypatch: pytest.MonkeyPatch, *, public: str = "") -> None:
-    monkeypatch.setattr(settings, "storage_bucket", "sora-private")
+    monkeypatch.setattr(settings, "storage_bucket", "major-private")
     monkeypatch.setattr(settings, "storage_region", "us-east-1")
     monkeypatch.setattr(settings, "storage_endpoint", "http://seaweedfs:8333")
     monkeypatch.setattr(settings, "storage_public_endpoint", public)
-    monkeypatch.setattr(settings, "storage_access_key_id", "sora_storage")
+    monkeypatch.setattr(settings, "storage_access_key_id", "major_storage")
     monkeypatch.setattr(
         settings,
         "storage_secret_access_key",
@@ -23,7 +23,7 @@ def _configure(monkeypatch: pytest.MonkeyPatch, *, public: str = "") -> None:
 def test_presign_uses_public_endpoint_for_mobile_and_browser(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _configure(monkeypatch, public="https://storage.sora.example/")
+    _configure(monkeypatch, public="https://storage.major.example/")
     storage = S3Storage()
 
     upload = storage.presign_upload(
@@ -37,12 +37,12 @@ def test_presign_uses_public_endpoint_for_mobile_and_browser(
     )
 
     assert upload.startswith(
-        "https://storage.sora.example/sora-private/"
+        "https://storage.major.example/major-private/"
         "tenant/t1/clients/c1/records/r1/a1/foto.jpg?"
     )
     assert upload.count("X-Amz-Signature=") == 1
     assert download.startswith(
-        "https://storage.sora.example/sora-private/"
+        "https://storage.major.example/major-private/"
         "tenant/t1/clients/c1/records/r1/a1/foto.jpg?"
     )
     assert "seaweedfs" not in upload
@@ -56,5 +56,5 @@ def test_presign_falls_back_to_internal_endpoint_when_public_is_empty(
     storage = S3Storage()
     url = storage.presign_download("tenant/t1/arquivo.pdf", 60)
     assert url.startswith(
-        "http://seaweedfs:8333/sora-private/tenant/t1/arquivo.pdf?"
+        "http://seaweedfs:8333/major-private/tenant/t1/arquivo.pdf?"
     )

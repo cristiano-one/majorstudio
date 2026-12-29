@@ -5,7 +5,7 @@ App nativo iOS/Android para colaboradores, administradores e donos da clínica.
 ## O que tem
 
 - login com JWT + refresh token salvo no **SecureStore**;
-- **SORA IA** com comandos por texto e dois modos de voz:
+- **MAJOR IA** com comandos por texto e dois modos de voz:
   - **ditado**: o microfone no campo converte fala em texto, mas não envia;
   - **conversa por voz**: ligação em tempo real com detecção de silêncio,
     resposta falada e interrupção quando a pessoa fala por cima.

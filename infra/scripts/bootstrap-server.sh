@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# Sora — Bootstrap de servidor novo (Ubuntu/Debian)
+# Major — Bootstrap de servidor novo (Ubuntu/Debian)
 # ==============================================================================
 # Instala Docker, swap, firewall, fail2ban, cria usuário de deploy, clona o repo
 # e GERA O .env com senhas alfanuméricas fortes (nunca exibidas no terminal).
 #
 # Uso:
 #   sudo ./infra/scripts/bootstrap-server.sh \
-#     --domain sora.app \
-#     --email admin@sora.app \
-#     --repo git@github.com:minha-org/sora.git
+#     --domain major.app \
+#     --email admin@major.app \
+#     --repo git@github.com:minha-org/major-studio.git
 #
 # Flags:
-#   --domain <dominio>     Domínio base (ex.: sora.app)
+#   --domain <dominio>     Domínio base (ex.: major.app)
 #   --email <email>        E-mail para Let's Encrypt
 #   --repo <url>           URL git do repositório
-#   --path <dir>           Diretório de deploy (padrão: /opt/sora)
-#   --user <nome>          Usuário de deploy (padrão: sora)
+#   --path <dir>           Diretório de deploy (padrão: /opt/major-studio)
+#   --user <nome>          Usuário de deploy (padrão: major)
 #   --ssh-port <porta>     Porta SSH (padrão: 22)
 #   --ghcr-owner <owner>   Owner das imagens no GHCR (padrão: extraído do repo)
 #   --swap-size <size>     Tamanho do swapfile (padrão: 2G)
@@ -35,8 +35,8 @@ source "$SCRIPT_DIR/common.sh"
 DOMAIN="${DOMAIN_BASE:-}"
 ACME_EMAIL="${ACME_EMAIL:-}"
 REPO_URL="${REPO_URL:-}"
-DEPLOY_PATH="${DEPLOY_PATH:-/opt/sora}"
-DEPLOY_USER="${DEPLOY_USER:-sora}"
+DEPLOY_PATH="${DEPLOY_PATH:-/opt/major-studio}"
+DEPLOY_USER="${DEPLOY_USER:-major}"
 SSH_PORT="${SSH_PORT:-22}"
 GHCR_OWNER="${GHCR_OWNER:-}"
 SWAP_SIZE="${SWAP_SIZE:-2G}"
@@ -69,8 +69,8 @@ done
 
 require_root
 
-[ -n "$DOMAIN" ] || die "informe --domain (ex.: sora.app)."
-[ -n "$ACME_EMAIL" ] || die "informe --email (ex.: admin@sora.app)."
+[ -n "$DOMAIN" ] || die "informe --domain (ex.: major.app)."
+[ -n "$ACME_EMAIL" ] || die "informe --email (ex.: admin@major.app)."
 
 # ------------------------------------------------------------------------------
 # Detecção de sistema operacional
@@ -112,7 +112,7 @@ if [ "$ENABLE_SWAP" -eq 1 ]; then
   fi
 fi
 
-cat > /etc/sysctl.d/99-sora.conf <<'EOF'
+cat > /etc/sysctl.d/99-major.conf <<'EOF'
 vm.swappiness=10
 vm.overcommit_memory=1
 EOF
@@ -270,11 +270,11 @@ else
   WEBHOOK_SECRET="$(gen_alnum 48)"
   VERIFY_TOKEN="$(gen_alnum 32)"
   INTERNAL_TOKEN="$(gen_alnum 48)"
-  STORAGE_KEY="sora_storage"
+  STORAGE_KEY="major_storage"
   STORAGE_SECRET="$(gen_alnum 48)"
-  PG_USER="sora"
-  PG_APP_USER="sora_app"
-  PG_DB="sora"
+  PG_USER="major"
+  PG_APP_USER="major_app"
+  PG_DB="major"
 
   umask 077
   ENV_TMP="$(mktemp)"
@@ -286,8 +286,8 @@ DOMAIN_BASE=$DOMAIN
 ACME_EMAIL=$ACME_EMAIL
 CF_DNS_API_TOKEN=
 
-API_IMAGE=ghcr.io/$GHCR_OWNER/sora-api
-WEB_IMAGE=ghcr.io/$GHCR_OWNER/sora-web
+API_IMAGE=ghcr.io/$GHCR_OWNER/major-api
+WEB_IMAGE=ghcr.io/$GHCR_OWNER/major-web
 IMAGE_TAG=latest
 
 POSTGRES_DB=$PG_DB
@@ -295,9 +295,9 @@ POSTGRES_USER=$PG_USER
 POSTGRES_PASSWORD=$PG_PASS
 POSTGRES_APP_USER=$PG_APP_USER
 POSTGRES_APP_PASSWORD=$PG_APP_PASS
-# Conexão runtime do FastAPI: usa role sora_app (NOSUPERUSER + NOBYPASSRLS)
+# Conexão runtime do FastAPI: usa role major_app (NOSUPERUSER + NOBYPASSRLS)
 DATABASE_URL=postgresql+asyncpg://$PG_APP_USER:$PG_APP_PASS@postgres:5432/$PG_DB
-# Conexão de migrations (Alembic DDL): usa owner sora
+# Conexão de migrations (Alembic DDL): usa owner major
 MIGRATION_DATABASE_URL=postgresql+asyncpg://$PG_USER:$PG_PASS@postgres:5432/$PG_DB
 
 REDIS_PASSWORD=$REDIS_PASS
@@ -350,7 +350,7 @@ PAYMENT_WEBHOOK_SECRET=$WEBHOOK_SECRET
 
 # Storage privado self-contained (SeaweedFS interno; bucket criado no startup).
 STORAGE_PROVIDER=s3
-STORAGE_BUCKET=sora-private
+STORAGE_BUCKET=major-private
 STORAGE_REGION=us-east-1
 STORAGE_ENDPOINT=http://seaweedfs:8333
 # Opcional: endpoint do backup no host (vazio = rewrite seaweedfs -> 127.0.0.1).
@@ -393,13 +393,13 @@ fi
 # ------------------------------------------------------------------------------
 if [ "$ENABLE_BACKUP_CRON" -eq 1 ]; then
   log "Instalando cron diário de backup (03:15) e teste mensal de restore..."
-  cat > /etc/cron.d/sora-backup <<EOF
+  cat > /etc/cron.d/major-backup <<EOF
 SHELL=/bin/bash
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-15 3 * * * root cd $DEPLOY_PATH && ./infra/scripts/backup.sh >> /var/log/sora-backup.log 2>&1
-5 4 1-7 * * root [ "\$(date +\%u)" = "7" ] && cd $DEPLOY_PATH && ./infra/scripts/test-restore.sh >> /var/log/sora-test-restore.log 2>&1
+15 3 * * * root cd $DEPLOY_PATH && ./infra/scripts/backup.sh >> /var/log/major-backup.log 2>&1
+5 4 1-7 * * root [ "\$(date +\%u)" = "7" ] && cd $DEPLOY_PATH && ./infra/scripts/test-restore.sh >> /var/log/major-test-restore.log 2>&1
 EOF
-  chmod 644 /etc/cron.d/sora-backup
+  chmod 644 /etc/cron.d/major-backup
 fi
 
 # ------------------------------------------------------------------------------
@@ -413,7 +413,7 @@ cat <<EOF
  Domínio:        $DOMAIN
  Deploy path:    $DEPLOY_PATH
  Usuário:        $DEPLOY_USER
- Imagens GHCR:   ghcr.io/$GHCR_OWNER/sora-{api,web}
+ Imagens GHCR:   ghcr.io/$GHCR_OWNER/major-{api,web}
  Env:            $ENV_PATH (chmod 600)
 
  Próximos passos:
@@ -428,7 +428,7 @@ cat <<EOF
       SMTP_HOST/SMTP_USER/SMTP_PASSWORD (EMAIL_PROVIDER=smtp já ativo)
       WHATSAPP_APP_ID/WHATSAPP_APP_SECRET/WHATSAPP_CONFIG_ID
       SYSTEM_ADMIN_PASSWORD (opcional; necessário p/ console master /sistema)
-      STORAGE_* aponta para o SeaweedFS interno (bucket sora-private criado no startup)
+      STORAGE_* aponta para o SeaweedFS interno (bucket major-private criado no startup)
 
  3. GHCR (se os pacotes forem privados):
       crie um PAT com read:packages e salve em $DEPLOY_PATH/.ghcr-token

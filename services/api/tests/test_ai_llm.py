@@ -24,16 +24,16 @@ def test_extract_urls_and_brazilian_prices() -> None:
 
 
 def test_safe_reply_accepts_grounded_rewrite() -> None:
-    base = "O corte custa R$ 120,00. Agende em https://sora.test/public/demo"
+    base = "O corte custa R$ 120,00. Agende em https://major.test/public/demo"
     candidate = (
         "Nosso corte sai por R$ 120,00. "
-        "Você pode escolher o horário em https://sora.test/public/demo."
+        "Você pode escolher o horário em https://major.test/public/demo."
     )
     assert _safe_reply(intent="prices", base_reply=base, candidate=candidate) == candidate
 
 
 def test_safe_reply_rejects_invented_price_or_link() -> None:
-    base = "O corte custa R$ 120,00. Agende em https://sora.test/public/demo"
+    base = "O corte custa R$ 120,00. Agende em https://major.test/public/demo"
     assert (
         _safe_reply(
             intent="prices",
@@ -69,7 +69,7 @@ def test_safe_reply_rejects_invented_price_or_link() -> None:
 
 
 def test_booking_reply_must_preserve_base_link() -> None:
-    base = "Agende em https://sora.test/public/demo por 20 minutos."
+    base = "Agende em https://major.test/public/demo por 20 minutos."
     assert (
         _safe_reply(
             intent="booking",
@@ -82,7 +82,7 @@ def test_booking_reply_must_preserve_base_link() -> None:
         _safe_reply(
             intent="booking",
             base_reply=base,
-            candidate="Claro! Link: https://sora.test/public/demo",
+            candidate="Claro! Link: https://major.test/public/demo",
         )
         is not None
     )

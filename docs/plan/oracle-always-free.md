@@ -14,7 +14,7 @@ liberação do WhatsApp.
 
 - Prefira **Ampere A1 (aarch64)**: `VM.Standard.A1.Flex`, por exemplo 2–4 OCPU
   e 8–24 GB de RAM (o pool Always Free permite até 4 OCPU / 24 GB).
-- As imagens `sora-api` e `sora-web` são publicadas pelo GitHub Actions em
+- As imagens `major-api` e `major-web` são publicadas pelo GitHub Actions em
   **multi-arquitetura (`linux/amd64` + `linux/arm64`)**. Aguarde o pipeline
   gerar as imagens antes do primeiro deploy.
 - Evite a instância AMD Micro (`VM.Standard.E2.1.Micro`, ~1 GB RAM): a stack
@@ -23,7 +23,7 @@ liberação do WhatsApp.
 - Sistema: Ubuntu 22.04 ou 24.04 (ou Debian).
 - Disco: boot volume de 50 GB já atende a validação; o Always Free permite até
   200 GB de block storage no total. Para produção, considere um block volume
-  separado montado em `/opt/sora/backups` (ver seção 6).
+  separado montado em `/opt/major-studio/backups` (ver seção 6).
 - **Reserve o IP público** (Reserved Public IP) para não mudar o DNS se a
   instância for reiniciada/re criada. Se não reservar, mantenha o TTL do DNS
   baixo (ex.: 300 s) e esteja pronto para atualizar os registros A.
@@ -78,16 +78,16 @@ liberação do WhatsApp.
 sudo ./infra/scripts/bootstrap-server.sh \
   --domain SEU_DOMINIO \
   --email SEU_EMAIL \
-  --repo git@github.com:cristiano-one/sora.git
+  --repo git@github.com:cristiano-one/major-studio.git
 ```
 
 O bootstrap instala Docker/Compose, UFW/fail2ban, swap, `restic`/`rclone`,
-clona o repo em `/opt/sora`, gera segredos (`POSTGRES_*`, `REDIS_*`, `JWT_*`,
+clona o repo em `/opt/major-studio`, gera segredos (`POSTGRES_*`, `REDIS_*`, `JWT_*`,
 `ENCRYPTION_KEY`, `INTERNAL_API_TOKEN`, `STORAGE_*`, `WHATSAPP_VERIFY_TOKEN`),
 cria o template `/root/.restic-env` e instala os crons de **backup diário
 (03:15)** e **teste de restore mensal**.
 
-Depois preencha manualmente em `/opt/sora/.env` (nunca no Git):
+Depois preencha manualmente em `/opt/major-studio/.env` (nunca no Git):
 - `WHATSAPP_APP_ID`, `WHATSAPP_APP_SECRET`, `WHATSAPP_CONFIG_ID` (e confira
   `WHATSAPP_ENABLED=true`, `WHATSAPP_PROVIDER=meta`,
   `WHATSAPP_VERIFY_TOKEN`).
@@ -106,8 +106,8 @@ provisionada, acrescente as variáveis novas obrigatórias (ver
 Se as imagens no GHCR forem privadas, crie um PAT `read:packages` e salve:
 
 ```bash
-install -m 600 /dev/null /opt/sora/.ghcr-token
-sudo nano /opt/sora/.ghcr-token
+install -m 600 /dev/null /opt/major-studio/.ghcr-token
+sudo nano /opt/major-studio/.ghcr-token
 ```
 
 ## 5. Subir a stack
@@ -115,7 +115,7 @@ sudo nano /opt/sora/.ghcr-token
 Via CLI (recomendado para o primeiro deploy):
 
 ```bash
-sudo -u sora bash /opt/sora/infra/scripts/deploy.sh
+sudo -u major bash /opt/major-studio/infra/scripts/deploy.sh
 ```
 
 Ou via Portainer (acesso só por túnel SSH/loopback), com a Stack apontando para
@@ -127,7 +127,7 @@ ou a head atual.
 Valide:
 
 ```bash
-cd /opt/sora
+cd /opt/major-studio
 sudo docker compose --env-file .env -f infra/compose/docker-compose.prod.yml ps
 curl -fsS https://api.SEU_DOMINIO/health
 curl -I https://app.SEU_DOMINIO
@@ -161,15 +161,15 @@ Para ativar o offsite:
 4. Inicialize e valide:
    ```bash
    sudo source /root/.restic-env && restic init
-   sudo -i /opt/sora/infra/scripts/backup.sh
-   sudo -i /opt/sora/infra/scripts/test-restore.sh
+   sudo -i /opt/major-studio/infra/scripts/backup.sh
+   sudo -i /opt/major-studio/infra/scripts/test-restore.sh
    ```
 5. O `test-restore.sh` baixa o último snapshot, restaura o dump em PostgreSQL
    efêmero, valida contagens e confere a presença de `.env`, `infra/` e
    `storage-snapshot`. Faça também uma validação manual de login + download de
    um anexo após o primeiro backup.
 6. Se quiser disco separado para backups locais, monte um block volume em
-   `/opt/sora/backups` (ou ajuste `BACKUP_DIR`); o offsite continua sendo
+   `/opt/major-studio/backups` (ou ajuste `BACKUP_DIR`); o offsite continua sendo
    obrigatório.
 
 Detalhes completos: [`backup.md`](backup.md).

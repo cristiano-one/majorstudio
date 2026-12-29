@@ -855,7 +855,7 @@ async def run_forever(
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Worker de fila assíncrona da Sora (Redis)",
+        description="Worker de fila assíncrona da Major (Redis)",
     )
     parser.add_argument(
         "--once",

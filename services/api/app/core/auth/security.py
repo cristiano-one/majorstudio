@@ -35,7 +35,7 @@ class InvalidTokenError(Exception):
 
 @dataclass(frozen=True)
 class TokenPayload:
-    """Claims validadas de um token Sora."""
+    """Claims validadas de um token Major."""
 
     user_id: uuid.UUID
     tenant_id: uuid.UUID

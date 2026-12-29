@@ -108,8 +108,8 @@ export type BeforeInstallPromptEvent = Event & {
   }>;
 };
 
-type SoraInstallWindow = Window & {
-  __soraInstallPrompt?: BeforeInstallPromptEvent | null;
+type MajorInstallWindow = Window & {
+  __majorInstallPrompt?: BeforeInstallPromptEvent | null;
 };
 
 let deferredInstallPrompt: BeforeInstallPromptEvent | null = null;
@@ -120,7 +120,7 @@ const installPromptListeners = new Set<
 function readGlobalInstallPrompt(): BeforeInstallPromptEvent | null {
   if (typeof window === "undefined") return null;
   try {
-    return (window as SoraInstallWindow).__soraInstallPrompt ?? null;
+    return (window as MajorInstallWindow).__majorInstallPrompt ?? null;
   } catch {
     return null;
   }
@@ -129,7 +129,7 @@ function readGlobalInstallPrompt(): BeforeInstallPromptEvent | null {
 function writeGlobalInstallPrompt(event: BeforeInstallPromptEvent | null) {
   if (typeof window === "undefined") return;
   try {
-    (window as SoraInstallWindow).__soraInstallPrompt = event;
+    (window as MajorInstallWindow).__majorInstallPrompt = event;
   } catch {
     // Ambiente sem acesso ao window global.
   }
@@ -143,7 +143,7 @@ function notifyInstallPrompt(event: BeforeInstallPromptEvent | null) {
 
 /**
  * Captura o `beforeinstallprompt` uma única vez no layout do canal público.
- * O layout raiz também guarda o evento em `window.__soraInstallPrompt` antes da
+ * O layout raiz também guarda o evento em `window.__majorInstallPrompt` antes da
  * hidratação; assim o convite não perde o evento quando só aparece depois
  * (ex.: após confirmar um agendamento).
  */
@@ -172,11 +172,11 @@ export function initInstallPromptCapture(): () => void {
   };
   window.addEventListener("beforeinstallprompt", handlePrompt);
   window.addEventListener("appinstalled", handleInstalled);
-  window.addEventListener("sora:installprompt", handleEarlyEvent);
+  window.addEventListener("major:installprompt", handleEarlyEvent);
   return () => {
     window.removeEventListener("beforeinstallprompt", handlePrompt);
     window.removeEventListener("appinstalled", handleInstalled);
-    window.removeEventListener("sora:installprompt", handleEarlyEvent);
+    window.removeEventListener("major:installprompt", handleEarlyEvent);
   };
 }
 
@@ -199,7 +199,7 @@ export function subscribeInstallPrompt(
 }
 
 export const INSTALL_DISMISS_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-export const INSTALL_DISMISS_KEY = "sora.pwa.install_dismissed";
+export const INSTALL_DISMISS_KEY = "major.pwa.install_dismissed";
 
 export function installDismissStorageKey(slug?: string | null): string {
   const normalized = slug ? normalizeClinicSlug(slug) : null;

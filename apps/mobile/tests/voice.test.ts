@@ -65,7 +65,7 @@ describe("cleanTextForSpeech", () => {
   it("remove markdown, links e emojis", () => {
     const text = `
 **Pronto!** 😊
-- Agende em https://sora.test/a
+- Agende em https://major.test/a
 - Valor R$ 120,00`;
     expect(cleanTextForSpeech(text)).toBe(
       "Pronto! Agende em link Valor reais 120,00",

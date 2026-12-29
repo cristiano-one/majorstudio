@@ -1,6 +1,6 @@
 # Backlog pós-MVP — Referência Mangomint x operação brasileira
 
-> Complementa [`plano-implementacao-mvp-sora.md`](plano-implementacao-mvp-sora.md).
+> Complementa [`plano-implementacao-mvp-major-studio.md`](plano-implementacao-mvp-major-studio.md).
 > Critério: manter apenas o que melhora a operação diária, retenção ou
 > competitividade no Brasil, sem copiar o modelo americano de SMS e preço.
 >
@@ -15,8 +15,8 @@
 | Referência | Situação na Major Studio | Próximo passo |
 | :--- | :--- | :--- |
 | **Agendamento expresso sem senha/app** | ✅ Link mágico + página pública criam o agendamento sem login | Manter e medir conversão |
-| **WhatsApp nativo** | ✅ SORA IA construída em torno do WhatsApp | Plugar Meta Cloud API real |
-| **Recepcionista com IA (texto)** | ✅ SORA determinística, persona, aprovação humana e central | Plugar LLM/PydanticAI real |
+| **WhatsApp nativo** | ✅ MAJOR IA construída em torno do WhatsApp | Plugar Meta Cloud API real |
+| **Recepcionista com IA (texto)** | ✅ MAJOR determinística, persona, aprovação humana e central | Plugar LLM/PydanticAI real |
 | **Interface leve e rápida** | ✅ Agenda em calendário, modais e fluxo reduzido de cliques | Criar meta de cliques para comanda |
 | **Automação de aniversário** | ✅ Crédito 7 dias antes + worker | Integrar ao motor de automações |
 | **Pix** | ✅ Provider mock + adapter | Plugar gateway real |
@@ -111,7 +111,7 @@ O Mangomint atende ligações; no Brasil o WhatsApp continua prioridade, mas voz
 pode entrar depois:
 
 - telefonia + transcrição;
-- mesmas tools da SORA com `RunContext` blindado;
+- mesmas tools da MAJOR com `RunContext` blindado;
 - transferência para humano;
 - consentimento e gravação;
 - fallback quando a confiança for baixa.

@@ -1,4 +1,4 @@
-"""Testes da Central de Comando da SORA IA (PydanticAI + rascunhos)."""
+"""Testes da Central de Comando da MAJOR IA (PydanticAI + rascunhos)."""
 
 from datetime import UTC, date, datetime, time, timedelta
 from types import SimpleNamespace

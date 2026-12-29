@@ -116,7 +116,7 @@ export const darkColors: ThemeColors = {
 /** Paleta padrão (clara) mantida para compatibilidade com testes e módulos puros. */
 export const colors = lightColors;
 
-export const THEME_MODE_STORAGE_KEY = "sora_theme_mode";
+export const THEME_MODE_STORAGE_KEY = "major_theme_mode";
 
 export function isThemeMode(value: string | null | undefined): value is ThemeMode {
   return value === "system" || value === "light" || value === "dark";

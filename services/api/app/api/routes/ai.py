@@ -1,4 +1,4 @@
-"""Endpoints da SORA IA: webhook interno e central de conversas."""
+"""Endpoints da MAJOR IA: webhook interno e central de conversas."""
 
 import json
 import time
@@ -92,7 +92,7 @@ from app.modules.ai.transcription import (
 )
 from app.modules.whatsapp.policy import WhatsAppWindowClosedError
 
-router = APIRouter(prefix="/ai", tags=["sora-ai"])
+router = APIRouter(prefix="/ai", tags=["major-ai"])
 
 _require_manager = require_roles(UserRole.OWNER, UserRole.ADMIN)
 _require_owner = require_roles(UserRole.OWNER)
@@ -310,7 +310,7 @@ async def models_endpoint(
 @router.get(
     "/summary",
     response_model=AiSummaryResponse,
-    summary="Resumo diário da SORA IA",
+    summary="Resumo diário da MAJOR IA",
 )
 async def summary_endpoint(
     day: date | None = Query(default=None, alias="date"),
@@ -575,7 +575,7 @@ async def close_endpoint(
 
 
 # ==============================================================================
-# Central de Comando da SORA IA (voz/texto) — disponível para os 3 níveis
+# Central de Comando da MAJOR IA (voz/texto) — disponível para os 3 níveis
 # ==============================================================================
 
 
@@ -645,7 +645,7 @@ async def command_endpoint(
 @router.post(
     "/command/confirm",
     response_model=AiCommandConfirmResponse,
-    summary="Confirma e executa um rascunho criado pela SORA IA",
+    summary="Confirma e executa um rascunho criado pela MAJOR IA",
 )
 async def confirm_command_endpoint(
     request: Request,

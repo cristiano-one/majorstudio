@@ -7,7 +7,7 @@ const ORIGIN = "http://localhost:3000";
 describe("links em mensagens do chat público", () => {
   it("transforma o link de agendamento em botão e remove a URL do texto", () => {
     const result = parseChatMessage(
-      "Claro! Escolha seu horário neste link seguro: https://app.sora.app/cliente/demo/agendar.",
+      "Claro! Escolha seu horário neste link seguro: https://app.major.app/cliente/demo/agendar.",
       ORIGIN,
     );
 
@@ -48,7 +48,7 @@ describe("links em mensagens do chat público", () => {
 
   it("limpa pontuação final e parênteses do link", () => {
     const result = parseChatMessage(
-      "Agende aqui: (https://app.sora.app/cliente/demo/agendar).",
+      "Agende aqui: (https://app.major.app/cliente/demo/agendar).",
       ORIGIN,
     );
     expect(result.actions).toHaveLength(1);
@@ -59,14 +59,14 @@ describe("links em mensagens do chat público", () => {
   it("rejeita protocolos não http(s)", () => {
     expect(sanitizeChatUrl("javascript:alert(1)")).toBeNull();
     expect(sanitizeChatUrl("data:text/html,oi")).toBeNull();
-    expect(sanitizeChatUrl("https://app.sora.app/cliente/demo")?.pathname).toBe(
+    expect(sanitizeChatUrl("https://app.major.app/cliente/demo")?.pathname).toBe(
       "/cliente/demo",
     );
   });
 
   it("deduplica o mesmo link repetido", () => {
     const result = parseChatMessage(
-      "Link: https://app.sora.app/cliente/demo/agendar e de novo https://app.sora.app/cliente/demo/agendar",
+      "Link: https://app.major.app/cliente/demo/agendar e de novo https://app.major.app/cliente/demo/agendar",
       ORIGIN,
     );
     expect(result.actions).toHaveLength(1);

@@ -1,4 +1,4 @@
-"""Scheduler periódico dos workers da Sora (sem cron externo).
+"""Scheduler periódico dos workers da Major (sem cron externo).
 
 Executa, em ciclos configuráveis, os workers idempotentes de créditos de
 aniversário e automações/CRM. Cada job usa um lock Redis com TTL, liberado em
@@ -271,7 +271,7 @@ async def run_forever(
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Scheduler periódico dos workers da Sora",
+        description="Scheduler periódico dos workers da Major",
     )
     parser.add_argument(
         "--once",

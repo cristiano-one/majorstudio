@@ -3,7 +3,7 @@
 > Vale para **qualquer modelo de IA** que implemente código neste repositório.
 > **Regra de ouro:** nenhuma entrega é "pronta" sem **testes verdes**, incluindo **segurança Zero-Leak**. Se não rodou os testes, **declare isso explicitamente** — nunca afirme que funciona sem evidência.
 
-**Antes de codar:** leia a seção relevante de [`docs/plan/plano-implementacao-mvp-sora.md`](docs/plan/plano-implementacao-mvp-sora.md).
+**Antes de codar:** leia a seção relevante de [`docs/plan/plano-implementacao-mvp-major-studio.md`](docs/plan/plano-implementacao-mvp-major-studio.md).
 
 ---
 
@@ -52,7 +52,7 @@ Toda mudança que toque em **dados, auth, agenda, financeiro, prontuários, IA, 
 - `COLLABORATOR` recebe telefone mascarado (`(11) 9****-1234`).
 - Erros não expõem stack trace, SQL ou nome de tabelas.
 
-### Blindagem da SORA IA (Anti-Prompt Injection)
+### Blindagem da MAJOR IA (Anti-Prompt Injection)
 - Injeções de texto/áudio **não** alteram `tenant_id`, `user_id`, `role` nem o escopo do `RunContext`.
 - Tools só retornam dados da sessão autenticada.
 - Respostas de agenda nunca revelam nome/existência de agendamento de terceiros (`available`, `reason`, `suggested_slots` apenas).

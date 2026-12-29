@@ -1,4 +1,4 @@
-"""Contratos da SORA IA e da central de conversas."""
+"""Contratos da MAJOR IA e da central de conversas."""
 
 from datetime import date, datetime
 from decimal import Decimal
@@ -99,7 +99,7 @@ class AiDraftResponse(BaseModel):
 
 
 class AiCommandRequest(BaseModel):
-    """Comando em texto enviado à SORA IA."""
+    """Comando em texto enviado à MAJOR IA."""
 
     text: str = Field(min_length=1, max_length=2000)
     conversation_id: UUID | None = None
@@ -140,7 +140,7 @@ class AiCommandConfirmResponse(BaseModel):
 
 
 class AiTranscriptionResponse(BaseModel):
-    """Texto transcrito de um áudio enviado à SORA IA."""
+    """Texto transcrito de um áudio enviado à MAJOR IA."""
 
     text: str
 
@@ -155,7 +155,7 @@ class BirthdayItemResponse(BaseModel):
 
 
 class AiSummaryResponse(BaseModel):
-    """Resumo diário da SORA IA."""
+    """Resumo diário da MAJOR IA."""
 
     date: date
     agent_name: str

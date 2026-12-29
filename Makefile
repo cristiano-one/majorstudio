@@ -22,10 +22,10 @@ logs: ## Acompanha logs da infraestrutura local
 validate-infra: ## Valida sintaxe dos scripts Bash e de todos os arquivos Docker Compose
 	@for f in infra/scripts/*.sh infra/postgres/init/*.sh; do bash -n "$$f" && echo "OK bash: $$f"; done
 	@docker compose -f infra/compose/docker-compose.dev.yml config -q && echo "OK compose: dev"
-	@sed 's/^CF_DNS_API_TOKEN=.*/CF_DNS_API_TOKEN=ci-dummy/' infra/.env.prod.example > /tmp/sora-make-prod.env
-	@docker compose --env-file /tmp/sora-make-prod.env -f infra/compose/docker-compose.prod.yml config -q && echo "OK compose: prod"
-	@docker compose --env-file /tmp/sora-make-prod.env -f infra/compose/docker-compose.prod.yml -f infra/compose/docker-compose.tls-dns.yml config -q && echo "OK compose: prod + tls-dns"
-	@rm -f /tmp/sora-make-prod.env
+	@sed 's/^CF_DNS_API_TOKEN=.*/CF_DNS_API_TOKEN=ci-dummy/' infra/.env.prod.example > /tmp/major-make-prod.env
+	@docker compose --env-file /tmp/major-make-prod.env -f infra/compose/docker-compose.prod.yml config -q && echo "OK compose: prod"
+	@docker compose --env-file /tmp/major-make-prod.env -f infra/compose/docker-compose.prod.yml -f infra/compose/docker-compose.tls-dns.yml config -q && echo "OK compose: prod + tls-dns"
+	@rm -f /tmp/major-make-prod.env
 
 lint: ## Executa lint e type-check em todas as camadas existentes
 	@if [ -d services/api/app ]; then cd services/api && ruff check . && mypy app; fi

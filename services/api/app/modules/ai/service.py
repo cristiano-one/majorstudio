@@ -1,4 +1,4 @@
-"""SORA IA determinística: WhatsApp, guardrails e central de conversas."""
+"""MAJOR IA determinística: WhatsApp, guardrails e central de conversas."""
 
 import calendar
 import re
@@ -500,7 +500,7 @@ async def handle_tenant_message(
 
     tenant_settings = await session.get(TenantSettings, tenant_id)
     agent_name = (
-        tenant_settings.agent_name if tenant_settings is not None else "Sora"
+        tenant_settings.agent_name if tenant_settings is not None else "Major"
     )
     intent = "fallback"
 
@@ -785,7 +785,7 @@ async def approve_conversation(
     conversation_id: UUID,
     mask_phone: bool = False,
 ) -> AiConversationDetailResponse:
-    """Aprova a exceção solicitada e devolve a conversa para a SORA IA."""
+    """Aprova a exceção solicitada e devolve a conversa para a MAJOR IA."""
     conversation = await _get_conversation(session, conversation_id)
     if not conversation.needs_approval or (
         conversation.status == ConversationStatus.CLOSED
@@ -1008,7 +1008,7 @@ async def ai_summary(
         agent_name=(
             tenant_settings.agent_name
             if tenant_settings is not None
-            else "Sora"
+            else "Major"
         ),
         open_conversations=int(open_count or 0),
         human_conversations=int(human_count or 0),

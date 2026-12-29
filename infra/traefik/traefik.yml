@@ -41,7 +41,7 @@ providers:
   docker:
     endpoint: unix:///var/run/docker.sock
     exposedByDefault: false
-    network: sora_edge
+    network: major_edge
     watch: true
   file:
     filename: /etc/traefik/dynamic.yml

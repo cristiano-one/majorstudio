@@ -1,5 +1,5 @@
 # ==============================================================================
-# Sora — Exemplo de /root/.restic-env (NUNCA comitar com valores reais)
+# Major — Exemplo de /root/.restic-env (NUNCA comitar com valores reais)
 # ==============================================================================
 # Copie para /root/.restic-env, preencha e proteja:
 #
@@ -21,7 +21,7 @@
 #   AWS S3 ou qualquer endpoint S3-compatible.
 # ==============================================================================
 
-export RESTIC_REPOSITORY="s3:https://CHANGE_ME/bucket/sora-backups"
+export RESTIC_REPOSITORY="s3:https://CHANGE_ME/bucket/major-backups"
 export RESTIC_PASSWORD="CHANGE_ME"
 
 # Credenciais de gravação no bucket de backup (mesmo provider do RESTIC_REPOSITORY)

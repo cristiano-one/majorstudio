@@ -78,7 +78,7 @@ const PHASE_LABEL: Record<
   },
   speaking: {
     key: "voice.phase.speaking",
-    fallback: "SORA IA falando…",
+    fallback: "MAJOR IA falando…",
   },
   error: {
     key: "voice.phase.error",
@@ -585,7 +585,7 @@ export function VoiceConversationModal({
         <View style={styles.header}>
           <View>
             <Text style={styles.kicker}>
-              {t("voice.kicker", "SORA IA · VOZ")}
+              {t("voice.kicker", "MAJOR IA · VOZ")}
             </Text>
             <Text style={styles.title}>
               {t("voice.title", "Conversa por voz")}
@@ -647,7 +647,7 @@ export function VoiceConversationModal({
             <Text style={styles.empty}>
               {t(
                 "voice.empty",
-                "Fale naturalmente. Quando você fizer uma pausa, a SORA IA responde e continua ouvindo.",
+                "Fale naturalmente. Quando você fizer uma pausa, a MAJOR IA responde e continua ouvindo.",
               )}
             </Text>
           ) : (

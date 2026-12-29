@@ -1,4 +1,4 @@
-export type SoraConversationStatus = "OPEN" | "HUMAN" | "CLOSED";
+export type MajorConversationStatus = "OPEN" | "HUMAN" | "CLOSED";
 
 export type WhatsAppSimulationInput = {
   phone: string;
@@ -9,7 +9,7 @@ export type WhatsAppSimulationResult = {
   conversation_id: string;
   reply: string;
   intent: string;
-  status: SoraConversationStatus;
+  status: MajorConversationStatus;
 };
 
 export type BirthdayCredit = {

@@ -112,7 +112,7 @@ def upgrade() -> None:
     op.create_index("ix_users_tenant_id", "users", ["tenant_id"])
 
     # Zero-Leak (Camada 1): RLS habilitada e FORÇADA (owner também é filtrado,
-    # exceto superuser/BYPASSRLS — por isso o runtime usa o role sora_app).
+    # exceto superuser/BYPASSRLS — por isso o runtime usa o role major_app).
     op.execute("ALTER TABLE tenants ENABLE ROW LEVEL SECURITY")
     op.execute("ALTER TABLE tenants FORCE ROW LEVEL SECURITY")
     op.execute(

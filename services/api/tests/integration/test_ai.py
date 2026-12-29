@@ -1,4 +1,4 @@
-"""Testes da SORA IA: webhook, guardrails, central e isolamento."""
+"""Testes da MAJOR IA: webhook, guardrails, central e isolamento."""
 
 from datetime import datetime, time, timedelta
 from uuid import uuid4
@@ -165,7 +165,7 @@ async def test_webhook_greeting_and_booking_link(
         text="Olá",
     )
     assert greeting.status_code == 200, greeting.text
-    assert "Sora" in greeting.json()["reply"]
+    assert "Major" in greeting.json()["reply"]
     assert greeting.json()["intent"] == "greeting"
 
     booking = await _webhook(
@@ -379,7 +379,7 @@ async def test_summary_and_upcoming_birthdays(
 
     assert response.status_code == 200, response.text
     body = response.json()
-    assert body["agent_name"] == "Sora"
+    assert body["agent_name"] == "Major"
     assert body["open_conversations"] >= 1
     assert body["messages_today"] >= 2
     birthdays = {item["client_id"]: item for item in body["birthdays"]}

@@ -40,7 +40,7 @@ describe("presets de perfil de negócio", () => {
       expect(capabilities.cash_register).toBe(true);
       expect(capabilities.commissions).toBe(true);
       expect(capabilities.payroll).toBe(true);
-      expect(capabilities.sora_ai).toBe(true);
+      expect(capabilities.major_ai).toBe(true);
       expect(capabilities.automations).toBe(true);
       expect(capabilities.payments).toBe(true);
       expect(capabilities.public_booking).toBe(true);
@@ -53,7 +53,7 @@ describe("presets de perfil de negócio", () => {
       expect(capabilities.packages).toBe(true);
       expect(capabilities.subscriptions).toBe(true);
       expect(capabilities.inventory).toBe(true);
-      expect(capabilities.sora_ai).toBe(true);
+      expect(capabilities.major_ai).toBe(true);
     }
   });
 

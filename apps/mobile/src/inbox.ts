@@ -95,7 +95,7 @@ export function conversationStatusLabel(
   if (conversation.status === "CLOSED") {
     return translate(locale, "inbox.status.closed", "Encerrada");
   }
-  return translate(locale, "brand.name", "SORA IA");
+  return translate(locale, "brand.name", "MAJOR IA");
 }
 
 export function conversationStatusTone(

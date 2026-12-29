@@ -14,7 +14,7 @@ describe("biometric rules", () => {
     expect(biometricTypeLabel([1, 2])).toBe("Face ID");
     expect(biometricTypeLabel([3])).toBe("Íris");
     expect(biometricTypeLabel([])).toBe("Biometria");
-    expect(BIOMETRIC_ENABLED_STORAGE_KEY).toBe("sora_biometric_enabled");
+    expect(BIOMETRIC_ENABLED_STORAGE_KEY).toBe("major_biometric_enabled");
   });
 
   it("bloqueia sessão com tokens e preferência ativa mesmo sem biometria disponível", () => {

@@ -1,6 +1,6 @@
 # Execução — Fase 3: Front-end Web, Design System e Painel
 
-> Complementa o roadmap do [`plano-implementacao-mvp-sora.md`](plano-implementacao-mvp-sora.md)
+> Complementa o roadmap do [`plano-implementacao-mvp-major-studio.md`](plano-implementacao-mvp-major-studio.md)
 > e a [`execucao-fase-2.md`](execucao-fase-2.md) (concluída).
 
 ## Estado
@@ -37,9 +37,9 @@
   - tema primário do tenant aplicado ao app para gestores.
   - validação: lint, `tsc --noEmit`, 5 testes e bundle Android via
     `expo export`.
-- [x] **Passo 5 — Financeiro (Fase 4) e SORA IA (Fase 5)**.
+- [x] **Passo 5 — Financeiro (Fase 4) e MAJOR IA (Fase 5)**.
   - `/financeiro/*` completo, incluindo folha/pró-labore e dízimo/oferta.
-  - `/sora-ia` com tags, filtros, aprovação de exceções e persona configurável.
+  - `/major-ia` com tags, filtros, aprovação de exceções e persona configurável.
   - créditos de aniversário aplicáveis no prontuário.
   - cadastro público, recuperação de senha e convite por e-mail.
   - agenda com confirmação, conclusão, falta e reagendamento.
@@ -51,7 +51,7 @@
     `SYSTEM_ADMIN_PASSWORD`; o prontuário aparece só nos perfis clínicos.
   - cadastro público permite escolher o perfil já na compra e o master pode
     ajustar depois.
-  - Configurações separadas em Aparência, Agenda & score, Agente SORA IA,
+  - Configurações separadas em Aparência, Agenda & score, Agente MAJOR IA,
     Financeiro, Automações e Dados & LGPD.
   - comanda digital com itens, desconto, crédito, pagamento, caixa/DRE,
     comissão e NFS-e mock.

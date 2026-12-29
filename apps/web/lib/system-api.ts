@@ -10,7 +10,7 @@ export type SystemTenant = {
   created_at: string;
 };
 
-const TOKEN_KEY = "sora-system-token";
+const TOKEN_KEY = "major-system-token";
 
 export function getSystemToken(): string | null {
   if (typeof window === "undefined") return null;

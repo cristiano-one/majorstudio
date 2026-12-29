@@ -38,7 +38,7 @@ def upgrade() -> None:
         sa.Column(
             "agent_name",
             sa.String(length=100),
-            server_default=sa.text("'Sora'"),
+            server_default=sa.text("'Major'"),
             nullable=False,
         ),
         sa.Column(

@@ -1,4 +1,4 @@
-# SORA IA com Groq
+# MAJOR IA com Groq
 
 > O provedor é configurado **por clínica** em `/configuracoes/agente`.
 > A chave é cifrada no banco e nunca retornada pela API.
@@ -46,7 +46,7 @@ profissional.
 2. Crie uma API key (`gsk_...`).
 3. Guarde a chave; ela não é exibida novamente.
 
-## 2. Configurar na Sora
+## 2. Configurar na Major
 
 1. Entre como `OWNER`.
 2. Abra `/configuracoes/agente`.
@@ -63,7 +63,7 @@ aparece na resposta nem nos logs.
 
 ## 3. Testar sem WhatsApp
 
-Use o simulador em `/sora-ia`:
+Use o simulador em `/major-ia`:
 
 - `Oi` → saudação;
 - `Quais os preços?` → catálogo;
@@ -96,7 +96,7 @@ Continuam 100% determinísticos:
   A clínica deve ter base legal e, em produção, avaliar o DPA da Groq.
 - O prompt proíbe revelar regras internas, tokens ou dados de outras clínicas.
 - O link mágico de agendamento não é enviado à Groq: a LLM recebe o marcador
-  `{{BOOKING_LINK}}` e a Sora substitui pelo link real depois.
+  `{{BOOKING_LINK}}` e a Major substitui pelo link real depois.
 - Se a Groq falhar, expirar ou estourar o timeout (3,5s), a resposta
   determinística é usada e o atendimento não para.
 - Links e preços gerados pela LLM são validados contra a resposta base.

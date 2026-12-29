@@ -742,7 +742,7 @@ async def test_partner_summary_statement_csv_and_audit(
     assert content_type.startswith("text/csv")
     assert "charset=utf-8" in content_type
     filename = (
-        f"sora-repasse-{partner['id']}-"
+        f"major-repasse-{partner['id']}-"
         f"{APPT_DAY.isoformat()}-{APPT_DAY.isoformat()}.csv"
     )
     disposition = exported.headers["content-disposition"]

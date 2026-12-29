@@ -31,7 +31,7 @@ import {
 
 export type Locale = "pt-BR" | "en-US" | "es-ES";
 
-export const LOCALE_STORAGE_KEY = "sora.locale";
+export const LOCALE_STORAGE_KEY = "major.locale";
 export const DEFAULT_LOCALE: Locale = "pt-BR";
 
 export const LOCALES: { code: Locale; label: string; shortLabel: string }[] = [
@@ -97,11 +97,11 @@ const ptBR: Record<string, string> = {
   "nav.financeiro.folha": "Folha & pró-labore",
   "nav.financeiro.dizimo": "Dízimo & oferta",
   "nav.financeiro.vendas": "Vendas",
-  "nav.sora-ia": "SORA IA",
+  "nav.major-ia": "MAJOR IA",
   "nav.configuracoes": "Configurações",
   "nav.configuracoes.aparencia": "Aparência",
   "nav.configuracoes.agenda": "Agenda & score",
-  "nav.configuracoes.agente": "Agente SORA IA",
+  "nav.configuracoes.agente": "Agente MAJOR IA",
   "nav.configuracoes.whatsapp": "WhatsApp",
   "nav.configuracoes.financeiro": "Financeiro",
   "nav.configuracoes.automacoes": "Automações",
@@ -331,11 +331,11 @@ const enUS: Record<string, string> = {
   "nav.financeiro.folha": "Payroll",
   "nav.financeiro.dizimo": "Tithe & offering",
   "nav.financeiro.vendas": "Sales",
-  "nav.sora-ia": "SORA AI",
+  "nav.major-ia": "MAJOR AI",
   "nav.configuracoes": "Settings",
   "nav.configuracoes.aparencia": "Appearance",
   "nav.configuracoes.agenda": "Schedule & score",
-  "nav.configuracoes.agente": "SORA AI agent",
+  "nav.configuracoes.agente": "MAJOR AI agent",
   "nav.configuracoes.whatsapp": "WhatsApp",
   "nav.configuracoes.financeiro": "Finance",
   "nav.configuracoes.automacoes": "Automations",
@@ -563,11 +563,11 @@ const esES: Record<string, string> = {
   "nav.financeiro.folha": "Nómina",
   "nav.financeiro.dizimo": "Diezmo y ofrenda",
   "nav.financeiro.vendas": "Ventas",
-  "nav.sora-ia": "SORA IA",
+  "nav.major-ia": "MAJOR IA",
   "nav.configuracoes": "Configuración",
   "nav.configuracoes.aparencia": "Apariencia",
   "nav.configuracoes.agenda": "Agenda y puntuación",
-  "nav.configuracoes.agente": "Agente SORA IA",
+  "nav.configuracoes.agente": "Agente MAJOR IA",
   "nav.configuracoes.whatsapp": "WhatsApp",
   "nav.configuracoes.financeiro": "Finanzas",
   "nav.configuracoes.automacoes": "Automatizaciones",

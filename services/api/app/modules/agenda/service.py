@@ -136,7 +136,7 @@ async def _resolve_service(session: AsyncSession, service_id: UUID) -> Service:
 
 
 async def eligible_collaborators(session: AsyncSession) -> list[User]:
-    """Colaboradores ativos do tenant (regra única para agenda e SORA IA)."""
+    """Colaboradores ativos do tenant (regra única para agenda e MAJOR IA)."""
     return list(
         (
             await session.scalars(

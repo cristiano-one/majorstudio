@@ -1,6 +1,6 @@
 # Execução — Fase 2: Motor de Agenda, Link Mágico, Assinaturas e Sinal
 
-> Complementa o roadmap do [`plano-implementacao-mvp-sora.md`](plano-implementacao-mvp-sora.md)
+> Complementa o roadmap do [`plano-implementacao-mvp-major-studio.md`](plano-implementacao-mvp-major-studio.md)
 > e a [`execucao-fase-1.md`](execucao-fase-1.md) (concluída).
 
 ## Estado

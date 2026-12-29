@@ -1,7 +1,7 @@
 # ==============================================================================
-# Sora — Overlay de TLS WILDCARD via DNS Challenge (Cloudflare)
+# Major — Overlay de TLS WILDCARD via DNS Challenge (Cloudflare)
 # ==============================================================================
-# Necessário apenas para servir clínicas em subdomínios: {clinica}.sora.app
+# Necessário apenas para servir clínicas em subdomínios: {clinica}.major.app
 # (HTTP-01 não emite certificado wildcard).
 #
 # Uso:
@@ -26,12 +26,12 @@ services:
   web:
     labels:
       # Router de subdomínio por tenant. Prioridade menor que app/api.
-      traefik.http.routers.sora-tenant.rule: HostRegexp(`^[a-z0-9-]+[.]${DOMAIN_BASE}$$`)
-      traefik.http.routers.sora-tenant.entrypoints: websecure
-      traefik.http.routers.sora-tenant.priority: "10"
-      traefik.http.routers.sora-tenant.tls: "true"
-      traefik.http.routers.sora-tenant.tls.certresolver: ledns
-      traefik.http.routers.sora-tenant.tls.domains[0].main: ${DOMAIN_BASE}
-      traefik.http.routers.sora-tenant.tls.domains[0].sans: "*.${DOMAIN_BASE}"
-      traefik.http.routers.sora-tenant.middlewares: sec-headers@file,compress@file,web-rate-limit@file
-      traefik.http.routers.sora-tenant.service: sora-web
+      traefik.http.routers.major-tenant.rule: HostRegexp(`^[a-z0-9-]+[.]${DOMAIN_BASE}$$`)
+      traefik.http.routers.major-tenant.entrypoints: websecure
+      traefik.http.routers.major-tenant.priority: "10"
+      traefik.http.routers.major-tenant.tls: "true"
+      traefik.http.routers.major-tenant.tls.certresolver: ledns
+      traefik.http.routers.major-tenant.tls.domains[0].main: ${DOMAIN_BASE}
+      traefik.http.routers.major-tenant.tls.domains[0].sans: "*.${DOMAIN_BASE}"
+      traefik.http.routers.major-tenant.middlewares: sec-headers@file,compress@file,web-rate-limit@file
+      traefik.http.routers.major-tenant.service: major-web
