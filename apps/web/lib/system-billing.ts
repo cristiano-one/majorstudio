@@ -108,6 +108,7 @@ export function isBillingStatus(value: string): value is SystemBillingStatus {
 }
 
 export function billingStatusLabelKey(status: string): string {
+  if (status === "UNCONFIGURED") return "system.billing.status.UNCONFIGURED";
   return isBillingStatus(status)
     ? `system.billing.status.${status}`
     : "system.billing.status.UNKNOWN";
@@ -122,6 +123,7 @@ export function billingStatusPillClass(status: string): string {
     case "BLOCKED":
       return "pill pill-blocked";
     case "CANCELED":
+    case "UNCONFIGURED":
       return "pill pill-muted";
     default:
       return "pill pill-muted";

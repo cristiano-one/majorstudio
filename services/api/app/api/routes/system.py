@@ -36,6 +36,7 @@ from app.models import (
 from app.modules.billing.service import (
     DEFAULT_DUE_DAY,
     DEFAULT_GRACE_DAYS,
+    UNSET,
     BillingValidationError,
     block_tenant_billing,
     cancel_tenant_billing,
@@ -79,9 +80,12 @@ def _default_billing_response() -> SystemTenantBillingResponse:
         plan_name="",
         monthly_price=Decimal("0.00"),
         due_day=DEFAULT_DUE_DAY,
+        closing_day=None,
         grace_days=DEFAULT_GRACE_DAYS,
         paid_until=None,
         access_override_until=None,
+        contract_started_on=None,
+        contract_ends_on=None,
         status=TenantBillingStatus.ACTIVE,
         blocked_at=None,
         blocked_reason=None,
@@ -272,6 +276,7 @@ async def update_tenant_billing_endpoint(
 ) -> SystemTenantResponse:
     tenant = await _get_tenant_or_404(session, tenant_id)
     try:
+        fields_set = body.model_fields_set
         billing = await update_tenant_billing(
             session,
             tenant,
@@ -280,6 +285,17 @@ async def update_tenant_billing_endpoint(
             due_day=body.due_day,
             grace_days=body.grace_days,
             paid_until=body.paid_until,
+            closing_day=(
+                body.closing_day if "closing_day" in fields_set else UNSET
+            ),
+            contract_started_on=(
+                body.contract_started_on
+                if "contract_started_on" in fields_set
+                else UNSET
+            ),
+            contract_ends_on=(
+                body.contract_ends_on if "contract_ends_on" in fields_set else UNSET
+            ),
         )
     except BillingValidationError as exc:
         await session.rollback()
@@ -296,10 +312,21 @@ async def update_tenant_billing_endpoint(
             "plan_name": billing.plan_name,
             "monthly_price": str(billing.monthly_price),
             "due_day": billing.due_day,
+            "closing_day": billing.closing_day,
             "grace_days": billing.grace_days,
             "paid_until": (
                 billing.paid_until.isoformat()
                 if billing.paid_until is not None
+                else None
+            ),
+            "contract_started_on": (
+                billing.contract_started_on.isoformat()
+                if billing.contract_started_on is not None
+                else None
+            ),
+            "contract_ends_on": (
+                billing.contract_ends_on.isoformat()
+                if billing.contract_ends_on is not None
                 else None
             ),
             "status": billing.status.value,

@@ -29,6 +29,7 @@ import {
   unblockSystemTenant,
   updateSystemBilling,
   updateSystemProfile,
+  type SystemBillingEffectiveStatus,
   type SystemPayment,
   type SystemPaymentMethod,
   type SystemTenant,
@@ -51,6 +52,7 @@ import {
 
 type SystemTenantCardProps = {
   tenant: SystemTenant;
+  effectiveStatus?: SystemBillingEffectiveStatus;
   onTenantUpdated: (tenant: SystemTenant) => void;
   onReloadTenants: () => Promise<void>;
   onNotice: (message: string | null) => void;
@@ -79,6 +81,7 @@ function formatDateValue(value: string): string {
 
 export function SystemTenantCard({
   tenant,
+  effectiveStatus,
   onTenantUpdated,
   onReloadTenants,
   onNotice,
@@ -86,6 +89,7 @@ export function SystemTenantCard({
 }: SystemTenantCardProps) {
   const { t } = useI18n();
   const { billing } = tenant;
+  const status = effectiveStatus ?? billing.status;
 
   const [pending, setPending] = useState<PendingAction>(null);
   const [profileDraft, setProfileDraft] = useState<BusinessProfile>(
@@ -97,8 +101,17 @@ export function SystemTenantCard({
     moneyToDecimalInput(billing.monthly_price),
   );
   const [dueDay, setDueDay] = useState(String(billing.due_day));
+  const [closingDay, setClosingDay] = useState(
+    billing.closing_day ? String(billing.closing_day) : "",
+  );
   const [graceDays, setGraceDays] = useState(String(billing.grace_days));
   const [paidUntil, setPaidUntil] = useState(billing.paid_until ?? "");
+  const [contractStartedOn, setContractStartedOn] = useState(
+    billing.contract_started_on ?? "",
+  );
+  const [contractEndsOn, setContractEndsOn] = useState(
+    billing.contract_ends_on ?? "",
+  );
 
   const [paymentAmount, setPaymentAmount] = useState("");
   const [paymentDate, setPaymentDate] = useState("");
@@ -126,22 +139,31 @@ export function SystemTenantCard({
     plan_name: serverPlanName,
     monthly_price: serverMonthlyPrice,
     due_day: serverDueDay,
+    closing_day: serverClosingDay,
     grace_days: serverGraceDays,
     paid_until: serverPaidUntil,
+    contract_started_on: serverContractStartedOn,
+    contract_ends_on: serverContractEndsOn,
   } = billing;
 
   useEffect(() => {
     setPlanName(serverPlanName);
     setMonthlyPrice(moneyToDecimalInput(serverMonthlyPrice));
     setDueDay(String(serverDueDay));
+    setClosingDay(serverClosingDay ? String(serverClosingDay) : "");
     setGraceDays(String(serverGraceDays));
     setPaidUntil(serverPaidUntil ?? "");
+    setContractStartedOn(serverContractStartedOn ?? "");
+    setContractEndsOn(serverContractEndsOn ?? "");
   }, [
     serverPlanName,
     serverMonthlyPrice,
     serverDueDay,
+    serverClosingDay,
     serverGraceDays,
     serverPaidUntil,
+    serverContractStartedOn,
+    serverContractEndsOn,
   ]);
 
   useEffect(() => {
@@ -154,8 +176,8 @@ export function SystemTenantCard({
   );
 
   const busy = pending !== null;
-  const blocked = isBillingBlocked(billing.status);
-  const canceled = isBillingCanceled(billing.status);
+  const blocked = isBillingBlocked(status);
+  const canceled = isBillingCanceled(status);
   const inactive = !tenant.is_active && !blocked && !canceled;
   const canUnblock = blocked;
   const canReactivate = canceled || inactive;
@@ -242,6 +264,34 @@ export function SystemTenantCard({
           throw new Error(t("system.billing.invalidDate"));
         }
       }
+      let normalizedClosingDay: number | null = null;
+      if (closingDay.trim()) {
+        normalizedClosingDay = parseBillingNumber(closingDay, 1, 31);
+        if (normalizedClosingDay === null) {
+          throw new Error(t("system.billing.invalidClosingDay"));
+        }
+      }
+      let normalizedContractStartedOn: string | null = null;
+      if (contractStartedOn.trim()) {
+        normalizedContractStartedOn = parseIsoDateInput(contractStartedOn);
+        if (normalizedContractStartedOn === null) {
+          throw new Error(t("system.billing.invalidDate"));
+        }
+      }
+      let normalizedContractEndsOn: string | null = null;
+      if (contractEndsOn.trim()) {
+        normalizedContractEndsOn = parseIsoDateInput(contractEndsOn);
+        if (normalizedContractEndsOn === null) {
+          throw new Error(t("system.billing.invalidDate"));
+        }
+      }
+      if (
+        normalizedContractStartedOn &&
+        normalizedContractEndsOn &&
+        normalizedContractEndsOn < normalizedContractStartedOn
+      ) {
+        throw new Error(t("system.billing.invalidContractRange"));
+      }
 
       const updated = await updateSystemBilling(tenant.id, {
         plan_name: trimmedPlanName,
@@ -249,13 +299,23 @@ export function SystemTenantCard({
         due_day: parsedDueDay,
         grace_days: parsedGraceDays,
         paid_until: normalizedPaidUntil,
+        closing_day: normalizedClosingDay,
+        contract_started_on: normalizedContractStartedOn,
+        contract_ends_on: normalizedContractEndsOn,
       });
       onTenantUpdated(updated);
       setPlanName(updated.billing.plan_name);
       setMonthlyPrice(moneyToDecimalInput(updated.billing.monthly_price));
       setDueDay(String(updated.billing.due_day));
+      setClosingDay(
+        updated.billing.closing_day
+          ? String(updated.billing.closing_day)
+          : "",
+      );
       setGraceDays(String(updated.billing.grace_days));
       setPaidUntil(updated.billing.paid_until ?? "");
+      setContractStartedOn(updated.billing.contract_started_on ?? "");
+      setContractEndsOn(updated.billing.contract_ends_on ?? "");
       onNotice(
         t("system.billing.billingUpdated", { name: tenant.name }),
       );
@@ -446,8 +506,8 @@ export function SystemTenantCard({
           </span>
         </div>
         <div className="system-tenant-status">
-          <span className={billingStatusPillClass(billing.status)}>
-            {t(billingStatusLabelKey(billing.status), undefined, billing.status)}
+          <span className={billingStatusPillClass(status)}>
+            {t(billingStatusLabelKey(status), undefined, status)}
           </span>
           {inactive ? (
             <span className="pill pill-blocked">
@@ -545,6 +605,14 @@ export function SystemTenantCard({
             <dd>{billing.due_day}</dd>
           </div>
           <div>
+            <dt>{t("system.billing.closingDay")}</dt>
+            <dd>
+              {billing.closing_day
+                ? billing.closing_day
+                : t("system.billing.notInformed")}
+            </dd>
+          </div>
+          <div>
             <dt>{t("system.billing.graceDays")}</dt>
             <dd>{billing.grace_days}</dd>
           </div>
@@ -554,6 +622,22 @@ export function SystemTenantCard({
               {billing.paid_until
                 ? formatDateValue(billing.paid_until)
                 : t("system.billing.paidUntilNone")}
+            </dd>
+          </div>
+          <div>
+            <dt>{t("system.billing.contractStartedOn")}</dt>
+            <dd>
+              {billing.contract_started_on
+                ? formatDateValue(billing.contract_started_on)
+                : t("system.billing.notInformed")}
+            </dd>
+          </div>
+          <div>
+            <dt>{t("system.billing.contractEndsOn")}</dt>
+            <dd>
+              {billing.contract_ends_on
+                ? formatDateValue(billing.contract_ends_on)
+                : t("system.billing.notInformed")}
             </dd>
           </div>
           {billing.access_override_until ? (
@@ -628,6 +712,21 @@ export function SystemTenantCard({
                 />
               </div>
               <div className="field">
+                <label htmlFor={`billing-closing-${tenant.id}`}>
+                  {t("system.billing.closingDay")}
+                </label>
+                <input
+                  id={`billing-closing-${tenant.id}`}
+                  type="number"
+                  min={1}
+                  max={31}
+                  step={1}
+                  value={closingDay}
+                  onChange={(event) => setClosingDay(event.target.value)}
+                  placeholder={t("system.billing.closingDayPlaceholder")}
+                />
+              </div>
+              <div className="field">
                 <label htmlFor={`billing-grace-${tenant.id}`}>
                   {t("system.billing.graceDays")}
                 </label>
@@ -651,6 +750,30 @@ export function SystemTenantCard({
                   type="date"
                   value={paidUntil}
                   onChange={(event) => setPaidUntil(event.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor={`billing-contract-start-${tenant.id}`}>
+                  {t("system.billing.contractStartedOn")}
+                </label>
+                <input
+                  id={`billing-contract-start-${tenant.id}`}
+                  type="date"
+                  value={contractStartedOn}
+                  onChange={(event) =>
+                    setContractStartedOn(event.target.value)
+                  }
+                />
+              </div>
+              <div className="field">
+                <label htmlFor={`billing-contract-end-${tenant.id}`}>
+                  {t("system.billing.contractEndsOn")}
+                </label>
+                <input
+                  id={`billing-contract-end-${tenant.id}`}
+                  type="date"
+                  value={contractEndsOn}
+                  onChange={(event) => setContractEndsOn(event.target.value)}
                 />
               </div>
             </div>

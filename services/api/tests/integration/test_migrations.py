@@ -1,7 +1,8 @@
 """Valida migrations Alembic (upgrade e downgrade) em um banco isolado."""
 
 import asyncio
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
+from decimal import Decimal
 from pathlib import Path
 from uuid import uuid4
 
@@ -397,6 +398,178 @@ def test_tenant_billing_migration_backfills_and_enforces_rls(
         asyncio.run(assert_after_upgrade())
         command.downgrade(config, "0048_whatsapp_consent_optout")
         asyncio.run(assert_after_downgrade())
+    finally:
+        asyncio.run(_drop_database(owner_url))
+
+
+def test_billing_contract_fields_migration_upgrade_and_downgrade(
+    database_urls,
+) -> None:
+    owner_url = database_urls["owner"]
+    asyncio.run(_create_database(owner_url))
+    migration_url = make_url(owner_url).set(database=MIGRATION_DB_NAME)
+    config = Config(str(API_DIR / "alembic.ini"))
+    config.set_main_option("script_location", str(API_DIR / "migrations"))
+    config.set_main_option(
+        "sqlalchemy.url",
+        migration_url.render_as_string(hide_password=False),
+    )
+    tenant_id = uuid4()
+    expected_columns = {
+        "closing_day": ("integer", "YES"),
+        "contract_started_on": ("date", "YES"),
+        "contract_ends_on": ("date", "YES"),
+    }
+    expected_constraints = {
+        "ck_tenant_billing_closing_day",
+        "ck_tenant_billing_contract_dates",
+    }
+
+    async def seed_before_upgrade() -> None:
+        connection = await _connect(owner_url, database=MIGRATION_DB_NAME)
+        try:
+            await connection.execute(
+                "INSERT INTO tenants (id, name, slug) VALUES ($1, $2, $3)",
+                tenant_id,
+                "Tenant Contrato",
+                f"contrato-{tenant_id.hex[:8]}",
+            )
+            await connection.execute(
+                "INSERT INTO tenant_billing "
+                "(tenant_id, plan_name, monthly_price, due_day, grace_days) "
+                "VALUES ($1, $2, $3, $4, $5)",
+                tenant_id,
+                "Plano Contrato",
+                Decimal("199.90"),
+                10,
+                7,
+            )
+        finally:
+            await connection.close()
+
+    async def assert_after_upgrade() -> None:
+        connection = await _connect(owner_url, database=MIGRATION_DB_NAME)
+        try:
+            columns = await connection.fetch(
+                "SELECT column_name, data_type, is_nullable "
+                "FROM information_schema.columns "
+                "WHERE table_name = 'tenant_billing' "
+                "AND column_name = ANY($1::text[]) "
+                "ORDER BY column_name",
+                list(expected_columns),
+            )
+            constraints = await connection.fetch(
+                "SELECT conname, pg_get_constraintdef(oid) AS definition "
+                "FROM pg_constraint "
+                "WHERE conrelid = 'public.tenant_billing'::regclass "
+                "AND contype = 'c' AND conname = ANY($1::text[])",
+                list(expected_constraints),
+            )
+            await connection.execute(
+                "UPDATE tenant_billing SET closing_day = 10, "
+                "contract_started_on = $2::date, contract_ends_on = $3::date "
+                "WHERE tenant_id = $1",
+                tenant_id,
+                date(2026, 1, 1),
+                date(2026, 12, 31),
+            )
+            saved = await connection.fetchrow(
+                "SELECT closing_day, contract_started_on, contract_ends_on "
+                "FROM tenant_billing WHERE tenant_id = $1",
+                tenant_id,
+            )
+            invalid_closing_day = False
+            try:
+                await connection.execute(
+                    "UPDATE tenant_billing SET closing_day = 32 "
+                    "WHERE tenant_id = $1",
+                    tenant_id,
+                )
+            except asyncpg.CheckViolationError:
+                invalid_closing_day = True
+            invalid_contract_dates = False
+            try:
+                await connection.execute(
+                    "UPDATE tenant_billing SET contract_ends_on = $2::date "
+                    "WHERE tenant_id = $1",
+                    tenant_id,
+                    date(2025, 12, 31),
+                )
+            except asyncpg.CheckViolationError:
+                invalid_contract_dates = True
+            cleared = await connection.fetchrow(
+                "UPDATE tenant_billing SET closing_day = NULL, "
+                "contract_started_on = NULL, contract_ends_on = NULL "
+                "WHERE tenant_id = $1 "
+                "RETURNING closing_day, contract_started_on, contract_ends_on",
+                tenant_id,
+            )
+        finally:
+            await connection.close()
+        assert {
+            str(row["column_name"]): (
+                str(row["data_type"]),
+                str(row["is_nullable"]),
+            )
+            for row in columns
+        } == expected_columns
+        definitions = {
+            str(row["conname"]): str(row["definition"]) for row in constraints
+        }
+        assert set(definitions) == expected_constraints
+        assert "closing_day" in definitions["ck_tenant_billing_closing_day"]
+        assert "contract_ends_on" in definitions["ck_tenant_billing_contract_dates"]
+        assert "contract_started_on" in definitions["ck_tenant_billing_contract_dates"]
+        assert saved is not None
+        assert saved["closing_day"] == 10
+        assert saved["contract_started_on"] == date(2026, 1, 1)
+        assert saved["contract_ends_on"] == date(2026, 12, 31)
+        assert invalid_closing_day is True
+        assert invalid_contract_dates is True
+        assert cleared is not None
+        assert cleared["closing_day"] is None
+        assert cleared["contract_started_on"] is None
+        assert cleared["contract_ends_on"] is None
+
+    async def assert_after_downgrade() -> None:
+        connection = await _connect(owner_url, database=MIGRATION_DB_NAME)
+        try:
+            columns = await connection.fetch(
+                "SELECT column_name FROM information_schema.columns "
+                "WHERE table_name = 'tenant_billing' "
+                "AND column_name = ANY($1::text[])",
+                list(expected_columns),
+            )
+            constraints = await connection.fetch(
+                "SELECT conname FROM pg_constraint "
+                "WHERE conrelid = 'public.tenant_billing'::regclass "
+                "AND conname = ANY($1::text[])",
+                list(expected_constraints),
+            )
+            row = await connection.fetchrow(
+                "SELECT plan_name, monthly_price, due_day, grace_days "
+                "FROM tenant_billing WHERE tenant_id = $1",
+                tenant_id,
+            )
+        finally:
+            await connection.close()
+        assert [dict(item) for item in columns] == []
+        assert [dict(item) for item in constraints] == []
+        assert row is not None
+        assert row["plan_name"] == "Plano Contrato"
+        assert str(row["monthly_price"]) == "199.90"
+        assert row["due_day"] == 10
+        assert row["grace_days"] == 7
+
+    try:
+        command.upgrade(config, "0051_billing_access_override")
+        asyncio.run(seed_before_upgrade())
+        command.upgrade(config, "0052_billing_contract_fields")
+        asyncio.run(assert_after_upgrade())
+        command.downgrade(config, "0051_billing_access_override")
+        asyncio.run(assert_after_downgrade())
+        command.upgrade(config, "0052_billing_contract_fields")
+        asyncio.run(assert_after_upgrade())
     finally:
         asyncio.run(_drop_database(owner_url))
 

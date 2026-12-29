@@ -1,4 +1,9 @@
 import type { BusinessProfile } from "./profiles";
+import {
+  billingExportFallbackFilename,
+  buildSystemBillingQuery,
+  parseBillingExportFilename,
+} from "./system-dashboard";
 
 export type SystemBillingStatus =
   | "ACTIVE"
@@ -6,13 +11,29 @@ export type SystemBillingStatus =
   | "BLOCKED"
   | "CANCELED";
 
+export type SystemBillingStatusFilter =
+  | "ALL"
+  | "ACTIVE"
+  | "PAST_DUE"
+  | "BLOCKED"
+  | "CANCELED"
+  | "UNCONFIGURED";
+
+export type SystemBillingEffectiveStatus = Exclude<
+  SystemBillingStatusFilter,
+  "ALL"
+>;
+
 export type SystemTenantBilling = {
   plan_name: string;
   monthly_price: string;
   due_day: number;
+  closing_day: number | null;
   grace_days: number;
   paid_until: string | null;
   access_override_until: string | null;
+  contract_started_on: string | null;
+  contract_ends_on: string | null;
   status: SystemBillingStatus;
   blocked_at: string | null;
   blocked_reason: string | null;
@@ -56,6 +77,102 @@ export type SystemBillingUpdateInput = {
   due_day: number;
   grace_days: number;
   paid_until: string | null;
+  closing_day?: number | null;
+  contract_started_on?: string | null;
+  contract_ends_on?: string | null;
+};
+
+export type SystemBillingExportFormat = "xlsx" | "csv";
+
+export type SystemBillingDashboardFilters = {
+  from?: string;
+  to?: string;
+  status?: SystemBillingStatusFilter;
+  q?: string;
+  contract_ends_before?: string;
+};
+
+export type SystemBillingDashboardSummary = {
+  total_tenants: number;
+  configured_tenants: number;
+  unconfigured_tenants: number;
+  active_tenants: number;
+  past_due_tenants: number;
+  blocked_tenants: number;
+  canceled_tenants: number;
+  paying_tenants_in_period: number;
+  payments_count_in_period: number;
+  total_paid_in_period: string;
+  average_ticket_in_period: string;
+  mrr: string;
+  overdue_amount: string;
+  contracts_ending_soon: number;
+};
+
+export type SystemBillingStatusDistributionItem = {
+  status: SystemBillingEffectiveStatus;
+  count: number;
+};
+
+export type SystemBillingMonthlyPoint = {
+  month: string;
+  paid_amount: string;
+  payments_count: number;
+  paying_tenants: number;
+};
+
+export type SystemBillingPaymentMethodTotal = {
+  method: SystemPaymentMethod;
+  amount: string;
+  count: number;
+};
+
+export type SystemBillingTopClinic = {
+  tenant_id: string;
+  name: string;
+  slug: string;
+  paid_amount: string;
+  payments_count: number;
+};
+
+export type SystemBillingClinicRow = {
+  tenant_id: string;
+  name: string;
+  slug: string;
+  is_active: boolean;
+  plan_name: string;
+  monthly_price: string;
+  due_day: number;
+  closing_day: number | null;
+  grace_days: number;
+  paid_until: string | null;
+  access_override_until: string | null;
+  contract_started_on: string | null;
+  contract_ends_on: string | null;
+  status: SystemBillingEffectiveStatus;
+  stored_status: SystemBillingStatus;
+  blocked_at: string | null;
+  blocked_reason: string | null;
+  last_payment_at: string | null;
+  last_payment_amount: string | null;
+  paid_in_period: boolean;
+  paid_amount_in_period: string;
+  payments_count_in_period: number;
+  overdue_days: number;
+  contract_ends_soon: boolean;
+};
+
+export type SystemBillingDashboard = {
+  generated_at: string;
+  period_from: string;
+  period_to: string;
+  today: string;
+  summary: SystemBillingDashboardSummary;
+  status_distribution: SystemBillingStatusDistributionItem[];
+  monthly_series: SystemBillingMonthlyPoint[];
+  payment_methods: SystemBillingPaymentMethodTotal[];
+  top_clinics: SystemBillingTopClinic[];
+  clinics: SystemBillingClinicRow[];
 };
 
 export type SystemPaymentInput = {
@@ -68,6 +185,17 @@ export type SystemPaymentInput = {
 };
 
 const TOKEN_KEY = "major-system-token";
+export const SYSTEM_UNAUTHORIZED_EVENT = "major:system-unauthorized";
+
+export class SystemApiError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "SystemApiError";
+    this.status = status;
+  }
+}
 
 export function getSystemToken(): string | null {
   if (typeof window === "undefined") return null;
@@ -78,6 +206,13 @@ export function setSystemToken(token: string | null): void {
   if (typeof window === "undefined") return;
   if (token) window.sessionStorage.setItem(TOKEN_KEY, token);
   else window.sessionStorage.removeItem(TOKEN_KEY);
+}
+
+function notifySystemUnauthorized(): void {
+  setSystemToken(null);
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(SYSTEM_UNAUTHORIZED_EVENT));
+  }
 }
 
 async function systemRequest<T>(
@@ -104,7 +239,10 @@ async function systemRequest<T>(
     } catch {
       // Mantém a mensagem padrão.
     }
-    throw new Error(message);
+    if (response.status === 401) {
+      notifySystemUnauthorized();
+    }
+    throw new SystemApiError(message, response.status);
   }
   if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
@@ -131,7 +269,7 @@ export async function systemLogin(password: string): Promise<void> {
     } catch {
       // Mantém a mensagem padrão.
     }
-    throw new Error(message);
+    throw new SystemApiError(message, data.status);
   }
   const body = (await data.json()) as { token: string };
   setSystemToken(body.token);
@@ -147,6 +285,77 @@ export async function systemLogout(): Promise<void> {
 
 export async function getSystemTenants(): Promise<SystemTenant[]> {
   return systemRequest<SystemTenant[]>("/api/v1/system/tenants");
+}
+
+export async function getSystemBillingDashboard(
+  filters: SystemBillingDashboardFilters = {},
+  init: { signal?: AbortSignal } = {},
+): Promise<SystemBillingDashboard> {
+  const query = buildSystemBillingQuery(filters);
+  const path = `/api/v1/system/billing/dashboard${query ? `?${query}` : ""}`;
+  return systemRequest<SystemBillingDashboard>(path, {
+    method: "GET",
+    signal: init.signal,
+  });
+}
+
+export async function downloadSystemBillingExport(
+  filters: SystemBillingDashboardFilters,
+  format: SystemBillingExportFormat,
+): Promise<{ filename: string }> {
+  const query = buildSystemBillingQuery(filters, format);
+  const path = `/api/v1/system/billing/export${query ? `?${query}` : ""}`;
+  const token = getSystemToken();
+  const response = await fetch(path, {
+    method: "GET",
+    headers: {
+      ...(token ? { "X-System-Token": token } : {}),
+      Accept:
+        format === "csv"
+          ? "text/csv"
+          : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    },
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    let message = "Falha ao exportar cobranças";
+    try {
+      const body = (await response.json()) as { detail?: unknown };
+      if (typeof body.detail === "string" && body.detail.trim()) {
+        message = body.detail;
+      }
+    } catch {
+      // Mantém a mensagem padrão.
+    }
+    if (response.status === 401) {
+      notifySystemUnauthorized();
+    }
+    throw new SystemApiError(message, response.status);
+  }
+  const fallback = billingExportFallbackFilename(format, filters);
+  const filename = parseBillingExportFilename(
+    response.headers.get("Content-Disposition"),
+    fallback,
+  );
+  const blob = await response.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const link = document.createElement("a");
+    link.href = objectUrl;
+    link.download = filename;
+    link.rel = "noopener";
+    link.style.display = "none";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  } finally {
+    if (typeof window !== "undefined") {
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    } else {
+      URL.revokeObjectURL(objectUrl);
+    }
+  }
+  return { filename };
 }
 
 export async function updateSystemProfile(
