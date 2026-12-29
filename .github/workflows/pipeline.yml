@@ -287,7 +287,8 @@ jobs:
           version: 9
       - uses: actions/setup-node@v7
         with:
-          node-version: "20"
+          # Expo 58 / React Native 0.88 / Vitest 5 exigem Node >= 22.12.
+          node-version: "22"
           cache: "pnpm"
           cache-dependency-path: apps/mobile/pnpm-lock.yaml
       - name: Instalar, Lint, Type-check e Testar
