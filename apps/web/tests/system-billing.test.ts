@@ -128,6 +128,9 @@ describe("system billing helpers", () => {
     expect(billingStatusLabelKey("CANCELED")).toBe(
       "system.billing.status.CANCELED",
     );
+    expect(billingStatusLabelKey("UNCONFIGURED")).toBe(
+      "system.billing.status.UNCONFIGURED",
+    );
     expect(billingStatusLabelKey("UNKNOWN")).toBe(
       "system.billing.status.UNKNOWN",
     );
@@ -136,6 +139,7 @@ describe("system billing helpers", () => {
     expect(billingStatusPillClass("PAST_DUE")).toBe("pill pill-warning");
     expect(billingStatusPillClass("BLOCKED")).toBe("pill pill-blocked");
     expect(billingStatusPillClass("CANCELED")).toBe("pill pill-muted");
+    expect(billingStatusPillClass("UNCONFIGURED")).toBe("pill pill-muted");
     expect(billingStatusPillClass("UNKNOWN")).toBe("pill pill-muted");
 
     expect(isBillingBlocked("BLOCKED")).toBe(true);

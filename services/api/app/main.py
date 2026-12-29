@@ -23,6 +23,7 @@ from app.api.routes.sales import router as sales_router
 from app.api.routes.storage import router as storage_router
 from app.api.routes.subscriptions import router as subscriptions_router
 from app.api.routes.system import router as system_router
+from app.api.routes.system_billing import router as system_billing_router
 from app.api.routes.tenants import router as tenants_router
 from app.api.routes.users import router as users_router
 from app.api.routes.whatsapp import router as whatsapp_router
@@ -60,6 +61,10 @@ def create_app() -> FastAPI:
     application.include_router(auth_router, prefix=settings.api_v1_prefix)
     application.include_router(tenants_router, prefix=settings.api_v1_prefix)
     application.include_router(system_router, prefix=settings.api_v1_prefix)
+    application.include_router(
+        system_billing_router,
+        prefix=settings.api_v1_prefix,
+    )
     application.include_router(users_router, prefix=settings.api_v1_prefix)
     application.include_router(catalog_router, prefix=settings.api_v1_prefix)
     application.include_router(clients_router, prefix=settings.api_v1_prefix)
