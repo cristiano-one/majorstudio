@@ -7,8 +7,8 @@ export type TokenPair = {
   expires_in: number;
 };
 
-const ACCESS_TOKEN_KEY = "sora.access_token";
-const REFRESH_TOKEN_KEY = "sora.refresh_token";
+const ACCESS_TOKEN_KEY = "major.access_token";
+const REFRESH_TOKEN_KEY = "major.refresh_token";
 
 if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
   // Outra aba pode trocar usuário/tenant no localStorage; limpa o cache local

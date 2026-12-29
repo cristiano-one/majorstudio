@@ -14,7 +14,7 @@ from botocore.config import Config
 
 from app.core.config import BASE_DIR, settings
 
-_LOCAL_SIGNING_CONTEXT = b"sora-local-storage-v1"
+_LOCAL_SIGNING_CONTEXT = b"major-local-storage-v1"
 _TOKEN_MAX_LENGTH = 4096
 
 

@@ -136,7 +136,7 @@ def upgrade() -> None:
     )
     op.execute(
         "GRANT EXECUTE ON FUNCTION "
-        "public.resolve_tenant_id_by_whatsapp_phone(text) TO sora_app"
+        "public.resolve_tenant_id_by_whatsapp_phone(text) TO major_app"
     )
 
     # Idempotência: a Meta pode reenviar o mesmo webhook.

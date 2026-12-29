@@ -1,4 +1,4 @@
-"""Persona da SORA IA e aprovação humana de exceções.
+"""Persona da MAJOR IA e aprovação humana de exceções.
 
 Revision ID: 0016_ai_persona_approval
 Revises: 0015_inventory

@@ -7,8 +7,8 @@ export type TokenPair = {
   expires_in: number;
 };
 
-const ACCESS_KEY = "sora_access_token";
-const REFRESH_KEY = "sora_refresh_token";
+const ACCESS_KEY = "major_access_token";
+const REFRESH_KEY = "major_refresh_token";
 
 let accessToken: string | null = null;
 let refreshToken: string | null = null;

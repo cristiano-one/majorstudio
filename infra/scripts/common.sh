@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# Funções compartilhadas pelos scripts de infraestrutura do Sora
+# Funções compartilhadas pelos scripts de infraestrutura do Major
 # ==============================================================================
 # Uso: source "$(dirname "$0")/common.sh"
 
 set -Eeuo pipefail
 
-SORA_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-SORA_ENV_FILE="${SORA_ENV_FILE:-$SORA_ROOT/.env}"
+MAJOR_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+MAJOR_ENV_FILE="${MAJOR_ENV_FILE:-$MAJOR_ROOT/.env}"
 
 log() {
   printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >&2
@@ -23,12 +23,12 @@ require_root() {
 }
 
 require_env_file() {
-  [ -f "$SORA_ENV_FILE" ] || die "arquivo .env não encontrado em $SORA_ENV_FILE (rode o bootstrap-server.sh)."
+  [ -f "$MAJOR_ENV_FILE" ] || die "arquivo .env não encontrado em $MAJOR_ENV_FILE (rode o bootstrap-server.sh)."
   local perms
-  perms="$(stat -c '%a' "$SORA_ENV_FILE")"
+  perms="$(stat -c '%a' "$MAJOR_ENV_FILE")"
   case "$perms" in
     600|400) ;;
-    *) log "AVISO: $SORA_ENV_FILE com permissões $perms (recomendado: 600)." ;;
+    *) log "AVISO: $MAJOR_ENV_FILE com permissões $perms (recomendado: 600)." ;;
   esac
 }
 
@@ -37,7 +37,7 @@ require_env_file() {
 # o valor. Devolve vazio se a variável não existir.
 env_get() {
   local key="$1" line val
-  line="$(grep -E "^${key}=" "$SORA_ENV_FILE" 2>/dev/null | tail -n1 || true)"
+  line="$(grep -E "^${key}=" "$MAJOR_ENV_FILE" 2>/dev/null | tail -n1 || true)"
   val="${line#*=}"
   case "$val" in
     \"*\"|\'*\') val="${val#?}"; val="${val%?}" ;;
@@ -90,7 +90,7 @@ compose_args() {
   local parts=() f
   IFS=':' read -r -a parts <<< "$files"
   for f in "${parts[@]}"; do
-    [[ "$f" = /* ]] || f="$SORA_ROOT/$f"
+    [[ "$f" = /* ]] || f="$MAJOR_ROOT/$f"
     printf '%s\n' -f "$f"
   done
 }
@@ -101,5 +101,5 @@ compose() {
     args+=("$token")
   done < <(compose_args)
 
-  docker compose --env-file "$SORA_ENV_FILE" "${args[@]}" "$@"
+  docker compose --env-file "$MAJOR_ENV_FILE" "${args[@]}" "$@"
 }

@@ -7,7 +7,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # `config.py` está em services/api/app/core/config.py.
 BASE_DIR = Path(__file__).resolve().parents[2]  # services/api
-REPO_ROOT = BASE_DIR.parents[1]  # raiz do monorepo (sora/)
+REPO_ROOT = BASE_DIR.parents[1]  # raiz do monorepo (major/)
 
 # Considera apenas arquivos .env que existem (dev local pode não ter copiado o .env).
 _ENV_FILES = tuple(p for p in (REPO_ROOT / ".env", BASE_DIR / ".env") if p.exists())
@@ -45,7 +45,7 @@ class Settings(BaseSettings):
     public_rate_limit_chat_messages_max_requests: int = 30
     internal_api_token: str = "dev-internal-token"
     payment_provider: str = "mock"
-    payment_pix_key: str = "pix@sora.local"
+    payment_pix_key: str = "pix@major.local"
     payment_merchant_name: str = "MAJOR STUDIO"
     payment_merchant_city: str = "SAO PAULO"
     payment_subscription_ttl_minutes: int = 30
@@ -80,7 +80,7 @@ class Settings(BaseSettings):
     ai_command_history_summary_max_chars: int = 700
     # Tempo máximo de uma execução do agente (independente do provedor)
     ai_command_timeout_seconds: float = 45.0
-    # Privacidade da SORA IA (pseudonimização reversível / PiiVault)
+    # Privacidade da MAJOR IA (pseudonimização reversível / PiiVault)
     ai_privacy_enabled: bool = True
     ai_privacy_ttl_seconds: int = 900
     ai_privacy_ner_mode: str = "off"
@@ -89,9 +89,9 @@ class Settings(BaseSettings):
     ai_whatsapp_agent_timeout_seconds: float = 8.0
 
     # Infraestrutura (portas do HOST do compose de dev; ver .env.example)
-    database_url: str = "postgresql+asyncpg://sora_app:sora_app_dev_only@127.0.0.1:5433/sora"
-    migration_database_url: str = "postgresql+asyncpg://sora:sora_dev_only@127.0.0.1:5433/sora"
-    redis_url: str = "redis://:sora_dev_only@127.0.0.1:6380/0"
+    database_url: str = "postgresql+asyncpg://major_app:major_app_dev_only@127.0.0.1:5433/major"
+    migration_database_url: str = "postgresql+asyncpg://major:major_dev_only@127.0.0.1:5433/major"
+    redis_url: str = "redis://:major_dev_only@127.0.0.1:6380/0"
 
     # Segurança / Autenticação
     jwt_secret_key: str = "change-me-in-production-at-least-32-bytes"
@@ -99,20 +99,20 @@ class Settings(BaseSettings):
     jwt_access_token_expire_minutes: int = 15
     jwt_refresh_token_expire_days: int = 7
     jwt_refresh_reuse_grace_seconds: int = 30
-    jwt_issuer: str = "sora-api"
-    jwt_audience: str = "sora-clients"
+    jwt_issuer: str = "major-api"
+    jwt_audience: str = "major-clients"
     system_admin_password: str = ""
 
     # Storage privado (local assinado em dev; S3/MinIO/R2 em produção)
     storage_provider: str = "local"
-    storage_bucket: str = "sora-private"
+    storage_bucket: str = "major-private"
     storage_region: str = "us-east-1"
     storage_endpoint: str | None = "http://127.0.0.1:9000"
     # Endpoint público usado SOMENTE para gerar URLs pré-assinadas (celular/web).
     # Vazio = usa storage_endpoint. Em produção self-hosted: https://storage.<dominio>.
     storage_public_endpoint: str = ""
-    storage_access_key_id: str = "sora_minio"
-    storage_secret_access_key: str = "sora_minio_dev_only"
+    storage_access_key_id: str = "major_minio"
+    storage_secret_access_key: str = "major_minio_dev_only"
     storage_presigned_url_ttl_seconds: int = 60
     storage_local_path: str = "var/storage-private"
     storage_max_attachment_bytes: int = 10 * 1024 * 1024
@@ -124,7 +124,7 @@ class Settings(BaseSettings):
     smtp_port: int = 587
     smtp_user: str = ""
     smtp_password: str = ""
-    email_from: str = "noreply@sora.localhost"
+    email_from: str = "noreply@major.localhost"
 
     # Workers agendados / fila assíncrona
     scheduler_interval_seconds: int = 300

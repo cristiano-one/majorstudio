@@ -83,7 +83,7 @@ def test_render_meta_template_parameters_preserves_configured_order(
     monkeypatch.setattr(
         settings,
         "public_booking_base_url",
-        "https://sora.test",
+        "https://major.test",
     )
     client = SimpleNamespace(
         full_name="Maria Souza",
@@ -103,7 +103,7 @@ def test_render_meta_template_parameters_preserves_configured_order(
         tenant_slug="clinica-teste",
     )
     assert params == [
-        "https://sora.test/checkin/clinica-teste/token-checkin",
+        "https://major.test/checkin/clinica-teste/token-checkin",
         "Maria",
         "Corte",
         "29/12/2026",

@@ -22,23 +22,23 @@ import {
 } from "./api";
 import {
   birthdayCreditsYear,
-  canAccessSoraAdmin,
+  canAccessMajorAdmin,
   formatDateOnly,
-  isSoraAdminForbidden,
+  isMajorAdminForbidden,
   mergeBirthdayCredits,
-  soraAdminErrorMessage,
-  soraIntentLabel,
-  soraStatusLabel,
+  majorAdminErrorMessage,
+  majorIntentLabel,
+  majorStatusLabel,
   validateWhatsAppSimulation,
 } from "./helpers";
-import { translateSoraAdmin, type SoraAdminMessageKey } from "./i18n";
+import { translateMajorAdmin, type MajorAdminMessageKey } from "./i18n";
 import type {
   BirthdayCredit,
   BirthdayCreditRun,
   WhatsAppSimulationResult,
 } from "./types";
 
-type SoraAdminScreenProps = {
+type MajorAdminScreenProps = {
   me: Me;
   onBack: () => void;
 };
@@ -99,15 +99,15 @@ function MetricCard({
   );
 }
 
-export function SoraAdminScreen({ me, onBack }: SoraAdminScreenProps) {
+export function MajorAdminScreen({ me, onBack }: MajorAdminScreenProps) {
   const { colors, ui } = useTheme();
   const { locale } = useI18n();
   const tx = useCallback(
-    (key: SoraAdminMessageKey, values?: Record<string, string | number>) =>
-      translateSoraAdmin(locale, key, values),
+    (key: MajorAdminMessageKey, values?: Record<string, string | number>) =>
+      translateMajorAdmin(locale, key, values),
     [locale],
   );
-  const allowed = canAccessSoraAdmin(me);
+  const allowed = canAccessMajorAdmin(me);
   const today = todayInTenant();
   const year = birthdayCreditsYear(today);
   const [summary, setSummary] = useState<AiSummary | null>(null);
@@ -143,11 +143,11 @@ export function SoraAdminScreen({ me, onBack }: SoraAdminScreenProps) {
         setError(null);
         setForbidden(false);
       } catch (err) {
-        if (isSoraAdminForbidden(err)) {
+        if (isMajorAdminForbidden(err)) {
           setForbidden(true);
           setError(null);
         } else {
-          setError(soraAdminErrorMessage(err, locale, "soraAdmin.loadError"));
+          setError(majorAdminErrorMessage(err, locale, "majorAdmin.loadError"));
         }
       } finally {
         setLoading(false);
@@ -158,7 +158,7 @@ export function SoraAdminScreen({ me, onBack }: SoraAdminScreenProps) {
   );
 
   useEffect(() => {
-    // Carga inicial do painel administrativo da SORA IA.
+    // Carga inicial do painel administrativo da MAJOR IA.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
   }, [load]);
@@ -183,11 +183,11 @@ export function SoraAdminScreen({ me, onBack }: SoraAdminScreenProps) {
       });
       setSimulation(result);
     } catch (err) {
-      if (isSoraAdminForbidden(err)) {
+      if (isMajorAdminForbidden(err)) {
         setForbidden(true);
       } else {
         setSimError(
-          soraAdminErrorMessage(err, locale, "soraAdmin.simulator.error"),
+          majorAdminErrorMessage(err, locale, "majorAdmin.simulator.error"),
         );
       }
     } finally {
@@ -206,11 +206,11 @@ export function SoraAdminScreen({ me, onBack }: SoraAdminScreenProps) {
         setCredits((current) => mergeBirthdayCredits(result.credits, current));
       }
     } catch (err) {
-      if (isSoraAdminForbidden(err)) {
+      if (isMajorAdminForbidden(err)) {
         setForbidden(true);
       } else {
         setCreditError(
-          soraAdminErrorMessage(err, locale, "soraAdmin.credits.error"),
+          majorAdminErrorMessage(err, locale, "majorAdmin.credits.error"),
         );
       }
     } finally {
@@ -221,10 +221,10 @@ export function SoraAdminScreen({ me, onBack }: SoraAdminScreenProps) {
   if (!allowed || forbidden) {
     return (
       <ScrollView style={ui.screen} contentContainerStyle={ui.scroll}>
-        <BackButton onBack={onBack} label={tx("soraAdmin.back")} />
+        <BackButton onBack={onBack} label={tx("majorAdmin.back")} />
         <View style={ui.card}>
           <Text style={{ color: colors.danger, fontSize: 15, fontWeight: "700" }}>
-            {tx("soraAdmin.restricted.title")}
+            {tx("majorAdmin.restricted.title")}
           </Text>
           <Text
             style={{
@@ -234,7 +234,7 @@ export function SoraAdminScreen({ me, onBack }: SoraAdminScreenProps) {
               marginTop: 6,
             }}
           >
-            {tx("soraAdmin.restricted.message")}
+            {tx("majorAdmin.restricted.message")}
           </Text>
         </View>
       </ScrollView>
@@ -258,11 +258,11 @@ export function SoraAdminScreen({ me, onBack }: SoraAdminScreenProps) {
           />
         }
       >
-        <BackButton onBack={onBack} label={tx("soraAdmin.back")} />
+        <BackButton onBack={onBack} label={tx("majorAdmin.back")} />
         <View style={ui.header}>
           <View style={{ flex: 1 }}>
-            <Text style={ui.title}>{tx("soraAdmin.title")}</Text>
-            <Text style={ui.subtitle}>{tx("soraAdmin.subtitle")}</Text>
+            <Text style={ui.title}>{tx("majorAdmin.title")}</Text>
+            <Text style={ui.subtitle}>{tx("majorAdmin.subtitle")}</Text>
           </View>
           <View
             style={{
@@ -279,7 +279,7 @@ export function SoraAdminScreen({ me, onBack }: SoraAdminScreenProps) {
                 fontWeight: "700",
               }}
             >
-              {tx("soraAdmin.badge")}
+              {tx("majorAdmin.badge")}
             </Text>
           </View>
         </View>
@@ -300,7 +300,7 @@ export function SoraAdminScreen({ me, onBack }: SoraAdminScreenProps) {
                 ]}
               >
                 <Text style={ui.buttonGhostText}>
-                  {tx("soraAdmin.retry")}
+                  {tx("majorAdmin.retry")}
                 </Text>
               </Pressable>
             ) : null}
@@ -315,7 +315,7 @@ export function SoraAdminScreen({ me, onBack }: SoraAdminScreenProps) {
         ) : error && !summary ? null : (
           <>
             <Text style={ui.sectionTitle}>
-              {tx("soraAdmin.summary.title")}
+              {tx("majorAdmin.summary.title")}
             </Text>
             <View
               style={{
@@ -326,36 +326,36 @@ export function SoraAdminScreen({ me, onBack }: SoraAdminScreenProps) {
               }}
             >
               <MetricCard
-                label={tx("soraAdmin.summary.agentLabel")}
-                value={summary?.agent_name ?? "Sora"}
-                note={tx("soraAdmin.summary.agentNote")}
+                label={tx("majorAdmin.summary.agentLabel")}
+                value={summary?.agent_name ?? "Major"}
+                note={tx("majorAdmin.summary.agentNote")}
               />
               <MetricCard
-                label={tx("soraAdmin.summary.openLabel")}
+                label={tx("majorAdmin.summary.openLabel")}
                 value={summary?.open_conversations ?? "—"}
-                note={tx("soraAdmin.summary.openNote")}
+                note={tx("majorAdmin.summary.openNote")}
               />
               <MetricCard
-                label={tx("soraAdmin.summary.humanLabel")}
+                label={tx("majorAdmin.summary.humanLabel")}
                 value={summary?.human_conversations ?? "—"}
-                note={tx("soraAdmin.summary.humanNote")}
+                note={tx("majorAdmin.summary.humanNote")}
               />
               <MetricCard
-                label={tx("soraAdmin.summary.approvalsLabel")}
+                label={tx("majorAdmin.summary.approvalsLabel")}
                 value={summary?.approvals_pending ?? "—"}
-                note={tx("soraAdmin.summary.approvalsNote")}
+                note={tx("majorAdmin.summary.approvalsNote")}
               />
               <MetricCard
-                label={tx("soraAdmin.summary.messagesLabel")}
+                label={tx("majorAdmin.summary.messagesLabel")}
                 value={summary?.messages_today ?? "—"}
-                note={tx("soraAdmin.summary.messagesNote", {
+                note={tx("majorAdmin.summary.messagesNote", {
                   count: summary?.appointments_today ?? 0,
                 })}
               />
             </View>
 
             <Text style={ui.sectionTitle}>
-              {tx("soraAdmin.simulator.title")}
+              {tx("majorAdmin.simulator.title")}
             </Text>
             <View style={ui.card}>
               <View style={ui.spaceBetween}>
@@ -367,7 +367,7 @@ export function SoraAdminScreen({ me, onBack }: SoraAdminScreenProps) {
                     flex: 1,
                   }}
                 >
-                  {tx("soraAdmin.simulator.subtitle")}
+                  {tx("majorAdmin.simulator.subtitle")}
                 </Text>
                 <Text
                   style={{
@@ -381,40 +381,40 @@ export function SoraAdminScreen({ me, onBack }: SoraAdminScreenProps) {
                     overflow: "hidden",
                   }}
                 >
-                  {tx("soraAdmin.simulator.mock")}
+                  {tx("majorAdmin.simulator.mock")}
                 </Text>
               </View>
 
               <Text style={[ui.label, { marginTop: 12 }]}>
-                {tx("soraAdmin.simulator.phoneLabel")}
+                {tx("majorAdmin.simulator.phoneLabel")}
               </Text>
               <TextInput
                 style={ui.input}
                 value={simPhone}
                 onChangeText={setSimPhone}
-                placeholder={tx("soraAdmin.simulator.phonePlaceholder")}
+                placeholder={tx("majorAdmin.simulator.phonePlaceholder")}
                 placeholderTextColor={colors.placeholder}
                 keyboardType="phone-pad"
                 autoCapitalize="none"
                 autoCorrect={false}
                 maxLength={20}
                 editable={!simBusy}
-                accessibilityLabel={tx("soraAdmin.simulator.phoneLabel")}
+                accessibilityLabel={tx("majorAdmin.simulator.phoneLabel")}
               />
 
               <Text style={ui.label}>
-                {tx("soraAdmin.simulator.messageLabel")}
+                {tx("majorAdmin.simulator.messageLabel")}
               </Text>
               <TextInput
                 style={[ui.input, { minHeight: 84, textAlignVertical: "top" }]}
                 value={simText}
                 onChangeText={setSimText}
-                placeholder={tx("soraAdmin.simulator.messagePlaceholder")}
+                placeholder={tx("majorAdmin.simulator.messagePlaceholder")}
                 placeholderTextColor={colors.placeholder}
                 multiline
                 maxLength={2000}
                 editable={!simBusy}
-                accessibilityLabel={tx("soraAdmin.simulator.messageLabel")}
+                accessibilityLabel={tx("majorAdmin.simulator.messageLabel")}
               />
 
               {simError ? (
@@ -431,8 +431,8 @@ export function SoraAdminScreen({ me, onBack }: SoraAdminScreenProps) {
               >
                 <Text style={ui.buttonText}>
                   {simBusy
-                    ? tx("soraAdmin.simulator.sending")
-                    : tx("soraAdmin.simulator.send")}
+                    ? tx("majorAdmin.simulator.sending")
+                    : tx("majorAdmin.simulator.send")}
                 </Text>
               </Pressable>
 
@@ -456,8 +456,8 @@ export function SoraAdminScreen({ me, onBack }: SoraAdminScreenProps) {
                         flex: 1,
                       }}
                     >
-                      {tx("soraAdmin.simulator.replyTitle")} ·{" "}
-                      {soraIntentLabel(simulation.intent, locale)}
+                      {tx("majorAdmin.simulator.replyTitle")} ·{" "}
+                      {majorIntentLabel(simulation.intent, locale)}
                     </Text>
                     <Text
                       style={{
@@ -471,7 +471,7 @@ export function SoraAdminScreen({ me, onBack }: SoraAdminScreenProps) {
                         overflow: "hidden",
                       }}
                     >
-                      {soraStatusLabel(simulation.status, locale)}
+                      {majorStatusLabel(simulation.status, locale)}
                     </Text>
                   </View>
                   <Text
@@ -494,7 +494,7 @@ export function SoraAdminScreen({ me, onBack }: SoraAdminScreenProps) {
                     marginTop: 10,
                   }}
                 >
-                  {tx("soraAdmin.simulator.hint")}
+                  {tx("majorAdmin.simulator.hint")}
                 </Text>
               )}
             </View>
@@ -508,7 +508,7 @@ export function SoraAdminScreen({ me, onBack }: SoraAdminScreenProps) {
               <Text
                 style={[ui.sectionTitle, { marginBottom: 0, flex: 1 }]}
               >
-                {tx("soraAdmin.credits.title")}
+                {tx("majorAdmin.credits.title")}
               </Text>
               <Pressable
                 onPress={() => void handleRunCredits()}
@@ -527,8 +527,8 @@ export function SoraAdminScreen({ me, onBack }: SoraAdminScreenProps) {
                   ]}
                 >
                   {creditBusy
-                    ? tx("soraAdmin.credits.running")
-                    : tx("soraAdmin.credits.run")}
+                    ? tx("majorAdmin.credits.running")
+                    : tx("majorAdmin.credits.run")}
                 </Text>
               </Pressable>
             </View>
@@ -540,7 +540,7 @@ export function SoraAdminScreen({ me, onBack }: SoraAdminScreenProps) {
                   lineHeight: 16,
                 }}
               >
-                {tx("soraAdmin.credits.subtitle")}
+                {tx("majorAdmin.credits.subtitle")}
               </Text>
 
               {creditError ? (
@@ -576,11 +576,11 @@ export function SoraAdminScreen({ me, onBack }: SoraAdminScreenProps) {
                     }}
                   >
                     {runResult.created > 0
-                      ? tx("soraAdmin.credits.created", {
+                      ? tx("majorAdmin.credits.created", {
                           count: runResult.created,
                           amount: formatPrice(runResult.total_amount),
                         })
-                      : tx("soraAdmin.credits.noneNew")}
+                      : tx("majorAdmin.credits.noneNew")}
                   </Text>
                 </View>
               ) : null}
@@ -588,7 +588,7 @@ export function SoraAdminScreen({ me, onBack }: SoraAdminScreenProps) {
               <View style={{ marginTop: 12 }}>
                 {credits.length === 0 ? (
                   <Text style={ui.empty}>
-                    {tx("soraAdmin.credits.empty")}
+                    {tx("majorAdmin.credits.empty")}
                   </Text>
                 ) : (
                   credits.map((credit, index) => (
@@ -623,7 +623,7 @@ export function SoraAdminScreen({ me, onBack }: SoraAdminScreenProps) {
                             marginTop: 2,
                           }}
                         >
-                          {tx("soraAdmin.credits.validUntil", {
+                          {tx("majorAdmin.credits.validUntil", {
                             date: formatDateOnly(credit.expires_at, locale),
                             used: formatPrice(credit.used_amount),
                           })}

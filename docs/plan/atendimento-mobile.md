@@ -1,6 +1,6 @@
 # Atendimento no mobile (painel da secretária)
 
-> Operação do inbox da SORA IA no app, separada das configurações do agente.
+> Operação do inbox da MAJOR IA no app, separada das configurações do agente.
 > O acesso é controlado pela permissão `can_manage_ai_inbox`.
 
 ## Quem acessa
@@ -17,7 +17,7 @@ A permissão dá acesso a:
 - lista e histórico de conversas do tenant;
 - telefone e nome do cliente;
 - takeover, aprovação, resposta humana e encerramento;
-- resumo diário da SORA IA;
+- resumo diário da MAJOR IA;
 - check-ins do dia na recepção.
 
 Não dá acesso a:

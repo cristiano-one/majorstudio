@@ -48,7 +48,7 @@ estado da arte para produção multi-tenant.
 
 ### 1.2. O que evoluiu no mercado além do exemplo do PDF
 
-| Aspecto | Exemplo do PDF | Estado da Arte em Produção (Sora) |
+| Aspecto | Exemplo do PDF | Estado da Arte em Produção (Major) |
 | :--- | :--- | :--- |
 | **Classificação jurídica (LGPD)** | Chama de "anonimização" | É **pseudonimização reversível** (Art. 13, §4º da LGPD). Continua sendo dado pessoal sob controle do sistema, mas reduz drasticamente exposição no operador externo |
 | **Detecção de nomes** | `spaCy pt_core_news_sm` em toda mensagem | **Pipeline híbrido em 3 camadas:** (1) dicionário exato/fuzzy do tenant no banco, (2) regex + validação algorítmica (dígitos verificadores de CPF/CNPJ/cartão), (3) NER opcional fora do event loop |
@@ -124,10 +124,10 @@ Hoje a Major Studio possui **três pontos** que falam com modelos externos:
                   ┌──────────────────────────────────────────┐
                   │         Entrada (WhatsApp / App)         │
                   └────────────────────┬─────────────────────┘
-                                       │ texto real (dentro da Sora)
+                                       │ texto real (dentro da Major)
                                        ▼
 ┌──────────────────────────────────────────────────────────────────────────┐
-│                     ModelPrivacyGateway (Sora API)                       │
+│                     ModelPrivacyGateway (Major API)                       │
 │                                                                          │
 │  1. Carrega/Cria PiiVault no Redis:                                      │
 │     key = tenant:{tenant_id}:ai:pii_vault:{scope}:{session_id}           │

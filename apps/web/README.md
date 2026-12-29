@@ -38,7 +38,7 @@ usuário demo antes de publicar.
 - `/esqueci-senha` — solicita link de recuperação por e-mail.
 - `/redefinir-senha` — define nova senha e revoga sessões antigas.
 - `/aceitar-convite` — colaborador convidado define a senha inicial.
-- `/dashboard` — agenda, clientes, comissão, SORA IA, caixa e saldo reais.
+- `/dashboard` — agenda, clientes, comissão, MAJOR IA, caixa e saldo reais.
 - `/agenda` — calendário mensal com lista de atendimentos do dia, filtro por
   profissional, criação, confirmação, conclusão, falta, reagendamento e
   cancelamento (anti-conflito no backend).
@@ -73,12 +73,12 @@ usuário demo antes de publicar.
 - `/financeiro/dizimo` — provisão, entregas e pendências de dízimo/oferta,
   visível apenas com a flag ativa (`OWNER`).
 - `/financeiro/vendas` — valor líquido por atendimento (`OWNER`).
-- `/sora-ia` — resumo diário, conversas com tags/filtros, aprovação de
+- `/major-ia` — resumo diário, conversas com tags/filtros, aprovação de
   exceções, takeover humano, respostas e aniversariantes (`OWNER`/`ADMIN`).
 - `/configuracoes` — redireciona para Aparência; submenus:
   - `/configuracoes/aparencia` — tema e prévia.
   - `/configuracoes/agenda` — score mínimo e sinal.
-  - `/configuracoes/agente` — persona completa da SORA IA.
+  - `/configuracoes/agente` — persona completa da MAJOR IA.
   - `/configuracoes/financeiro` — dízimo/oferta (`OWNER`).
   - `/configuracoes/automacoes` — réguas de WhatsApp, crédito de aniversário,
     execução manual e log de envios.

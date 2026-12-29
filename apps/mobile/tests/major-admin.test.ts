@@ -3,21 +3,21 @@ import { describe, expect, it } from "vitest";
 import type { Me } from "../src/api";
 import {
   birthdayCreditsYear,
-  canAccessSoraAdmin,
+  canAccessMajorAdmin,
   formatDateOnly,
-  isSoraAdminForbidden,
+  isMajorAdminForbidden,
   mergeBirthdayCredits,
-  soraAdminErrorMessage,
-  soraIntentLabel,
-  soraStatusLabel,
+  majorAdminErrorMessage,
+  majorIntentLabel,
+  majorStatusLabel,
   validateWhatsAppSimulation,
-} from "../src/modules/sora/helpers";
+} from "../src/modules/major/helpers";
 import {
-  SORA_ADMIN_MESSAGES,
-  translateSoraAdmin,
-  type SoraAdminMessageKey,
-} from "../src/modules/sora/i18n";
-import type { BirthdayCredit } from "../src/modules/sora/types";
+  MAJOR_ADMIN_MESSAGES,
+  translateMajorAdmin,
+  type MajorAdminMessageKey,
+} from "../src/modules/major/i18n";
+import type { BirthdayCredit } from "../src/modules/major/types";
 
 function user(overrides: Partial<Me>): Me {
   return {
@@ -45,62 +45,62 @@ function credit(id: string, clientName = "Ana"): BirthdayCredit {
   };
 }
 
-describe("acesso administrativo da SORA IA", () => {
+describe("acesso administrativo da MAJOR IA", () => {
   it("libera apenas OWNER e ADMIN", () => {
-    expect(canAccessSoraAdmin(user({ role: "OWNER" }))).toBe(true);
-    expect(canAccessSoraAdmin(user({ role: "ADMIN" }))).toBe(true);
-    expect(canAccessSoraAdmin(user({ role: "COLLABORATOR" }))).toBe(false);
-    expect(canAccessSoraAdmin(null)).toBe(false);
-    expect(canAccessSoraAdmin(undefined)).toBe(false);
+    expect(canAccessMajorAdmin(user({ role: "OWNER" }))).toBe(true);
+    expect(canAccessMajorAdmin(user({ role: "ADMIN" }))).toBe(true);
+    expect(canAccessMajorAdmin(user({ role: "COLLABORATOR" }))).toBe(false);
+    expect(canAccessMajorAdmin(null)).toBe(false);
+    expect(canAccessMajorAdmin(undefined)).toBe(false);
   });
 });
 
-describe("traduções locais do painel SORA IA", () => {
+describe("traduções locais do painel MAJOR IA", () => {
   it("mantém todas as chaves pt-BR em inglês e espanhol", () => {
     const baseKeys = Object.keys(
-      SORA_ADMIN_MESSAGES["pt-BR"],
-    ) as SoraAdminMessageKey[];
+      MAJOR_ADMIN_MESSAGES["pt-BR"],
+    ) as MajorAdminMessageKey[];
     for (const locale of ["en-US", "es-ES"] as const) {
       expect(
         baseKeys.filter(
-          (key) => !SORA_ADMIN_MESSAGES[locale][key]?.trim(),
+          (key) => !MAJOR_ADMIN_MESSAGES[locale][key]?.trim(),
         ),
       ).toEqual([]);
-      expect(Object.keys(SORA_ADMIN_MESSAGES[locale]).sort()).toEqual(
+      expect(Object.keys(MAJOR_ADMIN_MESSAGES[locale]).sort()).toEqual(
         [...baseKeys].sort(),
       );
     }
   });
 
   it("traduz rótulos, mensagens e interpolações nos três idiomas", () => {
-    expect(translateSoraAdmin("pt-BR", "soraAdmin.title")).toBe(
-      "Gestão da SORA IA",
+    expect(translateMajorAdmin("pt-BR", "majorAdmin.title")).toBe(
+      "Gestão da MAJOR IA",
     );
-    expect(translateSoraAdmin("en-US", "soraAdmin.title")).toBe(
-      "SORA AI Management",
+    expect(translateMajorAdmin("en-US", "majorAdmin.title")).toBe(
+      "MAJOR AI Management",
     );
-    expect(translateSoraAdmin("es-ES", "soraAdmin.title")).toBe(
-      "Gestión de SORA IA",
+    expect(translateMajorAdmin("es-ES", "majorAdmin.title")).toBe(
+      "Gestión de MAJOR IA",
     );
     expect(
-      translateSoraAdmin("pt-BR", "soraAdmin.credits.created", {
+      translateMajorAdmin("pt-BR", "majorAdmin.credits.created", {
         count: 2,
         amount: "R$ 50,00",
       }),
     ).toBe("2 crédito(s) gerado(s) · R$ 50,00");
     expect(
-      translateSoraAdmin("en-US", "soraAdmin.summary.messagesNote", {
+      translateMajorAdmin("en-US", "majorAdmin.summary.messagesNote", {
         count: 3,
       }),
     ).toBe("3 appointment(s) today");
     expect(
-      translateSoraAdmin("es-ES", "soraAdmin.credits.validUntil", {
+      translateMajorAdmin("es-ES", "majorAdmin.credits.validUntil", {
         date: "27/12/2026",
         used: "R$ 0,00",
       }),
     ).toBe("Válido hasta 27/12/2026 · usado R$ 0,00");
     expect(
-      translateSoraAdmin("en-US", "soraAdmin.credits.validUntil", {
+      translateMajorAdmin("en-US", "majorAdmin.credits.validUntil", {
         date: "12/27/2026",
         unknown: "ignorado",
       }),
@@ -108,16 +108,16 @@ describe("traduções locais do painel SORA IA", () => {
   });
 
   it("traduz intenções e status da simulação", () => {
-    expect(soraIntentLabel("booking", "pt-BR")).toBe("Agendamento");
-    expect(soraIntentLabel("booking", "en-US")).toBe("Booking");
-    expect(soraIntentLabel("my_appointments", "es-ES")).toBe("Mis citas");
-    expect(soraIntentLabel("custom_intent", "pt-BR")).toBe("custom_intent");
-    expect(soraIntentLabel("  ", "en-US")).toBe("Question");
-    expect(soraIntentLabel("", "es-ES")).toBe("Duda");
+    expect(majorIntentLabel("booking", "pt-BR")).toBe("Agendamento");
+    expect(majorIntentLabel("booking", "en-US")).toBe("Booking");
+    expect(majorIntentLabel("my_appointments", "es-ES")).toBe("Mis citas");
+    expect(majorIntentLabel("custom_intent", "pt-BR")).toBe("custom_intent");
+    expect(majorIntentLabel("  ", "en-US")).toBe("Question");
+    expect(majorIntentLabel("", "es-ES")).toBe("Duda");
 
-    expect(soraStatusLabel("OPEN", "pt-BR")).toBe("SORA IA");
-    expect(soraStatusLabel("HUMAN", "en-US")).toBe("Human service");
-    expect(soraStatusLabel("CLOSED", "es-ES")).toBe("Cerrada");
+    expect(majorStatusLabel("OPEN", "pt-BR")).toBe("MAJOR IA");
+    expect(majorStatusLabel("HUMAN", "en-US")).toBe("Human service");
+    expect(majorStatusLabel("CLOSED", "es-ES")).toBe("Cerrada");
   });
 });
 
@@ -163,14 +163,14 @@ describe("validação do simulador de WhatsApp", () => {
     ).toEqual({
       valid: false,
       field: "phone",
-      messageKey: "soraAdmin.validation.phoneRequired",
+      messageKey: "majorAdmin.validation.phoneRequired",
     });
     expect(
       validateWhatsAppSimulation({ phone: "123456789", text: "Oi" }),
     ).toEqual({
       valid: false,
       field: "phone",
-      messageKey: "soraAdmin.validation.phoneLength",
+      messageKey: "majorAdmin.validation.phoneLength",
     });
     expect(
       validateWhatsAppSimulation({
@@ -180,7 +180,7 @@ describe("validação do simulador de WhatsApp", () => {
     ).toEqual({
       valid: false,
       field: "phone",
-      messageKey: "soraAdmin.validation.phoneLength",
+      messageKey: "majorAdmin.validation.phoneLength",
     });
   });
 
@@ -193,7 +193,7 @@ describe("validação do simulador de WhatsApp", () => {
     ).toEqual({
       valid: false,
       field: "message",
-      messageKey: "soraAdmin.validation.messageRequired",
+      messageKey: "majorAdmin.validation.messageRequired",
     });
     expect(
       validateWhatsAppSimulation({
@@ -203,7 +203,7 @@ describe("validação do simulador de WhatsApp", () => {
     ).toEqual({
       valid: false,
       field: "message",
-      messageKey: "soraAdmin.validation.messageTooLong",
+      messageKey: "majorAdmin.validation.messageTooLong",
     });
     expect(
       validateWhatsAppSimulation({
@@ -242,33 +242,33 @@ describe("helpers de créditos de aniversário", () => {
 describe("mensagens de erro amigáveis", () => {
   it("trata 403 com mensagem de acesso restrito", () => {
     const forbidden = { status: 403, message: "Forbidden" };
-    expect(isSoraAdminForbidden(forbidden)).toBe(true);
+    expect(isMajorAdminForbidden(forbidden)).toBe(true);
     expect(
-      soraAdminErrorMessage(forbidden, "pt-BR", "soraAdmin.loadError"),
+      majorAdminErrorMessage(forbidden, "pt-BR", "majorAdmin.loadError"),
     ).toBe(
-      "Somente dono/gestor ou administrador pode gerenciar a SORA IA.",
+      "Somente dono/gestor ou administrador pode gerenciar a MAJOR IA.",
     );
     expect(
-      soraAdminErrorMessage(forbidden, "en-US", "soraAdmin.loadError"),
+      majorAdminErrorMessage(forbidden, "en-US", "majorAdmin.loadError"),
     ).toBe(
-      "Only the owner/manager or an administrator can manage SORA AI.",
+      "Only the owner/manager or an administrator can manage MAJOR AI.",
     );
   });
 
   it("preserva mensagem da API e usa fallback traduzido", () => {
     const failure = { status: 500, message: "Falha interna" };
-    expect(isSoraAdminForbidden(failure)).toBe(false);
+    expect(isMajorAdminForbidden(failure)).toBe(false);
     expect(
-      soraAdminErrorMessage(failure, "pt-BR", "soraAdmin.simulator.error"),
+      majorAdminErrorMessage(failure, "pt-BR", "majorAdmin.simulator.error"),
     ).toBe("Falha interna");
     expect(
-      soraAdminErrorMessage(null, "es-ES", "soraAdmin.simulator.error"),
+      majorAdminErrorMessage(null, "es-ES", "majorAdmin.simulator.error"),
     ).toBe("No se pudo simular el mensaje.");
     expect(
-      soraAdminErrorMessage(
+      majorAdminErrorMessage(
         { status: 400 },
         "en-US",
-        "soraAdmin.credits.error",
+        "majorAdmin.credits.error",
       ),
     ).toBe("Could not generate birthday credits.");
   });

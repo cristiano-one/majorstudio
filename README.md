@@ -12,14 +12,14 @@ O **Major Studio** resolve as principais dores de gestores e profissionais da be
 - **Zero vazamento de dados:** arquitetura multi-tenant com Row-Level Security (RLS), RBAC em 3 níveis e auditoria imutável.
 - **Finanças descomplicadas:** separação real entre **Fluxo de Caixa (regime de caixa)**, **DRE (regime de competência)** e **Comissões/Folha**.
 - **Agenda sem conflitos:** dupla trava contra *double booking* (Redis Lock + constraint PostgreSQL `EXCLUDE USING gist`).
-- **IA real:** **SORA IA** como recepcionista no WhatsApp e copiloto de voz/texto no App.
+- **IA real:** **MAJOR IA** como recepcionista no WhatsApp e copiloto de voz/texto no App.
 
 ---
 
 ## 🧱 Estrutura do Monorepo
 
 ```text
-sora/
+major/
 ├── apps/
 │   ├── web/                 # Next.js (App Router) + React + TypeScript + Tailwind + shadcn/ui
 │   │   ├── (public)/        # Link leve para WhatsApp (SSR rápido, SEO, Agendamento + Pix QR Code)
@@ -55,13 +55,13 @@ sora/
 | **Cache/Lock** | **Redis 7** | Locks distribuídos, holds de Pix, filas (ARQ/Celery) e JWT blacklist. |
 | **Web** | **Next.js (App Router)** | Link público ultra-leve + Painel Administrativo RBAC. |
 | **Mobile** | **React Native + Expo** | App nativo para **iPhone (iOS)** e **Android**, com câmera, áudio e push. |
-| **IA** | **PydanticAI + Whisper** | **SORA IA**: atendente de WhatsApp e copiloto de voz/texto com Zero-Leak via `RunContext`. |
+| **IA** | **PydanticAI + Whisper** | **MAJOR IA**: atendente de WhatsApp e copiloto de voz/texto com Zero-Leak via `RunContext`. |
 
 ---
 
 ## 📋 Documentação Principal
 
-- 📘 **[Plano de Arquitetura e Implementação do MVP](docs/plan/plano-implementacao-mvp-sora.md)** — Arquitetura Zero-Leak, RBAC, regras de negócio, design system, Traefik e roadmap em fases.
+- 📘 **[Plano de Arquitetura e Implementação do MVP](docs/plan/plano-implementacao-mvp-major-studio.md)** — Arquitetura Zero-Leak, RBAC, regras de negócio, design system, Traefik e roadmap em fases.
 - 🤖 **[AGENTS.md](AGENTS.md)** — Regras obrigatórias de testes (incluindo segurança Zero-Leak) e boas práticas para **qualquer modelo de IA** que implementar código neste repositório.
 - 🤝 **[CONTRIBUTING.md](CONTRIBUTING.md)** — Setup local, fluxo de PR e validações obrigatórias para pessoas.
 - 💡 [Ideias e Dores do Mercado](docs/ideia.md)
@@ -97,7 +97,7 @@ feature/* ──PR──> develop ──PR──> main
 
 ```bash
 # 1. Clone o repositório
-git clone <repo-url> sora && cd sora
+git clone <repo-url> major && cd major
 
 # 2. Configure as variáveis de ambiente
 cp .env.example .env   # Preencha as credenciais (nunca comite o .env)
@@ -122,7 +122,7 @@ pnpm install
 pnpm start
 ```
 
-Domínios locais esperados (via Traefik): `http://api.sora.localhost:8000`, `http://app.sora.localhost:8000` e `http://{clinica}.sora.localhost:8000`.
+Domínios locais esperados (via Traefik): `http://api.major.localhost:8000`, `http://app.major.localhost:8000` e `http://{clinica}.major.localhost:8000`.
 
 > 🚀 **Produção / Deploy:** veja o runbook completo em [`infra/README.md`](infra/README.md) (bootstrap do servidor, geração de segredos, backup e GitHub Actions).
 
@@ -143,7 +143,7 @@ Antes de abrir PR ou finalizar uma tarefa, execute e comprove:
 Toda alteração que toque em dados, autenticação, agenda, financeiro, prontuários, IA ou queries deve incluir testes provando:
 - **Isolamento Multi-Tenant:** Usuário do tenant A **não** lê/escreve dados do tenant B (mesmo com `id` explícito). Valide RLS ativa no PostgreSQL.
 - **RBAC em 3 Níveis:** `COLLABORATOR` não acessa agenda, comissões ou dados de outros profissionais; `ADMIN` não acessa DRE, extrato, dízimo ou exportação de base; apenas `OWNER` acessa esses recursos.
-- **Anti-Prompt Injection na SORA IA:** Tente injetar `tenant_id`, `user_id` ou pedir dados de outro cliente/colaborador; o `RunContext` deve impedir e os testes devem falhar ao tentar.
+- **Anti-Prompt Injection na MAJOR IA:** Tente injetar `tenant_id`, `user_id` ou pedir dados de outro cliente/colaborador; o `RunContext` deve impedir e os testes devem falhar ao tentar.
 - **Mascaramento de Dados:** Telefone mascarado para `COLLABORATOR`, ausência de score/bloqueio em respostas públicas (`PublicResponse`) e pre-signed URLs com TTL de 60s.
 - **Auditoria:** Ações sensíveis geram registro imutável (`who`, `role`, `when`, `ip`, `action`, `resource_id`).
 - **Segredos:** Nenhuma credencial, token ou `.env` versionado; logs não expõem PII.

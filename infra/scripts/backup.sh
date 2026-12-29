@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# Sora — Backup completo (base + storage + configs) com offsite criptografado
+# Major — Backup completo (base + storage + configs) com offsite criptografado
 # ==============================================================================
 # 1. pg_dump validado da base (via backup-postgres.sh, retenção local 7d).
 # 2. Snapshot do bucket de storage (prontuários/anexos) via rclone sync.
@@ -42,17 +42,17 @@ source "$RESTIC_ENV_FILE"
 [ -n "${RESTIC_PASSWORD:-}" ] || die "RESTIC_PASSWORD não definido em $RESTIC_ENV_FILE."
 
 require_env_file
-cd "$SORA_ROOT"
+cd "$MAJOR_ROOT"
 
 command -v restic >/dev/null 2>&1 || die "restic não instalado (necessário para o backup offsite)."
 # Falha cedo se o repositório offsite não estiver inicializado/acessível.
 restic snapshots --latest 1 >/dev/null 2>&1 || \
   die "repositório restic inacessível ou não inicializado (rode 'restic init' após preencher $RESTIC_ENV_FILE)."
 
-BACKUP_DIR="${BACKUP_DIR:-$SORA_ROOT/backups}"
+BACKUP_DIR="${BACKUP_DIR:-$MAJOR_ROOT/backups}"
 DUMP_DIR="$BACKUP_DIR/postgres"
 STORAGE_SNAPSHOT_DIR="$BACKUP_DIR/storage-snapshot"
-HOSTNAME_TAG="${BACKUP_HOST_TAG:-$(hostname -s 2>/dev/null || echo 'sora-server')}"
+HOSTNAME_TAG="${BACKUP_HOST_TAG:-$(hostname -s 2>/dev/null || echo 'major-server')}"
 
 HEALTHCHECKS_URL="${BACKUP_HEALTHCHECK_URL:-$(env_get BACKUP_HEALTHCHECK_URL)}"
 WEBHOOK_ALERT_URL="${BACKUP_WEBHOOK_ALERT_URL:-$(env_get BACKUP_WEBHOOK_ALERT_URL)}"
@@ -72,7 +72,7 @@ notify_failure() {
   local exit_code="$?"
   if [ -n "$WEBHOOK_ALERT_URL" ] && command -v curl >/dev/null 2>&1; then
     curl -fsSL -X POST -H "Content-Type: application/json" \
-      -d "{\"content\":\"❌ [Sora Backup] Falha (exit ${exit_code}) em ${HOSTNAME_TAG}.\"}" \
+      -d "{\"content\":\"❌ [Major Backup] Falha (exit ${exit_code}) em ${HOSTNAME_TAG}.\"}" \
       "$WEBHOOK_ALERT_URL" >/dev/null 2>&1 || true
   fi
   healthcheck fail "exit ${exit_code}"
@@ -105,7 +105,7 @@ fi
 
 log "== 3/4 Snapshot restic (dump + storage + configurações/segredos) =="
 RESTIC_TARGETS=()
-for p in "$DUMP_DIR" "$STORAGE_SNAPSHOT_DIR" "$SORA_ENV_FILE" "$SORA_ROOT/infra" "$SORA_ROOT/Makefile"; do
+for p in "$DUMP_DIR" "$STORAGE_SNAPSHOT_DIR" "$MAJOR_ENV_FILE" "$MAJOR_ROOT/infra" "$MAJOR_ROOT/Makefile"; do
   [ -e "$p" ] && RESTIC_TARGETS+=("$p")
 done
 [ "${#RESTIC_TARGETS[@]}" -gt 0 ] || die "nenhum alvo de backup encontrado."

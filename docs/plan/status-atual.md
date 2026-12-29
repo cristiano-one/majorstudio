@@ -15,13 +15,13 @@ Concluído:
 - financeiro, DRE, folha, dízimo e comissões;
 - financeiro operacional para ADMIN (lançamentos, comissões e vendas), mantendo fluxo de caixa, DRE, contas/saldos, folha, dízimo, repasses e exportação exclusivos do Dono;
 - repasses de parceiros/MEI: regras de verba por vínculo trabalhista, categoria financeira própria (sem misturar com folha), resumo, extrato individual, prestação de contas em CSV e auditoria;
-- SORA IA, persona, aprovação e aniversários;
+- MAJOR IA, persona, aprovação e aniversários;
 - comanda digital, check-in e NFS-e mock;
 - automações/CRM com worker, scheduler e fila Redis (inclui lembrete automático de check-in 1h antes com link público);
 - WhatsApp Tech Provider/Embedded Signup por clínica, com webhook oficial assíncrono (fila Redis + worker, dedupe por `message_id`), janela de 24h com templates Meta configuráveis nas automações, bloqueio `409` de texto humano fora da janela e consentimento/opt-out LGPD;
-- agente SORA IA com Groq por clínica (chave cifrada e teste de conexão);
-- SORA IA no WhatsApp com agente PydanticAI + tools (serviços, disponibilidade booleana e link mágico) e `PiiVault`/pseudonimização;
-- SORA IA: lançamento de despesa por rascunho confirmado (Fase F);
+- agente MAJOR IA com Groq por clínica (chave cifrada e teste de conexão);
+- MAJOR IA no WhatsApp com agente PydanticAI + tools (serviços, disponibilidade booleana e link mágico) e `PiiVault`/pseudonimização;
+- MAJOR IA: lançamento de despesa por rascunho confirmado (Fase F);
 - painel/TV de sala de espera com minimização de PII;
 - tema claro/escuro/sistema e cor primária do tenant em web e mobile para todos os papéis;
 - fundação i18n com padrão `pt-BR` e opções `en-US`/`es-ES`, locale por clínica e seletor em Configurações → Aparência (login, sidebar, comissões, aparência e fluxo principal do link público traduzidos; demais telas/mensagens do backend seguem em extração incremental);
@@ -69,8 +69,8 @@ liberado em `/equipe`. Detalhes em [`atendimento-mobile.md`](atendimento-mobile.
 Não precisa de Meta.
 
 - `WHATSAPP_PROVIDER=mock` (padrão).
-- Use o simulador na central `/sora-ia`: escolha um telefone, envie a mensagem e
-  veja a resposta da SORA IA, a conversa e o takeover/legal.
+- Use o simulador na central `/major-ia`: escolha um telefone, envie a mensagem e
+  veja a resposta da MAJOR IA, a conversa e o takeover/legal.
 - Alternativa técnica:
   `POST /api/v1/ai/whatsapp/webhook` com `X-Internal-Token`.
 - O mock **não envia mensagem real**; ele registra a conversa e devolve a
@@ -127,9 +127,9 @@ WhatsApp/Meta -> POST /api/v1/whatsapp/webhook (X-Hub-Signature-256)
               -> enfileira whatsapp.inbound em tenant:{id}:queue:default (dedupe)
               -> responde 200 rápido (503 se a fila falhar)
               -> worker consome com RLS e normaliza telefone
-              -> SORA IA responde com o token da clínica (janela 24h/opt-out)
+              -> MAJOR IA responde com o token da clínica (janela 24h/opt-out)
               -> grava mensagens com RLS e idempotência (external_id)
-              -> central /sora-ia mostra o histórico
+              -> central /major-ia mostra o histórico
 ```
 
 O webhook oficial é público, mas só aceita payload com assinatura válida do App
@@ -142,7 +142,7 @@ disponível atrás de `X-Internal-Token` para roteadores próprios e simulador.
 2. Criar o app Meta/Tech Provider e configurar Embedded Signup v4.
 3. Subir um túnel HTTPS e cadastrar o webhook.
 4. Conectar o sandbox em `/configuracoes/whatsapp`.
-5. Enviar uma mensagem real e validar a resposta da SORA IA.
+5. Enviar uma mensagem real e validar a resposta da MAJOR IA.
 6. Configurar a chave Groq da clínica em `/configuracoes/agente` para habilitar o agente com tools.
 7. Só depois conectar número de produção, templates aprovados e gateway real.
 8. Para subir produção e liberar o app na Meta, seguir o checklist da seção 8 de

@@ -1,6 +1,6 @@
 # Execução — Fase 4: Financeiro Desacoplado
 
-> Complementa o roadmap do [`plano-implementacao-mvp-sora.md`](plano-implementacao-mvp-sora.md).
+> Complementa o roadmap do [`plano-implementacao-mvp-major-studio.md`](plano-implementacao-mvp-major-studio.md).
 
 ## Estado
 
@@ -36,7 +36,7 @@
   - `/financeiro/dizimo`: provisão da DRE, entregas e pendências.
   - `/pagamentos`: confirmação manual de sinais Pix pelo `OWNER`/`ADMIN`.
   - `/minha-comissao`: comissão própria para qualquer papel.
-  - dashboard com agenda, clientes, comissão, caixa, saldo e SORA IA.
+  - dashboard com agenda, clientes, comissão, caixa, saldo e MAJOR IA.
 
 ## Regras de aceite
 

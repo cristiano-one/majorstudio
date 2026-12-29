@@ -11,9 +11,9 @@ export const metadata: Metadata = {
   description: "Painel de gestão para clínicas, salões e barbearias.",
 };
 
-const themeInitScript = `(function(){try{var m=localStorage.getItem("sora.theme_mode");var d=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches;var t=m==="dark"||(m!=="light"&&d)?"dark":"light";document.documentElement.dataset.theme=t;document.documentElement.style.colorScheme=t;}catch(e){}})();`;
+const themeInitScript = `(function(){try{var m=localStorage.getItem("major.theme_mode");var d=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches;var t=m==="dark"||(m!=="light"&&d)?"dark":"light";document.documentElement.dataset.theme=t;document.documentElement.style.colorScheme=t;}catch(e){}})();`;
 
-const pwaInstallInitScript = `(function(){try{window.__soraInstallPrompt=null;window.addEventListener("beforeinstallprompt",function(e){e.preventDefault();window.__soraInstallPrompt=e;window.dispatchEvent(new Event("sora:installprompt"));});window.addEventListener("appinstalled",function(){window.__soraInstallPrompt=null;window.dispatchEvent(new Event("sora:installprompt"));});}catch(e){}})();`;
+const pwaInstallInitScript = `(function(){try{window.__majorInstallPrompt=null;window.addEventListener("beforeinstallprompt",function(e){e.preventDefault();window.__majorInstallPrompt=e;window.dispatchEvent(new Event("major:installprompt"));});window.addEventListener("appinstalled",function(){window.__majorInstallPrompt=null;window.dispatchEvent(new Event("major:installprompt"));});}catch(e){}})();`;
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (

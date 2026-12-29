@@ -1,4 +1,4 @@
-"""Permissão de acesso ao inbox da SORA IA por usuário.
+"""Permissão de acesso ao inbox da MAJOR IA por usuário.
 
 Revision ID: 0027_ai_inbox_permission
 Revises: 0026_ai_groq_provider

@@ -15,7 +15,7 @@ CAPABILITY_KEYS = (
     "cash_register",
     "commissions",
     "payroll",
-    "sora_ai",
+    "major_ai",
     "automations",
     "payments",
     "public_booking",
@@ -60,7 +60,7 @@ def _capabilities(profile: BusinessProfile) -> dict[str, bool]:
         "cash_register": True,
         "commissions": True,
         "payroll": True,
-        "sora_ai": True,
+        "major_ai": True,
         "automations": True,
         "payments": True,
         "public_booking": True,
@@ -100,7 +100,7 @@ _PRESETS: dict[BusinessProfile, BusinessProfilePreset] = {
         theme_primary_color="#2563eb",
         agent_tone="formal",
         agent_welcome_message=(
-            "Olá! Sou a Sora, assistente da clínica médica. Posso ajudar com "
+            "Olá! Sou a Major, assistente da clínica médica. Posso ajudar com "
             "agendamento de consultas, avaliações e retornos. Em que posso ajudar?"
         ),
         capabilities=_capabilities(BusinessProfile.MEDICAL_CLINIC),
@@ -137,7 +137,7 @@ _PRESETS: dict[BusinessProfile, BusinessProfilePreset] = {
         theme_primary_color="#db2777",
         agent_tone="acolhedor",
         agent_welcome_message=(
-            "Olá! Sou a Sora, assistente do estúdio de estética. Posso ajudar "
+            "Olá! Sou a Major, assistente do estúdio de estética. Posso ajudar "
             "com procedimentos, agendamentos e horários disponíveis. Em que "
             "posso ajudar?"
         ),
@@ -175,7 +175,7 @@ _PRESETS: dict[BusinessProfile, BusinessProfilePreset] = {
         theme_primary_color="#0d9488",
         agent_tone="acolhedor",
         agent_welcome_message=(
-            "Olá! Sou a Sora, assistente da clínica de podologia. Posso ajudar "
+            "Olá! Sou a Major, assistente da clínica de podologia. Posso ajudar "
             "com atendimentos, avaliações e agendamentos. Em que posso ajudar?"
         ),
         capabilities=_capabilities(BusinessProfile.PODOLOGY),
@@ -212,7 +212,7 @@ _PRESETS: dict[BusinessProfile, BusinessProfilePreset] = {
         theme_primary_color="#7c3aed",
         agent_tone="descontraído",
         agent_welcome_message=(
-            "Olá! Sou a Sora, assistente do salão. Posso ajudar com serviços, "
+            "Olá! Sou a Major, assistente do salão. Posso ajudar com serviços, "
             "horários disponíveis e agendamentos. Em que posso ajudar?"
         ),
         capabilities=_capabilities(BusinessProfile.SALON),
@@ -249,7 +249,7 @@ _PRESETS: dict[BusinessProfile, BusinessProfilePreset] = {
         theme_primary_color="#b45309",
         agent_tone="descontraído",
         agent_welcome_message=(
-            "Olá! Sou a Sora, assistente da barbearia. Posso ajudar com corte, "
+            "Olá! Sou a Major, assistente da barbearia. Posso ajudar com corte, "
             "barba, horários disponíveis e agendamentos. Em que posso ajudar?"
         ),
         capabilities=_capabilities(BusinessProfile.BARBERSHOP),
@@ -286,7 +286,7 @@ _PRESETS: dict[BusinessProfile, BusinessProfilePreset] = {
         theme_primary_color="#4f46e5",
         agent_tone="acolhedor",
         agent_welcome_message=(
-            "Olá! Sou a Sora, sua assistente virtual. Posso ajudar com "
+            "Olá! Sou a Major, sua assistente virtual. Posso ajudar com "
             "agendamentos, serviços e horários disponíveis. Em que posso ajudar?"
         ),
         capabilities=_capabilities(BusinessProfile.GENERAL),

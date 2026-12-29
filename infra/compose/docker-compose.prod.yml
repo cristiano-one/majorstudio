@@ -1,16 +1,16 @@
 # ==============================================================================
-# Sora — Docker Compose de PRODUÇÃO / HOMOLOGAÇÃO
+# Major — Docker Compose de PRODUÇÃO / HOMOLOGAÇÃO
 # ==============================================================================
 # Executado no servidor de desenvolvimento via `infra/scripts/deploy.sh`
 # e em produção via Portainer (Stacks -> Pull and redeploy).
-# Segredos vêm de /opt/sora/.env (gerado pelo bootstrap-server.sh, chmod 600)
+# Segredos vêm de /opt/major-studio/.env (gerado pelo bootstrap-server.sh, chmod 600)
 # ou das Environment Variables configuradas na Stack do Portainer.
 #
 # Overlay opcional para TLS wildcard (subdomínio por clínica):
 #   -f infra/compose/docker-compose.prod.yml \
 #   -f infra/compose/docker-compose.tls-dns.yml
 
-name: sora
+name: major
 
 x-logging: &default-logging
   driver: json-file
@@ -40,16 +40,16 @@ x-api-env: &api-env
   # Endpoints internos (X-Internal-Token) — obrigatório em produção (sem default conhecido)
   INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?INTERNAL_API_TOKEN is required}
   PUBLIC_SIGNUP_ENABLED: ${PUBLIC_SIGNUP_ENABLED:-false}
-  # Conexão da aplicação usa role sora_app (NOSUPERUSER + NOBYPASSRLS) para garantir RLS Zero-Leak
+  # Conexão da aplicação usa role major_app (NOSUPERUSER + NOBYPASSRLS) para garantir RLS Zero-Leak
   DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
   # Conexão administrativa usada exclusivamente pelo Alembic (migrations DDL)
   MIGRATION_DATABASE_URL: ${MIGRATION_DATABASE_URL:-${DATABASE_URL}}
   POSTGRES_HOST: postgres
   POSTGRES_PORT: "5432"
-  POSTGRES_DB: ${POSTGRES_DB:-sora}
-  POSTGRES_USER: ${POSTGRES_USER:-sora}
+  POSTGRES_DB: ${POSTGRES_DB:-major}
+  POSTGRES_USER: ${POSTGRES_USER:-major}
   POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
-  POSTGRES_APP_USER: ${POSTGRES_APP_USER:-sora_app}
+  POSTGRES_APP_USER: ${POSTGRES_APP_USER:-major_app}
   POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:-${POSTGRES_PASSWORD}}
   REDIS_URL: ${REDIS_URL:?REDIS_URL is required}
   REDIS_HOST: redis
@@ -102,7 +102,7 @@ x-api-env: &api-env
   QUEUE_DEAD_LETTER_TTL_SECONDS: ${QUEUE_DEAD_LETTER_TTL_SECONDS:-604800}
   QUEUE_RUN_ONCE: ${QUEUE_RUN_ONCE:-false}
   STORAGE_PROVIDER: ${STORAGE_PROVIDER:-s3}
-  STORAGE_BUCKET: ${STORAGE_BUCKET:-sora-private}
+  STORAGE_BUCKET: ${STORAGE_BUCKET:-major-private}
   STORAGE_REGION: ${STORAGE_REGION:-us-east-1}
   STORAGE_ENDPOINT: ${STORAGE_ENDPOINT:-http://seaweedfs:8333}
   # URLs pré-assinadas entregues ao celular/navegador usam o host público
@@ -153,10 +153,10 @@ services:
     environment:
       TZ: UTC
       PGTZ: UTC
-      POSTGRES_DB: ${POSTGRES_DB:-sora}
-      POSTGRES_USER: ${POSTGRES_USER:-sora}
+      POSTGRES_DB: ${POSTGRES_DB:-major}
+      POSTGRES_USER: ${POSTGRES_USER:-major}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
-      POSTGRES_APP_USER: ${POSTGRES_APP_USER:-sora_app}
+      POSTGRES_APP_USER: ${POSTGRES_APP_USER:-major_app}
       POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:-${POSTGRES_PASSWORD}}
       POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256"
     volumes:
@@ -212,15 +212,15 @@ services:
       - "8000"
     labels:
       traefik.enable: "true"
-      traefik.docker.network: sora_edge
-      traefik.http.routers.sora-api.rule: Host(`api.${DOMAIN_BASE}`)
-      traefik.http.routers.sora-api.entrypoints: websecure
-      traefik.http.routers.sora-api.priority: "100"
-      traefik.http.routers.sora-api.tls: "true"
-      traefik.http.routers.sora-api.tls.certresolver: le
-      traefik.http.routers.sora-api.middlewares: sec-headers@file,compress@file,api-rate-limit@file
-      traefik.http.routers.sora-api.service: sora-api
-      traefik.http.services.sora-api.loadbalancer.server.port: "8000"
+      traefik.docker.network: major_edge
+      traefik.http.routers.major-api.rule: Host(`api.${DOMAIN_BASE}`)
+      traefik.http.routers.major-api.entrypoints: websecure
+      traefik.http.routers.major-api.priority: "100"
+      traefik.http.routers.major-api.tls: "true"
+      traefik.http.routers.major-api.tls.certresolver: le
+      traefik.http.routers.major-api.middlewares: sec-headers@file,compress@file,api-rate-limit@file
+      traefik.http.routers.major-api.service: major-api
+      traefik.http.services.major-api.loadbalancer.server.port: "8000"
     healthcheck:
       test:
         - CMD-SHELL
@@ -255,16 +255,16 @@ services:
       - "3000"
     labels:
       traefik.enable: "true"
-      traefik.docker.network: sora_edge
+      traefik.docker.network: major_edge
       # Atende tanto o Painel (app.<dominio>) quanto o Link Leve por slug (<dominio>/{clinica})
-      traefik.http.routers.sora-web.rule: Host(`app.${DOMAIN_BASE}`) || Host(`${DOMAIN_BASE}`)
-      traefik.http.routers.sora-web.entrypoints: websecure
-      traefik.http.routers.sora-web.priority: "100"
-      traefik.http.routers.sora-web.tls: "true"
-      traefik.http.routers.sora-web.tls.certresolver: le
-      traefik.http.routers.sora-web.middlewares: sec-headers@file,compress@file,web-rate-limit@file
-      traefik.http.routers.sora-web.service: sora-web
-      traefik.http.services.sora-web.loadbalancer.server.port: "3000"
+      traefik.http.routers.major-web.rule: Host(`app.${DOMAIN_BASE}`) || Host(`${DOMAIN_BASE}`)
+      traefik.http.routers.major-web.entrypoints: websecure
+      traefik.http.routers.major-web.priority: "100"
+      traefik.http.routers.major-web.tls: "true"
+      traefik.http.routers.major-web.tls.certresolver: le
+      traefik.http.routers.major-web.middlewares: sec-headers@file,compress@file,web-rate-limit@file
+      traefik.http.routers.major-web.service: major-web
+      traefik.http.services.major-web.loadbalancer.server.port: "3000"
     healthcheck:
       test:
         - CMD-SHELL
@@ -286,7 +286,7 @@ services:
     image: chrislusf/seaweedfs:4.59
     environment:
       TZ: UTC
-      STORAGE_BUCKET: ${STORAGE_BUCKET:-sora-private}
+      STORAGE_BUCKET: ${STORAGE_BUCKET:-major-private}
       STORAGE_REGION: ${STORAGE_REGION:-us-east-1}
       STORAGE_ACCESS_KEY_ID: ${STORAGE_ACCESS_KEY_ID:?STORAGE_ACCESS_KEY_ID is required}
       STORAGE_SECRET_ACCESS_KEY: ${STORAGE_SECRET_ACCESS_KEY:?STORAGE_SECRET_ACCESS_KEY is required}
@@ -301,17 +301,17 @@ services:
       - internal
     labels:
       traefik.enable: "true"
-      traefik.docker.network: sora_edge
+      traefik.docker.network: major_edge
       # S3 privado para URLs pré-assinadas de anexos no celular/web.
       # Credenciais/assinatura SigV4 continuam obrigatórias (acesso anônimo negado).
-      traefik.http.routers.sora-storage.rule: Host(`storage.${DOMAIN_BASE}`)
-      traefik.http.routers.sora-storage.entrypoints: websecure
-      traefik.http.routers.sora-storage.priority: "100"
-      traefik.http.routers.sora-storage.tls: "true"
-      traefik.http.routers.sora-storage.tls.certresolver: le
-      traefik.http.routers.sora-storage.middlewares: sec-headers@file,api-rate-limit@file
-      traefik.http.routers.sora-storage.service: sora-storage
-      traefik.http.services.sora-storage.loadbalancer.server.port: "8333"
+      traefik.http.routers.major-storage.rule: Host(`storage.${DOMAIN_BASE}`)
+      traefik.http.routers.major-storage.entrypoints: websecure
+      traefik.http.routers.major-storage.priority: "100"
+      traefik.http.routers.major-storage.tls: "true"
+      traefik.http.routers.major-storage.tls.certresolver: le
+      traefik.http.routers.major-storage.middlewares: sec-headers@file,api-rate-limit@file
+      traefik.http.routers.major-storage.service: major-storage
+      traefik.http.services.major-storage.loadbalancer.server.port: "8333"
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8333/readyz"]
       interval: 10s
@@ -362,17 +362,17 @@ services:
 
 networks:
   edge:
-    name: sora_edge
+    name: major_edge
   internal:
-    name: sora_internal
+    name: major_internal
     internal: true
 
 volumes:
   pgdata:
-    name: sora_pgdata
+    name: major_pgdata
   redisdata:
-    name: sora_redisdata
+    name: major_redisdata
   seaweeddata:
-    name: sora_seaweedfsdata
+    name: major_seaweedfsdata
   acmedata:
-    name: sora_acmedata
+    name: major_acmedata

@@ -12,7 +12,7 @@ export const ptBR: Record<string, string> = {
   "ops.dashboard.clientsNote": "Base ativa da clínica",
   "ops.dashboard.myCommission": "Minha comissão",
   "ops.dashboard.myCommissionNote": "Atendimentos concluídos no mês",
-  "ops.dashboard.aiConversations": "Conversas SORA IA",
+  "ops.dashboard.aiConversations": "Conversas MAJOR IA",
   "ops.dashboard.aiMessagesToday": "{count} mensagem(ns) hoje",
   "ops.dashboard.monthInflows": "Entradas no mês",
   "ops.dashboard.monthInflowsNote": "Caixa realizado até {date}",
@@ -42,10 +42,10 @@ export const ptBR: Record<string, string> = {
   "ops.dashboard.cardSubscriptionsDesc":
     "Clubes de recorrência, cotas e assinantes ativos da clínica.",
   "ops.dashboard.cardSubscriptionsCta": "Abrir assinaturas →",
-  "ops.dashboard.cardSoraTitle": "SORA IA",
-  "ops.dashboard.cardSoraDesc":
+  "ops.dashboard.cardMajorTitle": "MAJOR IA",
+  "ops.dashboard.cardMajorDesc":
     "Resumo diário, conversas do WhatsApp e atendimento humano.",
-  "ops.dashboard.cardSoraCta": "Abrir central →",
+  "ops.dashboard.cardMajorCta": "Abrir central →",
   "ops.dashboard.cardFinanceTitle": "Financeiro",
   "ops.dashboard.cardFinanceDesc":
     "Caixa, DRE por competência, comissões, saldos e exportação.",
@@ -313,7 +313,7 @@ export const ptBR: Record<string, string> = {
     "As notas são cifradas no banco. Anexos usam bucket privado e URLs temporárias de 60 segundos.",
   "ops.clients.detail.medicalDisabledTitle": "Prontuário não habilitado",
   "ops.clients.detail.medicalDisabledText":
-    "O perfil deste negócio não utiliza prontuário clínico. Agenda, clientes, pacotes, assinaturas, estoque, financeiro e SORA IA continuam disponíveis.",
+    "O perfil deste negócio não utiliza prontuário clínico. Agenda, clientes, pacotes, assinaturas, estoque, financeiro e MAJOR IA continuam disponíveis.",
   "ops.clients.detail.creditsTitle": "Créditos do cliente",
   "ops.clients.detail.creditsAvailableCount": "{count} disponível(is)",
   "ops.clients.detail.noCredits":
@@ -540,7 +540,7 @@ export const enUS: Record<string, string> = {
   "ops.dashboard.clientsNote": "Active clinic base",
   "ops.dashboard.myCommission": "My commission",
   "ops.dashboard.myCommissionNote": "Completed appointments this month",
-  "ops.dashboard.aiConversations": "SORA AI conversations",
+  "ops.dashboard.aiConversations": "MAJOR AI conversations",
   "ops.dashboard.aiMessagesToday": "{count} message(s) today",
   "ops.dashboard.monthInflows": "Income this month",
   "ops.dashboard.monthInflowsNote": "Cash realized up to {date}",
@@ -571,10 +571,10 @@ export const enUS: Record<string, string> = {
   "ops.dashboard.cardSubscriptionsDesc":
     "Recurring clubs, quotas and active clinic subscribers.",
   "ops.dashboard.cardSubscriptionsCta": "Open subscriptions →",
-  "ops.dashboard.cardSoraTitle": "SORA AI",
-  "ops.dashboard.cardSoraDesc":
+  "ops.dashboard.cardMajorTitle": "MAJOR AI",
+  "ops.dashboard.cardMajorDesc":
     "Daily summary, WhatsApp conversations and human support.",
-  "ops.dashboard.cardSoraCta": "Open hub →",
+  "ops.dashboard.cardMajorCta": "Open hub →",
   "ops.dashboard.cardFinanceTitle": "Finance",
   "ops.dashboard.cardFinanceDesc":
     "Cash, income statement by accrual, commissions, balances and export.",
@@ -846,7 +846,7 @@ export const enUS: Record<string, string> = {
   "ops.clients.detail.medicalDisabledTitle":
     "Medical record not enabled",
   "ops.clients.detail.medicalDisabledText":
-    "This business profile does not use clinical records. Schedule, clients, packages, subscriptions, stock, finance and SORA AI remain available.",
+    "This business profile does not use clinical records. Schedule, clients, packages, subscriptions, stock, finance and MAJOR AI remain available.",
   "ops.clients.detail.creditsTitle": "Client credits",
   "ops.clients.detail.creditsAvailableCount": "{count} available",
   "ops.clients.detail.noCredits": "No credits generated for this client.",
@@ -1071,7 +1071,7 @@ export const esES: Record<string, string> = {
   "ops.dashboard.clientsNote": "Base activa de la clínica",
   "ops.dashboard.myCommission": "Mi comisión",
   "ops.dashboard.myCommissionNote": "Atenciones completadas en el mes",
-  "ops.dashboard.aiConversations": "Conversaciones SORA IA",
+  "ops.dashboard.aiConversations": "Conversaciones MAJOR IA",
   "ops.dashboard.aiMessagesToday": "{count} mensaje(s) hoy",
   "ops.dashboard.monthInflows": "Ingresos del mes",
   "ops.dashboard.monthInflowsNote": "Caja realizada hasta {date}",
@@ -1101,10 +1101,10 @@ export const esES: Record<string, string> = {
   "ops.dashboard.cardSubscriptionsDesc":
     "Clubes de recurrencia, cuotas y suscriptores activos de la clínica.",
   "ops.dashboard.cardSubscriptionsCta": "Abrir suscripciones →",
-  "ops.dashboard.cardSoraTitle": "SORA IA",
-  "ops.dashboard.cardSoraDesc":
+  "ops.dashboard.cardMajorTitle": "MAJOR IA",
+  "ops.dashboard.cardMajorDesc":
     "Resumen diario, conversaciones de WhatsApp y atención humana.",
-  "ops.dashboard.cardSoraCta": "Abrir central →",
+  "ops.dashboard.cardMajorCta": "Abrir central →",
   "ops.dashboard.cardFinanceTitle": "Finanzas",
   "ops.dashboard.cardFinanceDesc":
     "Caja, estado de resultados por competencia, comisiones, saldos y exportación.",
@@ -1381,7 +1381,7 @@ export const esES: Record<string, string> = {
     "Las notas están cifradas en la base de datos. Los adjuntos usan un bucket privado y URLs temporales de 60 segundos.",
   "ops.clients.detail.medicalDisabledTitle": "Historial no habilitado",
   "ops.clients.detail.medicalDisabledText":
-    "El perfil de este negocio no utiliza historial clínico. Agenda, clientes, paquetes, suscripciones, inventario, finanzas y SORA IA siguen disponibles.",
+    "El perfil de este negocio no utiliza historial clínico. Agenda, clientes, paquetes, suscripciones, inventario, finanzas y MAJOR IA siguen disponibles.",
   "ops.clients.detail.creditsTitle": "Créditos del cliente",
   "ops.clients.detail.creditsAvailableCount": "{count} disponible(s)",
   "ops.clients.detail.noCredits":

@@ -66,12 +66,12 @@ def postgres_container() -> Iterator[PostgresContainer]:
     """Sobe um PostgreSQL 16 real com o role de runtime (NOBYPASSRLS)."""
     container = PostgresContainer(
         "postgres:16-alpine",
-        username="sora",
-        password="sora_test_owner",
-        dbname="sora_test",
+        username="major",
+        password="major_test_owner",
+        dbname="major_test",
     )
-    container.with_env("POSTGRES_APP_USER", "sora_app")
-    container.with_env("POSTGRES_APP_PASSWORD", "sora_test_app")
+    container.with_env("POSTGRES_APP_USER", "major_app")
+    container.with_env("POSTGRES_APP_PASSWORD", "major_test_app")
     container.with_volume_mapping(
         str(RLS_INIT_SCRIPT),
         "/docker-entrypoint-initdb.d/01-init-rls-roles.sh",
@@ -87,8 +87,8 @@ def database_urls(postgres_container) -> dict[str, str]:
     host = postgres_container.get_container_host_ip()
     port = postgres_container.get_exposed_port(5432)
     return {
-        "owner": f"postgresql+asyncpg://sora:sora_test_owner@{host}:{port}/sora_test",
-        "app": f"postgresql+asyncpg://sora_app:sora_test_app@{host}:{port}/sora_test",
+        "owner": f"postgresql+asyncpg://major:major_test_owner@{host}:{port}/major_test",
+        "app": f"postgresql+asyncpg://major_app:major_test_app@{host}:{port}/major_test",
     }
 
 
@@ -112,7 +112,7 @@ def s3_mock() -> Iterator[None]:
     """Ativa o mock do S3 (moto) para os testes de anexos."""
     with mock_aws():
         boto3.client("s3", region_name="us-east-1").create_bucket(
-            Bucket="sora-private"
+            Bucket="major-private"
         )
         yield
 
@@ -123,7 +123,7 @@ def test_storage(s3_mock, monkeypatch) -> S3Storage:
     monkeypatch.setattr(settings, "storage_endpoint", None)
     monkeypatch.setattr(settings, "storage_access_key_id", "testing")
     monkeypatch.setattr(settings, "storage_secret_access_key", "testing")
-    return S3Storage(bucket="sora-private", region="us-east-1")
+    return S3Storage(bucket="major-private", region="us-east-1")
 
 
 @pytest.fixture(scope="session")
@@ -138,7 +138,7 @@ def migrated_database(database_urls) -> Iterator[None]:
 
 @pytest.fixture
 async def app_engine(migrated_database, database_urls) -> AsyncIterator[AsyncEngine]:
-    """Engine conectado com o role sora_app (NOBYPASSRLS)."""
+    """Engine conectado com o role major_app (NOBYPASSRLS)."""
     engine = create_engine(database_urls["app"])
     yield engine
     await engine.dispose()

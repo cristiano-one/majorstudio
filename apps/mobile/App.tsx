@@ -48,7 +48,7 @@ import { PayrollScreen } from "./src/modules/finance/PayrollScreen";
 import { TitheScreen } from "./src/modules/finance/TitheScreen";
 import { InventoryScreen } from "./src/modules/inventory/InventoryScreen";
 import { PaymentsScreen } from "./src/modules/payments/PaymentsScreen";
-import { SoraAdminScreen } from "./src/modules/sora/SoraAdminScreen";
+import { MajorAdminScreen } from "./src/modules/major/MajorAdminScreen";
 import { SubscriptionsScreen } from "./src/modules/subscriptions/SubscriptionsScreen";
 import { WaitingRoomScreen } from "./src/modules/waiting/WaitingRoomScreen";
 import type { ManagementModuleKey } from "./src/management";
@@ -493,8 +493,8 @@ function ManagementModuleContent({
       return <TitheScreen me={me} onBack={onBack} />;
     case "automations":
       return <AutomationsScreen onBack={onBack} />;
-    case "sora":
-      return <SoraAdminScreen me={me} onBack={onBack} />;
+    case "major":
+      return <MajorAdminScreen me={me} onBack={onBack} />;
     case "my_commission":
       return <MyCommissionScreen me={me} onBack={onBack} />;
     default:

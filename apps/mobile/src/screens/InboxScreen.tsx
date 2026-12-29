@@ -310,7 +310,7 @@ export function InboxScreen({ me }: { me: Me }) {
       t("inbox.closeTitle", "Encerrar conversa"),
       t(
         "inbox.closeConfirm",
-        "A SORA IA não continuará respondendo até o cliente voltar a falar.",
+        "A MAJOR IA não continuará respondendo até o cliente voltar a falar.",
       ),
       [
         { text: t("common.cancel", "Cancelar"), style: "cancel" },
@@ -549,7 +549,7 @@ export function InboxScreen({ me }: { me: Me }) {
             <SummaryCard
               label={t("inbox.summaryOpen", "ABERTAS")}
               value={summary?.open_conversations ?? 0}
-              note={t("brand.name", "SORA IA")}
+              note={t("brand.name", "MAJOR IA")}
             />
             <SummaryCard
               label={t("inbox.summaryHuman", "HUMANO")}

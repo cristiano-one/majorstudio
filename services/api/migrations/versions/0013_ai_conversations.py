@@ -1,4 +1,4 @@
-"""Cria conversas/mensagens da SORA IA com RLS.
+"""Cria conversas/mensagens da MAJOR IA com RLS.
 
 Revision ID: 0013_ai_conversations
 Revises: 0012_finance

@@ -117,7 +117,7 @@ describe("inbox helpers", () => {
     expect(
       conversationPreview({ ...webConversation, last_message: null }),
     ).toBe("Sem mensagens ainda.");
-    expect(conversationStatusLabel(webConversation)).toBe("SORA IA");
+    expect(conversationStatusLabel(webConversation)).toBe("MAJOR IA");
     expect(
       conversationStatusLabel(
         { ...webConversation, needs_approval: true },
@@ -134,7 +134,7 @@ describe("inbox helpers", () => {
 
   it("resume status e última mensagem", () => {
     expect(conversationPreview(baseConversation)).toBe("Oi, quero agendar");
-    expect(conversationStatusLabel(baseConversation)).toBe("SORA IA");
+    expect(conversationStatusLabel(baseConversation)).toBe("MAJOR IA");
     expect(
       conversationStatusLabel({ ...baseConversation, needs_approval: true }),
     ).toBe("Aprovação");

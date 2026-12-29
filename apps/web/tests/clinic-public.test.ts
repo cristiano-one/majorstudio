@@ -39,8 +39,8 @@ describe("slug e URLs do canal público", () => {
 
   it("usa fallback seguro para manifest", () => {
     expect(safeClinicSlug("minha-clinica")).toBe("minha-clinica");
-    expect(safeClinicSlug("../etc/passwd")).toBe("sora-studio");
-    expect(safeClinicSlug("")).toBe("sora-studio");
+    expect(safeClinicSlug("../etc/passwd")).toBe("major-studio");
+    expect(safeClinicSlug("")).toBe("major-studio");
   });
 
   it("gera caminhos do canal público com encoding seguro", () => {
@@ -66,7 +66,7 @@ describe("slug e URLs do canal público", () => {
 
   it("gera chave de sessionStorage por slug e status i18n", () => {
     expect(chatSessionStorageKey("Minha-Clinica")).toBe(
-      "sora.public.chat.session.minha-clinica",
+      "major.public.chat.session.minha-clinica",
     );
     expect(publicStatusKey("CONFIRMED")).toBe("public.status.CONFIRMED");
     expect(publicStatusKey("DESCONHECIDO")).toBeNull();

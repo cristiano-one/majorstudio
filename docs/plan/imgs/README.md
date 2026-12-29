@@ -1,4 +1,4 @@
-# Imagens de Referência — Design System do Sora
+# Imagens de Referência — Design System do Major
 
 Esta pasta guarda as referências visuais usadas para construir as telas do produto.
 **Antes de criar ou alterar qualquer tela, consulte estas imagens.**
@@ -15,4 +15,4 @@ Esta pasta guarda as referências visuais usadas para construir as telas do prod
 3. **Tela Agenda ("Plan Today"):** saudação contextual, KPIs no topo e cartões ricos de agendamento (serviço, cliente, horário, status do sinal Pix).
 4. **Consistência Web + Mobile (iOS/Android):** os mesmos tokens de cor, tipografia, raio de borda e espaçamento devem ser compartilhados.
 
-> O detalhamento completo está na **Seção 3.1** de [`../plano-implementacao-mvp-sora.md`](../plano-implementacao-mvp-sora.md).
+> O detalhamento completo está na **Seção 3.1** de [`../plano-implementacao-mvp-major-studio.md`](../plano-implementacao-mvp-major-studio.md).

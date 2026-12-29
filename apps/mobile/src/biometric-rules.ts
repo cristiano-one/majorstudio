@@ -1,4 +1,4 @@
-export const BIOMETRIC_ENABLED_STORAGE_KEY = "sora_biometric_enabled";
+export const BIOMETRIC_ENABLED_STORAGE_KEY = "major_biometric_enabled";
 
 export const BIOMETRIC_TYPES = {
   FINGERPRINT: 1,

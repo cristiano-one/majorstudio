@@ -12,13 +12,13 @@ domínio é lido em runtime (`DOMAIN_BASE`) para labels do Traefik, URLs públic
 e proxy interno do web.
 
 Mas **o compose não contém dados nem segredos**:
-- dados relacionais ficam no volume nomeado `sora_pgdata`;
-- anexos/prontuários ficam no volume `sora_seaweedfsdata` (e são copiados via
+- dados relacionais ficam no volume nomeado `major_pgdata`;
+- anexos/prontuários ficam no volume `major_seaweedfsdata` (e são copiados via
   S3/SeaweedFS para o backup);
 - `.env` contém `ENCRYPTION_KEY`, `JWT_SECRET_KEY`, `APP_SECRET_KEY`, senhas do
   Postgres/Redis e credenciais — **sem o mesmo `ENCRYPTION_KEY`, notas,
   prontuários e tokens antigos são ilegíveis**;
-- certificados TLS ficam em `sora_acmedata` e podem ser reemitidos pelo Traefik
+- certificados TLS ficam em `major_acmedata` e podem ser reemitidos pelo Traefik
   no servidor novo (não precisa copiar);
 - `/root/.restic-env` (criptografia/credenciais do backup) deve estar no cofre
   externo de senhas, não só no servidor antigo.
@@ -28,9 +28,9 @@ Resumo do que levar:
 | Item | Onde está | Como levar |
 | :--- | :--- | :--- |
 | Código/imagens | Git + GHCR | `git clone` + deploy/pull no novo servidor |
-| Banco PostgreSQL | volume `sora_pgdata` | backup restic / `backup.sh` / `restore.sh` |
-| Storage/prontuários | volume `sora_seaweedfsdata` | snapshot S3 no backup / `rclone sync` |
-| `.env` | `/opt/sora/.env` | backup restic e cópia segura (cofre) |
+| Banco PostgreSQL | volume `major_pgdata` | backup restic / `backup.sh` / `restore.sh` |
+| Storage/prontuários | volume `major_seaweedfsdata` | snapshot S3 no backup / `rclone sync` |
+| `.env` | `/opt/major-studio/.env` | backup restic e cópia segura (cofre) |
 | Configs infra | `infra/` | Git + backup restic (inclui Traefik/SeaweedFS/scripts) |
 | Credenciais do backup | `/root/.restic-env` | cofre/senhas fora do servidor |
 | DNS | Registrador/Cloudflare | atualizar A/AAAA para o novo IP |
@@ -47,8 +47,8 @@ Resumo do que levar:
 No servidor antigo:
 
 ```bash
-sudo -i /opt/sora/infra/scripts/backup.sh
-sudo -i /opt/sora/infra/scripts/test-restore.sh
+sudo -i /opt/major-studio/infra/scripts/backup.sh
+sudo -i /opt/major-studio/infra/scripts/test-restore.sh
 ```
 
 - Confirme que o snapshot aparece no repositório externo e guarde o ID/tag:
@@ -57,7 +57,7 @@ sudo -i /opt/sora/infra/scripts/test-restore.sh
   restic snapshots --tag "$(hostname -s)" --latest 3
   ```
 - Baixe/guarde em cofre externo o conteúdo de `/root/.restic-env`
-  (`RESTIC_PASSWORD` etc.) e uma cópia segura do `/opt/sora/.env` (ou saiba
+  (`RESTIC_PASSWORD` etc.) e uma cópia segura do `/opt/major-studio/.env` (ou saiba
   que o restic o contém criptografado, mas você precisa da senha do restic
   para extraí-lo).
 - Reduza o TTL do DNS para 300 s (ou menos) pelo menos 24 h antes.
@@ -69,35 +69,35 @@ sudo -i /opt/sora/infra/scripts/test-restore.sh
    Docker). Não aponte o DNS ainda.
 2. Rodar o bootstrap no novo servidor com o domínio atual:
    ```bash
-   sudo ./infra/scripts/bootstrap-server.sh --domain SEU_DOMINIO --email SEU_EMAIL --repo git@github.com:cristiano-one/sora.git
+   sudo ./infra/scripts/bootstrap-server.sh --domain SEU_DOMINIO --email SEU_EMAIL --repo git@github.com:cristiano-one/major-studio.git
    ```
 3. **Restaurar os segredos antes do primeiro deploy**:
-   - copie `/opt/sora/.env` do servidor antigo (via transferência segura) para
-     `/opt/sora/.env` no novo servidor (dono `sora`, `chmod 600`);
+   - copie `/opt/major-studio/.env` do servidor antigo (via transferência segura) para
+     `/opt/major-studio/.env` no novo servidor (dono `major`, `chmod 600`);
      **não regenere** `ENCRYPTION_KEY`/`POSTGRES_*`/`JWT_*`/`APP_*`;
    - copie `/root/.restic-env` para `/root/.restic-env` (`chmod 600`).
    - ajuste `API_IMAGE`/`WEB_IMAGE` se o owner do GHCR mudou.
 4. **Congelar escrita no servidor antigo** para não haver split-brain:
    ```bash
-   cd /opt/sora
+   cd /opt/major-studio
    docker compose --env-file .env -f infra/compose/docker-compose.prod.yml stop api web worker scheduler
    # opcional: parar também scheduler/worker já cobertos acima
    ```
    Faça um **último backup** se algo mudou depois do passo 2 e anote o ID do
    snapshot final.
 5. No novo servidor, subir a stack (cria volumes, banco vazio e roda
-   migrations) com `sudo -u sora bash /opt/sora/infra/scripts/deploy.sh` ou
+   migrations) com `sudo -u major bash /opt/major-studio/infra/scripts/deploy.sh` ou
    Portainer.
 6. Restaurar base + storage do snapshot externo (o script usa `RESTORE_TAG`
    porque o hostname do servidor novo é diferente):
    ```bash
-   sudo RESTORE_TAG=HOSTNAME_ANTIGO /opt/sora/infra/scripts/restore.sh <SNAPSHOT_ID> --yes
+   sudo RESTORE_TAG=HOSTNAME_ANTIGO /opt/major-studio/infra/scripts/restore.sh <SNAPSHOT_ID> --yes
    ```
    - `restore.sh` para `api/web/worker/scheduler`, recria o banco, restaura o
      dump e sincroniza o `storage-snapshot` de volta para o SeaweedFS/bucket.
    - Se o snapshot for mais antigo que a release atual, rode as migrations:
      ```bash
-     cd /opt/sora
+     cd /opt/major-studio
      docker compose --env-file .env -f infra/compose/docker-compose.prod.yml \
        run --rm --no-deps api sh -c 'DATABASE_URL="$MIGRATION_DATABASE_URL" alembic upgrade head'
      docker compose --env-file .env -f infra/compose/docker-compose.prod.yml up -d api web worker scheduler
@@ -116,7 +116,7 @@ sudo -i /opt/sora/infra/scripts/test-restore.sh
    - abrir um prontuário com anexo (valida storage/presigned URL);
    - conferir fila/worker/scheduler e logs;
    - testar um webhook/ mensagem WhatsApp se aplicável;
-   - rodar `sudo -i /opt/sora/infra/scripts/test-restore.sh` no novo servidor
+   - rodar `sudo -i /opt/major-studio/infra/scripts/test-restore.sh` no novo servidor
      (com `RESTORE_TAG` do host novo após o primeiro backup novo).
 9. Manter o servidor antigo **parado com volumes intactos** por alguns dias
    como rollback. Se falhar, reverta o DNS para o IP antigo e religue os
@@ -176,8 +176,8 @@ sudo -i /opt/sora/infra/scripts/test-restore.sh
   restic é o hostname antigo; use o ID do snapshot ou `RESTORE_TAG=host-antigo`.
 - **Apagar volumes/imagens/restic antigos cedo demais** → sem rollback.
 - **Esquecer o backup offsite após migrar:** confirme que os crons novos
-  rodaram (`systemctl status cron`, `/var/log/sora-backup.log`,
-  `/var/log/sora-test-restore.log`) e rode um `backup.sh` manual.
+  rodaram (`systemctl status cron`, `/var/log/major-backup.log`,
+  `/var/log/major-test-restore.log`) e rode um `backup.sh` manual.
 
 ## 6. Checklist rápido de migração
 

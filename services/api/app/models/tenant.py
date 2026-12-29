@@ -175,8 +175,8 @@ class TenantSettings(Base):
     agent_name: Mapped[str] = mapped_column(
         String(100),
         nullable=False,
-        default="Sora",
-        server_default=text("'Sora'"),
+        default="Major",
+        server_default=text("'Major'"),
     )
     agent_tone: Mapped[str] = mapped_column(
         String(30),

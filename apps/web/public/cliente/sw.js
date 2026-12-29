@@ -79,7 +79,7 @@ self.addEventListener("activate", (event) => {
         keys
           .filter(
             (key) =>
-              (key.startsWith("sora-cliente-") ||
+              (key.startsWith("major-cliente-") ||
                 key.startsWith("major-cliente-")) &&
               key !== STATIC_CACHE,
           )

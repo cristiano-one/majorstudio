@@ -1,7 +1,7 @@
 export type Locale = "pt-BR" | "en-US" | "es-ES";
 
 export const DEFAULT_LOCALE: Locale = "pt-BR";
-export const LOCALE_STORAGE_KEY = "sora_locale";
+export const LOCALE_STORAGE_KEY = "major_locale";
 
 let activeLocale: Locale = DEFAULT_LOCALE;
 
@@ -45,7 +45,7 @@ const ptBR: Record<string, string> = {
   "role.OWNER": "Dono / Gestor",
   "role.ADMIN": "Administrador",
   "role.COLLABORATOR": "Colaborador",
-  "brand.name": "SORA IA",
+  "brand.name": "MAJOR IA",
   "common.cancel": "Cancelar",
   "common.back": "← Voltar",
   "common.confirm": "Confirmar",
@@ -216,7 +216,7 @@ const ptBR: Record<string, string> = {
   "command.cancelRecording": "Cancelar gravação",
   "command.transcribing": "Transcrevendo o áudio…",
   "command.discardTranscription": "Descartar transcrição",
-  "command.inputPlaceholder": "Pergunte à SORA IA…",
+  "command.inputPlaceholder": "Pergunte à MAJOR IA…",
   "command.stopDictation": "Parar ditado",
   "command.dictate": "Ditar comando por voz",
   "command.sendCommand": "Enviar comando",
@@ -445,7 +445,7 @@ const ptBR: Record<string, string> = {
   "inbox.sendError": "Falha ao enviar a mensagem.",
   "inbox.closeTitle": "Encerrar conversa",
   "inbox.closeConfirm":
-    "A SORA IA não continuará respondendo até o cliente voltar a falar.",
+    "A MAJOR IA não continuará respondendo até o cliente voltar a falar.",
   "inbox.close": "Encerrar",
   "inbox.opening": "Abrindo conversa…",
   "inbox.back": "← Voltar ao atendimento",
@@ -534,13 +534,13 @@ const ptBR: Record<string, string> = {
   "profile.loggingOut": "Saindo…",
   "profile.logout": "Sair da conta",
   "profile.loadCommissionError": "Falha ao carregar comissão.",
-  "voice.kicker": "SORA IA · VOZ",
+  "voice.kicker": "MAJOR IA · VOZ",
   "voice.title": "Conversa por voz",
   "voice.end": "Encerrar",
   "voice.phase.starting": "Preparando microfone…",
   "voice.phase.listening": "Ouvindo você…",
   "voice.phase.thinking": "Entendendo e consultando…",
-  "voice.phase.speaking": "SORA IA falando…",
+  "voice.phase.speaking": "MAJOR IA falando…",
   "voice.phase.error": "Microfone indisponível",
   "voice.hint.starting": "Permita o microfone se o sistema pedir.",
   "voice.hint.listening":
@@ -559,7 +559,7 @@ const ptBR: Record<string, string> = {
   "voice.micPrepareError": "Não foi possível preparar o microfone.",
   "voice.interrupt": "Interromper e falar",
   "voice.empty":
-    "Fale naturalmente. Quando você fizer uma pausa, a SORA IA responde e continua ouvindo.",
+    "Fale naturalmente. Quando você fizer uma pausa, a MAJOR IA responde e continua ouvindo.",
   "voice.pendingAction": "Ação pendente",
   "voice.confirming": "Confirmando…",
   "voice.draftHint":
@@ -600,7 +600,7 @@ const enUS: Record<string, string> = {
   "role.OWNER": "Owner / Manager",
   "role.ADMIN": "Administrator",
   "role.COLLABORATOR": "Collaborator",
-  "brand.name": "SORA AI",
+  "brand.name": "MAJOR AI",
   "common.cancel": "Cancel",
   "common.back": "← Back",
   "common.confirm": "Confirm",
@@ -772,7 +772,7 @@ const enUS: Record<string, string> = {
   "command.cancelRecording": "Cancel recording",
   "command.transcribing": "Transcribing audio…",
   "command.discardTranscription": "Discard transcription",
-  "command.inputPlaceholder": "Ask SORA IA…",
+  "command.inputPlaceholder": "Ask MAJOR IA…",
   "command.stopDictation": "Stop dictation",
   "command.dictate": "Dictate command by voice",
   "command.sendCommand": "Send command",
@@ -1001,7 +1001,7 @@ const enUS: Record<string, string> = {
   "inbox.sendError": "Failed to send the message.",
   "inbox.closeTitle": "Close conversation",
   "inbox.closeConfirm":
-    "SORA IA will not keep replying until the client speaks again.",
+    "MAJOR IA will not keep replying until the client speaks again.",
   "inbox.close": "Close",
   "inbox.opening": "Opening conversation…",
   "inbox.back": "← Back to inbox",
@@ -1090,13 +1090,13 @@ const enUS: Record<string, string> = {
   "profile.loggingOut": "Signing out…",
   "profile.logout": "Sign out",
   "profile.loadCommissionError": "Failed to load commission.",
-  "voice.kicker": "SORA IA · VOICE",
+  "voice.kicker": "MAJOR IA · VOICE",
   "voice.title": "Voice conversation",
   "voice.end": "End",
   "voice.phase.starting": "Preparing microphone…",
   "voice.phase.listening": "Listening to you…",
   "voice.phase.thinking": "Understanding and checking…",
-  "voice.phase.speaking": "SORA IA speaking…",
+  "voice.phase.speaking": "MAJOR IA speaking…",
   "voice.phase.error": "Microphone unavailable",
   "voice.hint.starting": "Allow microphone access if the system asks.",
   "voice.hint.listening":
@@ -1115,7 +1115,7 @@ const enUS: Record<string, string> = {
   "voice.micPrepareError": "Could not prepare the microphone.",
   "voice.interrupt": "Interrupt and speak",
   "voice.empty":
-    "Speak naturally. When you pause, SORA IA replies and keeps listening.",
+    "Speak naturally. When you pause, MAJOR IA replies and keeps listening.",
   "voice.pendingAction": "Pending action",
   "voice.confirming": "Confirming…",
   "voice.draftHint":
@@ -1156,7 +1156,7 @@ const esES: Record<string, string> = {
   "role.OWNER": "Dueño / Gestor",
   "role.ADMIN": "Administrador",
   "role.COLLABORATOR": "Colaborador",
-  "brand.name": "SORA IA",
+  "brand.name": "MAJOR IA",
   "common.cancel": "Cancelar",
   "common.back": "← Volver",
   "common.confirm": "Confirmar",
@@ -1328,7 +1328,7 @@ const esES: Record<string, string> = {
   "command.cancelRecording": "Cancelar grabación",
   "command.transcribing": "Transcribiendo el audio…",
   "command.discardTranscription": "Descartar transcripción",
-  "command.inputPlaceholder": "Pregunte a SORA IA…",
+  "command.inputPlaceholder": "Pregunte a MAJOR IA…",
   "command.stopDictation": "Detener dictado",
   "command.dictate": "Dictar comando por voz",
   "command.sendCommand": "Enviar comando",
@@ -1557,7 +1557,7 @@ const esES: Record<string, string> = {
   "inbox.sendError": "Error al enviar el mensaje.",
   "inbox.closeTitle": "Cerrar conversación",
   "inbox.closeConfirm":
-    "SORA IA no seguirá respondiendo hasta que el cliente vuelva a hablar.",
+    "MAJOR IA no seguirá respondiendo hasta que el cliente vuelva a hablar.",
   "inbox.close": "Cerrar",
   "inbox.opening": "Abriendo conversación…",
   "inbox.back": "← Volver a la atención",
@@ -1646,13 +1646,13 @@ const esES: Record<string, string> = {
   "profile.loggingOut": "Saliendo…",
   "profile.logout": "Cerrar sesión",
   "profile.loadCommissionError": "Error al cargar la comisión.",
-  "voice.kicker": "SORA IA · VOZ",
+  "voice.kicker": "MAJOR IA · VOZ",
   "voice.title": "Conversación por voz",
   "voice.end": "Finalizar",
   "voice.phase.starting": "Preparando micrófono…",
   "voice.phase.listening": "Escuchando…",
   "voice.phase.thinking": "Entendiendo y consultando…",
-  "voice.phase.speaking": "SORA IA hablando…",
+  "voice.phase.speaking": "MAJOR IA hablando…",
   "voice.phase.error": "Micrófono no disponible",
   "voice.hint.starting": "Permita el micrófono si el sistema lo pide.",
   "voice.hint.listening":
@@ -1671,7 +1671,7 @@ const esES: Record<string, string> = {
   "voice.micPrepareError": "No se pudo preparar el micrófono.",
   "voice.interrupt": "Interrumpir y hablar",
   "voice.empty":
-    "Hable con naturalidad. Cuando haga una pausa, SORA IA responde y sigue escuchando.",
+    "Hable con naturalidad. Cuando haga una pausa, MAJOR IA responde y sigue escuchando.",
   "voice.pendingAction": "Acción pendiente",
   "voice.confirming": "Confirmando…",
   "voice.draftHint":

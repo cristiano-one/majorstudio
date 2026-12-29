@@ -1,7 +1,7 @@
 import { normalizeClinicSlug } from "./public";
 
 export const SAVED_BOOKINGS_LIMIT = 5;
-export const SAVED_BOOKING_EVENT = "sora:booking-saved";
+export const SAVED_BOOKING_EVENT = "major:booking-saved";
 const TOKEN_MIN_LENGTH = 8;
 const TOKEN_MAX_LENGTH = 512;
 
@@ -15,7 +15,7 @@ function normalizedSlug(slug: string): string {
 }
 
 export function savedBookingsStorageKey(slug: string): string {
-  return `sora.public.bookings.${normalizedSlug(slug)}`;
+  return `major.public.bookings.${normalizedSlug(slug)}`;
 }
 
 function isValidToken(token: unknown): token is string {

@@ -37,7 +37,7 @@ export const ptBR: Record<string, string> = {
     "Provisão e entregas de dízimo/oferta; só aparece quando habilitado nas configurações.",
   "navHint.financeiro.vendas":
     "Valor líquido por atendimento concluído, após taxas, custos e créditos. Operacional para Dono e Administrador.",
-  "navHint.sora-ia":
+  "navHint.major-ia":
     "Central de conversas WhatsApp, aprovações humanas, persona do agente e comandos internos.",
   "navHint.configuracoes":
     "Aparência, regras de agenda/score, IA, WhatsApp, financeiro, automações e LGPD.",
@@ -96,7 +96,7 @@ export const enUS: Record<string, string> = {
     "Tithe/offering provision and deliveries; only shown when enabled in settings.",
   "navHint.financeiro.vendas":
     "Net value per completed appointment after fees, costs and credits. Operational for Owner and Administrator.",
-  "navHint.sora-ia":
+  "navHint.major-ia":
     "WhatsApp conversation hub, human approvals, agent persona and internal commands.",
   "navHint.configuracoes":
     "Appearance, schedule/score rules, AI, WhatsApp, finance, automations and privacy.",
@@ -155,7 +155,7 @@ export const esES: Record<string, string> = {
     "Provisión y entregas de diezmo/ofrenda; solo aparece cuando está habilitado en configuración.",
   "navHint.financeiro.vendas":
     "Valor neto por cita completada tras tasas, costos y créditos. Operativo para Dueño y Administrador.",
-  "navHint.sora-ia":
+  "navHint.major-ia":
     "Central de conversaciones WhatsApp, aprobaciones humanas, persona del agente y comandos internos.",
   "navHint.configuracoes":
     "Apariencia, reglas de agenda/puntuación, IA, WhatsApp, finanzas, automatizaciones y privacidad.",

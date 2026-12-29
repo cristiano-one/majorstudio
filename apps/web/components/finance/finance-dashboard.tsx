@@ -524,7 +524,7 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = `sora-financeiro-${fromDate}-${toDate}.csv`;
+      link.download = `major-financeiro-${fromDate}-${toDate}.csv`;
       link.click();
       URL.revokeObjectURL(url);
     } catch (err) {

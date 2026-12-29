@@ -57,7 +57,7 @@ describe("manifest PWA por clínica", () => {
 
     expect(manifest.name).toBe("Major Studio");
     expect(manifest.short_name).toBe("Major Studio");
-    expect(manifest.start_url).toBe("/cliente/sora-studio");
+    expect(manifest.start_url).toBe("/cliente/major-studio");
     expect(manifest.scope).toBe("/cliente/");
     expect(manifest.theme_color).toBe("#4f46e5");
     expect(manifest.lang).toBe("pt-BR");
@@ -108,9 +108,9 @@ describe("detecção standalone/iOS", () => {
 describe("convite de instalação PWA", () => {
   it("isola a dispensa por clínica", () => {
     expect(installDismissStorageKey("Minha-Clinica")).toBe(
-      "sora.pwa.install_dismissed.minha-clinica",
+      "major.pwa.install_dismissed.minha-clinica",
     );
-    expect(installDismissStorageKey()).toBe("sora.pwa.install_dismissed");
+    expect(installDismissStorageKey()).toBe("major.pwa.install_dismissed");
   });
 
   it("respeita cooldown e expira a dispensa após o prazo", () => {

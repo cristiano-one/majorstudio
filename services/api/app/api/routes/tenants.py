@@ -253,6 +253,8 @@ async def export_tenant_endpoint(
     return JSONResponse(
         content=data,
         headers={
-            "Content-Disposition": (f'attachment; filename="sora-dados-{principal.tenant_id}.json"')
+            "Content-Disposition": (
+                f'attachment; filename="major-dados-{principal.tenant_id}.json"'
+            )
         },
     )

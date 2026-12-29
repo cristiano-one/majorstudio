@@ -1,4 +1,4 @@
-"""Conversas e mensagens da SORA IA (WhatsApp/Copiloto)."""
+"""Conversas e mensagens da MAJOR IA (WhatsApp/Copiloto)."""
 
 import enum
 from datetime import datetime
@@ -40,7 +40,7 @@ class MessageDirection(enum.StrEnum):
 
 
 class AiConversation(Base):
-    """Atendimento da SORA IA ou de um humano."""
+    """Atendimento da MAJOR IA ou de um humano."""
 
     __tablename__ = "ai_conversations"
 

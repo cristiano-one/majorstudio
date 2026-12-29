@@ -1,5 +1,5 @@
 [project]
-name = "sora-api"
+name = "major-api"
 version = "0.1.0"
 description = "Major Studio — API FastAPI multi-tenant com arquitetura Zero-Leak (RLS + RBAC)"
 readme = "README.md"

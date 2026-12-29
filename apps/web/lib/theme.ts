@@ -11,7 +11,7 @@ export type ThemeCssVariables = {
   "--on-primary": string;
 };
 
-export const THEME_MODE_STORAGE_KEY = "sora.theme_mode";
+export const THEME_MODE_STORAGE_KEY = "major.theme_mode";
 const DEFAULT_PRIMARY = "#4f46e5";
 const WHITE = "#ffffff";
 const DARK_TEXT = "#0b1120";

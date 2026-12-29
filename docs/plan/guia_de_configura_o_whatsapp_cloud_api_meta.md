@@ -9,7 +9,7 @@ Este documento reúne todas as configurações já realizadas no painel da Meta 
 * **URL Pública do Túnel (Cloudflare):** `https://waiver-facilities-answering-champagne.trycloudflare.com`
 * **Domínio Permitido (sem protocolo):** `waiver-facilities-answering-champagne.trycloudflare.com`
 * **Endpoint do Webhook (Callback URL):** `https://waiver-facilities-answering-champagne.trycloudflare.com/api/v1/whatsapp/webhook`
-* **Verify Token (Webhook):** `sora-verify-preview` *(certifique-se de que o `.env` do FastAPI usa este mesmo valor)*
+* **Verify Token (Webhook):** `major-verify-preview` *(certifique-se de que o `.env` do FastAPI usa este mesmo valor)*
 * **URLs Legais / Institucionais (para publicação do App):**
   * **Política de Privacidade:** `https://waiver-facilities-answering-champagne.trycloudflare.com/privacy`
   * **Exclusão de Dados:** `https://waiver-facilities-answering-champagne.trycloudflare.com/data-deletion`
@@ -60,7 +60,7 @@ Siga esta ordem exata para finalizar a integração:
 5. Adicione essa chave no arquivo `.env` do seu projeto:
    ```env
    WHATSAPP_CONFIG_ID=seu_id_numerico_aqui
-   WHATSAPP_VERIFY_TOKEN=sora-verify-preview
+   WHATSAPP_VERIFY_TOKEN=major-verify-preview
    ```
 
 ### Passo 2: Configurar e Validar o Webhook do WhatsApp
@@ -73,7 +73,7 @@ Siga esta ordem exata para finalizar a integração:
      ```
    * **Token de verificação (Verify token):**
      ```text
-     sora-verify-preview
+     major-verify-preview
      ```
 3. Clique em **Verificar e salvar** (a Meta enviará uma requisição `GET` para validar o token no seu FastAPI).
 

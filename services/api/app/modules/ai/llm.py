@@ -88,7 +88,7 @@ def _system_prompt(
     policy = safe(tenant_settings.agent_cancellation_policy or "Não informada.")
     address = safe(tenant_settings.agent_address_info or "Não informado.")
     upsell = safe(tenant_settings.agent_upsell or "Não informado.")
-    agent_name = safe(tenant_settings.agent_name or "Sora")
+    agent_name = safe(tenant_settings.agent_name or "Major")
     tenant_label = safe(tenant_name)
     tone = safe(tenant_settings.agent_tone or "acolhedor")
     formato = "chat web" if channel.upper() == "WEB" else "WhatsApp"

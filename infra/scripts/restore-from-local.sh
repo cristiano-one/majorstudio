@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# Sora — Envia um pacote .tar (backup-to-local.sh) e restaura no nó de destino
+# Major — Envia um pacote .tar (backup-to-local.sh) e restaura no nó de destino
 # ==============================================================================
 # Executar no seu computador, NÃO no servidor. Envia o pacote por rsync e
 # dispara o restore-package.sh no nó. O caminho inverso do backup-to-local.sh:
@@ -10,11 +10,11 @@
 #
 # Uso: restore-from-local.sh <host-ssh> [arquivo.tar] [opções]
 #   host-ssh     destino: alias do ~/.ssh/config ou usuario@ip
-#   arquivo.tar  pacote a enviar (default: o sora-*.tar mais recente de --dir)
+#   arquivo.tar  pacote a enviar (default: o major-*.tar mais recente de --dir)
 #
 # Opções:
-#   --dir=CAMINHO      onde procurar os backups locais (default: $SORA_BACKUPS_DIR)
-#   --remote-base=P    caminho do repo no nó (default: /opt/sora)
+#   --dir=CAMINHO      onde procurar os backups locais (default: $MAJOR_BACKUPS_DIR)
+#   --remote-base=P    caminho do repo no nó (default: /opt/major-studio)
 #   --keep-remote      não apaga o .tar do staging do nó ao final
 #
 # Repassadas ao restore-package.sh no nó (ver a documentação dele):
@@ -27,8 +27,8 @@
 
 set -euo pipefail
 
-BACKUPS_ROOT="${SORA_BACKUPS_DIR:-$HOME/Backups/sora}"
-REMOTE_BASE="/opt/sora"
+BACKUPS_ROOT="${MAJOR_BACKUPS_DIR:-$HOME/Backups/major}"
+REMOTE_BASE="/opt/major-studio"
 SEARCH_DIR=""
 LOCAL_FILE=""
 KEEP_REMOTE=0
@@ -63,12 +63,12 @@ if [[ -z "$LOCAL_FILE" ]]; then
   [[ -n "$SEARCH_DIR" ]] || SEARCH_DIR="$BACKUPS_ROOT"
   [[ -d "$SEARCH_DIR" ]] || {
     echo "ERRO: diretório de backups '$SEARCH_DIR' não existe." >&2
-    echo "      Informe o arquivo direto, use --dir=CAMINHO ou exporte SORA_BACKUPS_DIR." >&2
+    echo "      Informe o arquivo direto, use --dir=CAMINHO ou exporte MAJOR_BACKUPS_DIR." >&2
     exit 1
   }
-  LOCAL_FILE="$(find "$SEARCH_DIR" -maxdepth 1 -type f -name 'sora-*.tar' -printf '%T@\t%p\n' \
+  LOCAL_FILE="$(find "$SEARCH_DIR" -maxdepth 1 -type f -name 'major-*.tar' -printf '%T@\t%p\n' \
     | sort -rn | head -n1 | cut -d$'\t' -f2-)"
-  [[ -n "$LOCAL_FILE" ]] || { echo "ERRO: nenhum sora-*.tar encontrado em $SEARCH_DIR" >&2; exit 1; }
+  [[ -n "$LOCAL_FILE" ]] || { echo "ERRO: nenhum major-*.tar encontrado em $SEARCH_DIR" >&2; exit 1; }
   echo "Selecionado o mais recente de $SEARCH_DIR:"
 fi
 
@@ -89,7 +89,7 @@ echo "  destino: $SSH_HOST"
 echo
 
 REMOTE_SCRIPT="$REMOTE_BASE/infra/scripts/restore-package.sh"
-REMOTE_DIR=".sora-restore"
+REMOTE_DIR=".major-restore"
 
 echo "== 1/4 Verificando o nó"
 PREFLIGHT=$(ssh -n "$SSH_HOST" "
