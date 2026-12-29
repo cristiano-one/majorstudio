@@ -1,0 +1,963 @@
+"use client";
+
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type FormEvent,
+  type SyntheticEvent,
+} from "react";
+
+import { useI18n } from "@/components/i18n-provider";
+import {
+  formatDateOnly,
+  formatIsoDate,
+  todayInTenant,
+} from "@/lib/agenda";
+import {
+  BUSINESS_PROFILES,
+  profileOption,
+  type BusinessProfile,
+} from "@/lib/profiles";
+import {
+  blockSystemTenant,
+  cancelSystemTenant,
+  getSystemPayments,
+  reactivateSystemTenant,
+  recordSystemPayment,
+  unblockSystemTenant,
+  updateSystemBilling,
+  updateSystemProfile,
+  type SystemPayment,
+  type SystemPaymentMethod,
+  type SystemTenant,
+} from "@/lib/system-api";
+import {
+  SYSTEM_PAYMENT_METHODS,
+  addDaysToIsoDate,
+  billingStatusLabelKey,
+  billingStatusPillClass,
+  formatBrl,
+  isBillingBlocked,
+  isBillingCanceled,
+  moneyToDecimalInput,
+  parseBillingNumber,
+  parseIsoDateInput,
+  parseMoneyInput,
+  parsePositiveMoneyInput,
+  paymentMethodLabelKey,
+} from "@/lib/system-billing";
+
+type SystemTenantCardProps = {
+  tenant: SystemTenant;
+  onTenantUpdated: (tenant: SystemTenant) => void;
+  onReloadTenants: () => Promise<void>;
+  onNotice: (message: string | null) => void;
+  onError: (message: string | null) => void;
+};
+
+type PendingAction =
+  | "profile"
+  | "billing"
+  | "payment"
+  | "block"
+  | "unblock"
+  | "cancel"
+  | "reactivate"
+  | null;
+
+function formatDateValue(value: string): string {
+  try {
+    return /^\d{4}-\d{2}-\d{2}$/.test(value)
+      ? formatDateOnly(value)
+      : formatIsoDate(value);
+  } catch {
+    return value;
+  }
+}
+
+export function SystemTenantCard({
+  tenant,
+  onTenantUpdated,
+  onReloadTenants,
+  onNotice,
+  onError,
+}: SystemTenantCardProps) {
+  const { t } = useI18n();
+  const { billing } = tenant;
+
+  const [pending, setPending] = useState<PendingAction>(null);
+  const [profileDraft, setProfileDraft] = useState<BusinessProfile>(
+    tenant.business_profile,
+  );
+
+  const [planName, setPlanName] = useState(billing.plan_name);
+  const [monthlyPrice, setMonthlyPrice] = useState(() =>
+    moneyToDecimalInput(billing.monthly_price),
+  );
+  const [dueDay, setDueDay] = useState(String(billing.due_day));
+  const [graceDays, setGraceDays] = useState(String(billing.grace_days));
+  const [paidUntil, setPaidUntil] = useState(billing.paid_until ?? "");
+
+  const [paymentAmount, setPaymentAmount] = useState("");
+  const [paymentDate, setPaymentDate] = useState("");
+  const [paymentPaidUntil, setPaymentPaidUntil] = useState("");
+  const [paymentMethod, setPaymentMethod] =
+    useState<SystemPaymentMethod>("PIX");
+  const [paymentReference, setPaymentReference] = useState("");
+  const [paymentNotes, setPaymentNotes] = useState("");
+
+  const [blockReason, setBlockReason] = useState("");
+  const [cancelReason, setCancelReason] = useState("");
+  const [unblockUntil, setUnblockUntil] = useState(
+    () => addDaysToIsoDate(todayInTenant(), 7) ?? "",
+  );
+
+  const [payments, setPayments] = useState<SystemPayment[] | null>(null);
+  const [paymentsLoading, setPaymentsLoading] = useState(false);
+  const [paymentsError, setPaymentsError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setProfileDraft(tenant.business_profile);
+  }, [tenant.business_profile]);
+
+  const {
+    plan_name: serverPlanName,
+    monthly_price: serverMonthlyPrice,
+    due_day: serverDueDay,
+    grace_days: serverGraceDays,
+    paid_until: serverPaidUntil,
+  } = billing;
+
+  useEffect(() => {
+    setPlanName(serverPlanName);
+    setMonthlyPrice(moneyToDecimalInput(serverMonthlyPrice));
+    setDueDay(String(serverDueDay));
+    setGraceDays(String(serverGraceDays));
+    setPaidUntil(serverPaidUntil ?? "");
+  }, [
+    serverPlanName,
+    serverMonthlyPrice,
+    serverDueDay,
+    serverGraceDays,
+    serverPaidUntil,
+  ]);
+
+  useEffect(() => {
+    setPaymentDate((current) => current || todayInTenant());
+  }, []);
+
+  const selectedProfile = useMemo(
+    () => profileOption(profileDraft),
+    [profileDraft],
+  );
+
+  const busy = pending !== null;
+  const blocked = isBillingBlocked(billing.status);
+  const canceled = isBillingCanceled(billing.status);
+  const inactive = !tenant.is_active && !blocked && !canceled;
+  const canUnblock = blocked;
+  const canReactivate = canceled || inactive;
+
+  const loadPayments = useCallback(
+    async (force = false) => {
+      if (!force && payments !== null) return;
+      setPaymentsLoading(true);
+      setPaymentsError(null);
+      try {
+        const data = await getSystemPayments(tenant.id);
+        setPayments(data);
+      } catch (err) {
+        setPaymentsError(
+          err instanceof Error
+            ? err.message
+            : t("system.billing.paymentsLoadError"),
+        );
+      } finally {
+        setPaymentsLoading(false);
+      }
+    },
+    [payments, t, tenant.id],
+  );
+
+  function handlePaymentsToggle(
+    event: SyntheticEvent<HTMLDetailsElement>,
+  ) {
+    if (event.currentTarget.open && payments === null && !paymentsLoading) {
+      void loadPayments();
+    }
+  }
+
+  async function handleSaveProfile() {
+    if (busy || profileDraft === tenant.business_profile) return;
+    setPending("profile");
+    onError(null);
+    onNotice(null);
+    try {
+      const updated = await updateSystemProfile(tenant.id, profileDraft);
+      onTenantUpdated(updated);
+      const option = profileOption(profileDraft);
+      onNotice(
+        t("system.profileUpdated", {
+          name: tenant.name,
+          profile: t(
+            `signup.profile.${option.value}.label`,
+            undefined,
+            option.label,
+          ),
+        }),
+      );
+    } catch (err) {
+      onError(err instanceof Error ? err.message : t("system.saveError"));
+    } finally {
+      setPending(null);
+    }
+  }
+
+  async function handleBillingSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    setPending("billing");
+    onError(null);
+    onNotice(null);
+    try {
+      const trimmedPlanName = planName.trim();
+      const normalizedPrice = parseMoneyInput(monthlyPrice);
+      if (normalizedPrice === null) {
+        throw new Error(t("system.billing.invalidPrice"));
+      }
+      const parsedDueDay = parseBillingNumber(dueDay, 1, 31);
+      if (parsedDueDay === null) {
+        throw new Error(t("system.billing.invalidDueDay"));
+      }
+      const parsedGraceDays = parseBillingNumber(graceDays, 0, 120);
+      if (parsedGraceDays === null) {
+        throw new Error(t("system.billing.invalidGraceDays"));
+      }
+      let normalizedPaidUntil: string | null = null;
+      if (paidUntil.trim()) {
+        normalizedPaidUntil = parseIsoDateInput(paidUntil);
+        if (normalizedPaidUntil === null) {
+          throw new Error(t("system.billing.invalidDate"));
+        }
+      }
+
+      const updated = await updateSystemBilling(tenant.id, {
+        plan_name: trimmedPlanName,
+        monthly_price: normalizedPrice,
+        due_day: parsedDueDay,
+        grace_days: parsedGraceDays,
+        paid_until: normalizedPaidUntil,
+      });
+      onTenantUpdated(updated);
+      setPlanName(updated.billing.plan_name);
+      setMonthlyPrice(moneyToDecimalInput(updated.billing.monthly_price));
+      setDueDay(String(updated.billing.due_day));
+      setGraceDays(String(updated.billing.grace_days));
+      setPaidUntil(updated.billing.paid_until ?? "");
+      onNotice(
+        t("system.billing.billingUpdated", { name: tenant.name }),
+      );
+    } catch (err) {
+      onError(
+        err instanceof Error
+          ? err.message
+          : t("system.billing.billingSaveError"),
+      );
+    } finally {
+      setPending(null);
+    }
+  }
+
+  async function handlePaymentSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    setPending("payment");
+    onError(null);
+    onNotice(null);
+
+    let payment: SystemPayment;
+    try {
+      const normalizedAmount = parsePositiveMoneyInput(paymentAmount);
+      if (normalizedAmount === null) {
+        throw new Error(t("system.billing.invalidAmount"));
+      }
+      const normalizedPaidAt = parseIsoDateInput(paymentDate);
+      const normalizedPaidUntil = parseIsoDateInput(paymentPaidUntil);
+      if (!normalizedPaidAt || !normalizedPaidUntil) {
+        throw new Error(t("system.billing.requiredDates"));
+      }
+      payment = await recordSystemPayment(tenant.id, {
+        amount: normalizedAmount,
+        paid_at: normalizedPaidAt,
+        paid_until: normalizedPaidUntil,
+        method: paymentMethod,
+        reference: paymentReference.trim() || null,
+        notes: paymentNotes.trim() || null,
+      });
+    } catch (err) {
+      onError(
+        err instanceof Error ? err.message : t("system.billing.paymentError"),
+      );
+      setPending(null);
+      return;
+    }
+
+    onNotice(
+      t("system.billing.paymentSuccess", {
+        name: tenant.name,
+        amount: formatBrl(payment.amount),
+      }),
+    );
+    setPaymentAmount("");
+    setPaymentReference("");
+    setPaymentNotes("");
+    setPaymentPaidUntil("");
+    setPaymentDate(todayInTenant());
+
+    try {
+      try {
+        await onReloadTenants();
+      } catch (err) {
+        onError(
+          err instanceof Error ? err.message : t("system.billing.reloadError"),
+        );
+      }
+      await loadPayments(true);
+    } finally {
+      setPending(null);
+    }
+  }
+
+  async function handleBlock(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    setPending("block");
+    onError(null);
+    onNotice(null);
+    const reason = blockReason.trim();
+    if (!reason) {
+      onError(t("system.billing.blockReasonRequired"));
+      setPending(null);
+      return;
+    }
+    try {
+      const updated = await blockSystemTenant(tenant.id, reason);
+      onTenantUpdated(updated);
+      setBlockReason("");
+      onNotice(t("system.billing.blockedNotice", { name: tenant.name }));
+    } catch (err) {
+      onError(
+        err instanceof Error ? err.message : t("system.billing.actionError"),
+      );
+    } finally {
+      setPending(null);
+    }
+  }
+
+  function parseOverrideUntil(): string | null {
+    const raw = unblockUntil.trim();
+    if (!raw) return null;
+    const parsed = parseIsoDateInput(raw);
+    if (!parsed) {
+      throw new Error(t("system.billing.invalidDate"));
+    }
+    return parsed;
+  }
+
+  async function handleUnblock() {
+    if (busy) return;
+    setPending("unblock");
+    onError(null);
+    onNotice(null);
+    try {
+      const overrideUntil = parseOverrideUntil();
+      const updated = await unblockSystemTenant(tenant.id, overrideUntil);
+      onTenantUpdated(updated);
+      onNotice(t("system.billing.unblockedNotice", { name: tenant.name }));
+    } catch (err) {
+      onError(
+        err instanceof Error ? err.message : t("system.billing.actionError"),
+      );
+    } finally {
+      setPending(null);
+    }
+  }
+
+  async function handleCancel(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    setPending("cancel");
+    onError(null);
+    onNotice(null);
+    try {
+      const updated = await cancelSystemTenant(
+        tenant.id,
+        cancelReason.trim() || undefined,
+      );
+      onTenantUpdated(updated);
+      setCancelReason("");
+      onNotice(t("system.billing.canceledNotice", { name: tenant.name }));
+    } catch (err) {
+      onError(
+        err instanceof Error ? err.message : t("system.billing.actionError"),
+      );
+    } finally {
+      setPending(null);
+    }
+  }
+
+  async function handleReactivate() {
+    if (busy) return;
+    setPending("reactivate");
+    onError(null);
+    onNotice(null);
+    try {
+      const overrideUntil = parseOverrideUntil();
+      const updated = await reactivateSystemTenant(tenant.id, overrideUntil);
+      onTenantUpdated(updated);
+      onNotice(t("system.billing.reactivatedNotice", { name: tenant.name }));
+    } catch (err) {
+      onError(
+        err instanceof Error ? err.message : t("system.billing.actionError"),
+      );
+    } finally {
+      setPending(null);
+    }
+  }
+
+  return (
+    <article className="panel system-tenant">
+      <div className="panel-title">
+        <div>
+          <h2>{tenant.name}</h2>
+          <span className="muted-small">
+            {tenant.slug} ·{" "}
+            {t(
+              `system.taxRegime.${tenant.tax_regime}`,
+              undefined,
+              tenant.tax_regime,
+            )}{" "}
+            ·{" "}
+            {t("system.createdAt", {
+              date: formatIsoDate(tenant.created_at),
+            })}
+          </span>
+        </div>
+        <div className="system-tenant-status">
+          <span className={billingStatusPillClass(billing.status)}>
+            {t(billingStatusLabelKey(billing.status), undefined, billing.status)}
+          </span>
+          {inactive ? (
+            <span className="pill pill-blocked">
+              {t("system.billing.inactive")}
+            </span>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="system-section">
+        <h3 className="system-section-title">
+          {t("system.profileSectionTitle")}
+        </h3>
+        <div className="field">
+          <label htmlFor={`profile-${tenant.id}`}>
+            {t("system.businessProfile")}
+          </label>
+          <select
+            id={`profile-${tenant.id}`}
+            value={profileDraft}
+            onChange={(event) =>
+              setProfileDraft(event.target.value as BusinessProfile)
+            }
+          >
+            {BUSINESS_PROFILES.map((item) => (
+              <option key={item.value} value={item.value}>
+                {t(
+                  `signup.profile.${item.value}.label`,
+                  undefined,
+                  item.label,
+                )}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="system-profile-preview">
+          <strong>
+            {t(
+              `signup.profile.${selectedProfile.value}.label`,
+              undefined,
+              selectedProfile.label,
+            )}
+          </strong>
+          <p>
+            {t(
+              `signup.profile.${selectedProfile.value}.description`,
+              undefined,
+              selectedProfile.description,
+            )}
+          </p>
+          <span
+            className={`pill ${
+              selectedProfile.medicalRecords ? "pill-active" : ""
+            }`}
+          >
+            {selectedProfile.medicalRecords
+              ? t("system.medicalRecordsEnabled")
+              : t("system.noMedicalRecords")}
+          </span>
+        </div>
+
+        <button
+          className="button button-small"
+          type="button"
+          disabled={busy || profileDraft === tenant.business_profile}
+          onClick={() => void handleSaveProfile()}
+        >
+          {pending === "profile"
+            ? t("system.saving")
+            : t("system.saveProfile")}
+        </button>
+      </div>
+
+      <div className="system-section">
+        <h3 className="system-section-title">
+          {t("system.billing.summaryTitle")}
+        </h3>
+
+        <dl className="system-billing-summary">
+          <div>
+            <dt>{t("system.billing.plan")}</dt>
+            <dd>
+              {billing.plan_name.trim()
+                ? billing.plan_name
+                : t("system.billing.notConfigured")}
+            </dd>
+          </div>
+          <div>
+            <dt>{t("system.billing.monthlyPrice")}</dt>
+            <dd>{formatBrl(billing.monthly_price)}</dd>
+          </div>
+          <div>
+            <dt>{t("system.billing.dueDay")}</dt>
+            <dd>{billing.due_day}</dd>
+          </div>
+          <div>
+            <dt>{t("system.billing.graceDays")}</dt>
+            <dd>{billing.grace_days}</dd>
+          </div>
+          <div>
+            <dt>{t("system.billing.paidUntil")}</dt>
+            <dd>
+              {billing.paid_until
+                ? formatDateValue(billing.paid_until)
+                : t("system.billing.paidUntilNone")}
+            </dd>
+          </div>
+          {billing.access_override_until ? (
+            <div>
+              <dt>{t("system.billing.accessOverrideUntil")}</dt>
+              <dd>{formatDateValue(billing.access_override_until)}</dd>
+            </div>
+          ) : null}
+          {billing.blocked_reason || billing.blocked_at ? (
+            <div className="system-billing-reason">
+              <dt>{t("system.billing.blockedReason")}</dt>
+              <dd>
+                {billing.blocked_reason ?? "—"}
+                {billing.blocked_at ? (
+                  <span className="muted-small">
+                    {" "}
+                    ·{" "}
+                    {t("system.billing.blockedAt", {
+                      date: formatDateValue(billing.blocked_at),
+                    })}
+                  </span>
+                ) : null}
+              </dd>
+            </div>
+          ) : null}
+        </dl>
+
+        <details className="system-billing-details">
+          <summary>{t("system.billing.editTitle")}</summary>
+          <form className="system-billing-form" onSubmit={handleBillingSubmit}>
+            <div className="form-grid">
+              <div className="field">
+                <label htmlFor={`billing-plan-${tenant.id}`}>
+                  {t("system.billing.planName")}
+                </label>
+                <input
+                  id={`billing-plan-${tenant.id}`}
+                  type="text"
+                  value={planName}
+                  onChange={(event) => setPlanName(event.target.value)}
+                  placeholder={t("system.billing.planNamePlaceholder")}
+                  required
+                />
+              </div>
+              <div className="field">
+                <label htmlFor={`billing-price-${tenant.id}`}>
+                  {t("system.billing.monthlyPrice")}
+                </label>
+                <input
+                  id={`billing-price-${tenant.id}`}
+                  type="text"
+                  inputMode="decimal"
+                  value={monthlyPrice}
+                  onChange={(event) => setMonthlyPrice(event.target.value)}
+                  placeholder={t("system.billing.pricePlaceholder")}
+                  required
+                />
+              </div>
+              <div className="field">
+                <label htmlFor={`billing-due-${tenant.id}`}>
+                  {t("system.billing.dueDay")}
+                </label>
+                <input
+                  id={`billing-due-${tenant.id}`}
+                  type="number"
+                  min={1}
+                  max={31}
+                  step={1}
+                  value={dueDay}
+                  onChange={(event) => setDueDay(event.target.value)}
+                  required
+                />
+              </div>
+              <div className="field">
+                <label htmlFor={`billing-grace-${tenant.id}`}>
+                  {t("system.billing.graceDays")}
+                </label>
+                <input
+                  id={`billing-grace-${tenant.id}`}
+                  type="number"
+                  min={0}
+                  max={120}
+                  step={1}
+                  value={graceDays}
+                  onChange={(event) => setGraceDays(event.target.value)}
+                  required
+                />
+              </div>
+              <div className="field">
+                <label htmlFor={`billing-paid-${tenant.id}`}>
+                  {t("system.billing.paidUntil")}
+                </label>
+                <input
+                  id={`billing-paid-${tenant.id}`}
+                  type="date"
+                  value={paidUntil}
+                  onChange={(event) => setPaidUntil(event.target.value)}
+                />
+              </div>
+            </div>
+            <button
+              className="button button-small"
+              type="submit"
+              disabled={busy}
+            >
+              {pending === "billing"
+                ? t("system.saving")
+                : t("system.billing.saveBilling")}
+            </button>
+          </form>
+        </details>
+
+        <details className="system-billing-details">
+          <summary>{t("system.billing.paymentTitle")}</summary>
+          <form className="system-billing-form" onSubmit={handlePaymentSubmit}>
+            <div className="form-grid">
+              <div className="field">
+                <label htmlFor={`payment-amount-${tenant.id}`}>
+                  {t("system.billing.paymentAmount")}
+                </label>
+                <input
+                  id={`payment-amount-${tenant.id}`}
+                  type="text"
+                  inputMode="decimal"
+                  value={paymentAmount}
+                  onChange={(event) => setPaymentAmount(event.target.value)}
+                  placeholder={t("system.billing.pricePlaceholder")}
+                  required
+                />
+              </div>
+              <div className="field">
+                <label htmlFor={`payment-date-${tenant.id}`}>
+                  {t("system.billing.paymentDate")}
+                </label>
+                <input
+                  id={`payment-date-${tenant.id}`}
+                  type="date"
+                  value={paymentDate}
+                  onChange={(event) => setPaymentDate(event.target.value)}
+                  required
+                />
+              </div>
+              <div className="field">
+                <label htmlFor={`payment-paid-until-${tenant.id}`}>
+                  {t("system.billing.paidUntil")}
+                </label>
+                <input
+                  id={`payment-paid-until-${tenant.id}`}
+                  type="date"
+                  value={paymentPaidUntil}
+                  onChange={(event) =>
+                    setPaymentPaidUntil(event.target.value)
+                  }
+                  required
+                />
+              </div>
+              <div className="field">
+                <label htmlFor={`payment-method-${tenant.id}`}>
+                  {t("system.billing.paymentMethod")}
+                </label>
+                <select
+                  id={`payment-method-${tenant.id}`}
+                  value={paymentMethod}
+                  onChange={(event) =>
+                    setPaymentMethod(
+                      event.target.value as SystemPaymentMethod,
+                    )
+                  }
+                >
+                  {SYSTEM_PAYMENT_METHODS.map((method) => (
+                    <option key={method} value={method}>
+                      {t(paymentMethodLabelKey(method))}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor={`payment-reference-${tenant.id}`}>
+                  {t("system.billing.paymentReference")}
+                </label>
+                <input
+                  id={`payment-reference-${tenant.id}`}
+                  type="text"
+                  value={paymentReference}
+                  onChange={(event) =>
+                    setPaymentReference(event.target.value)
+                  }
+                  placeholder={t(
+                    "system.billing.paymentReferencePlaceholder",
+                  )}
+                />
+              </div>
+            </div>
+            <div className="field">
+              <label htmlFor={`payment-notes-${tenant.id}`}>
+                {t("system.billing.paymentNotes")}
+              </label>
+              <textarea
+                id={`payment-notes-${tenant.id}`}
+                rows={2}
+                value={paymentNotes}
+                onChange={(event) => setPaymentNotes(event.target.value)}
+                placeholder={t("system.billing.paymentNotesPlaceholder")}
+              />
+            </div>
+            <button
+              className="button button-small"
+              type="submit"
+              disabled={busy}
+            >
+              {pending === "payment"
+                ? t("system.billing.paymentSubmitting")
+                : t("system.billing.paymentSubmit")}
+            </button>
+          </form>
+        </details>
+      </div>
+
+      <div className="system-section">
+        <h3 className="system-section-title">
+          {t("system.billing.accessTitle")}
+        </h3>
+        {canUnblock || canReactivate ? (
+          <div className="system-access-override">
+            <div className="field">
+              <label htmlFor={`override-until-${tenant.id}`}>
+                {t("system.billing.accessOverrideUntil")}
+              </label>
+              <input
+                id={`override-until-${tenant.id}`}
+                type="date"
+                value={unblockUntil}
+                onChange={(event) => setUnblockUntil(event.target.value)}
+              />
+            </div>
+            <div className="system-billing-actions">
+              {canUnblock ? (
+                <button
+                  className="button button-small"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleUnblock()}
+                >
+                  {pending === "unblock"
+                    ? t("system.billing.unblocking")
+                    : t("system.billing.unblockAction")}
+                </button>
+              ) : null}
+              {canReactivate ? (
+                <button
+                  className="button button-small"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleReactivate()}
+                >
+                  {pending === "reactivate"
+                    ? t("system.billing.reactivating")
+                    : t("system.billing.reactivateAction")}
+                </button>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+
+        {!blocked && !canceled && tenant.is_active ? (
+          <details className="system-billing-details">
+            <summary>{t("system.billing.blockTitle")}</summary>
+            <form className="system-action-form" onSubmit={handleBlock}>
+              <div className="field">
+                <label htmlFor={`block-reason-${tenant.id}`}>
+                  {t("system.billing.blockedReason")}
+                </label>
+                <input
+                  id={`block-reason-${tenant.id}`}
+                  type="text"
+                  value={blockReason}
+                  onChange={(event) => setBlockReason(event.target.value)}
+                  required
+                />
+              </div>
+              <button
+                className="button button-small button-danger"
+                type="submit"
+                disabled={busy}
+              >
+                {pending === "block"
+                  ? t("system.billing.blocking")
+                  : t("system.billing.blockAction")}
+              </button>
+            </form>
+          </details>
+        ) : null}
+
+        {!canceled ? (
+          <details className="system-billing-details">
+            <summary>{t("system.billing.cancelTitle")}</summary>
+            <form className="system-action-form" onSubmit={handleCancel}>
+              <div className="field">
+                <label htmlFor={`cancel-reason-${tenant.id}`}>
+                  {t("system.billing.cancelReason")}
+                </label>
+                <input
+                  id={`cancel-reason-${tenant.id}`}
+                  type="text"
+                  value={cancelReason}
+                  onChange={(event) => setCancelReason(event.target.value)}
+                />
+              </div>
+              <button
+                className="button button-small button-danger"
+                type="submit"
+                disabled={busy}
+              >
+                {pending === "cancel"
+                  ? t("system.billing.canceling")
+                  : t("system.billing.cancelAction")}
+              </button>
+            </form>
+          </details>
+        ) : null}
+      </div>
+
+      <div className="system-section">
+        <details
+          className="system-billing-details"
+          onToggle={handlePaymentsToggle}
+        >
+          <summary>{t("system.billing.paymentsHistoryTitle")}</summary>
+          {paymentsLoading ? (
+            <p className="system-billing-note">
+              {t("system.billing.paymentsLoading")}
+            </p>
+          ) : null}
+          {!paymentsLoading && paymentsError ? (
+            <div>
+              <p className="error">{paymentsError}</p>
+              <button
+                className="button button-small button-ghost"
+                type="button"
+                onClick={() => void loadPayments(true)}
+              >
+                {t("system.billing.paymentsRetry")}
+              </button>
+            </div>
+          ) : null}
+          {!paymentsLoading &&
+          !paymentsError &&
+          payments !== null &&
+          payments.length === 0 ? (
+            <p className="system-billing-note">
+              {t("system.billing.paymentsEmpty")}
+            </p>
+          ) : null}
+          {payments && payments.length > 0 ? (
+            <ul className="system-payment-list">
+              {payments.map((payment) => {
+                const periodStart = payment.period_start
+                  ? formatDateValue(payment.period_start)
+                  : null;
+                const periodEnd = payment.period_end
+                  ? formatDateValue(payment.period_end)
+                  : null;
+                return (
+                  <li className="system-payment-item" key={payment.id}>
+                    <div className="system-payment-head">
+                      <span>{formatDateValue(payment.paid_at)}</span>
+                      <span>{formatBrl(payment.amount)}</span>
+                    </div>
+                    <div className="system-payment-meta">
+                      <span>
+                        {t(
+                          paymentMethodLabelKey(payment.method),
+                          undefined,
+                          payment.method,
+                        )}
+                      </span>
+                      {payment.reference ? (
+                        <span>
+                          {t("system.billing.paymentReference")}:{" "}
+                          {payment.reference}
+                        </span>
+                      ) : null}
+                      {periodStart || periodEnd ? (
+                        <span>
+                          {t("system.billing.paymentPeriod")}:{" "}
+                          {t("system.billing.paymentPeriodRange", {
+                            start: periodStart ?? "—",
+                            end: periodEnd ?? "—",
+                          })}
+                        </span>
+                      ) : null}
+                    </div>
+                    {payment.notes ? (
+                      <p className="system-payment-notes">
+                        {payment.notes}
+                      </p>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+          ) : null}
+        </details>
+      </div>
+    </article>
+  );
+}

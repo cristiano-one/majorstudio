@@ -1,7 +1,8 @@
-"""Console master do provedor: perfis de negócio por tenant."""
+"""Console master do provedor: perfis de negócio e billing dos tenants."""
 
 import hmac
 import secrets
+from decimal import Decimal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
@@ -10,9 +11,16 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.schemas.system import (
+    SystemBillingAccessRequest,
+    SystemBillingBlockRequest,
+    SystemBillingCancelRequest,
     SystemLoginRequest,
     SystemLoginResponse,
+    SystemPaymentCreateRequest,
+    SystemPaymentResponse,
     SystemProfileUpdateRequest,
+    SystemTenantBillingResponse,
+    SystemTenantBillingUpdateRequest,
     SystemTenantResponse,
 )
 from app.core.audit import client_ip, record_audit
@@ -20,7 +28,23 @@ from app.core.config import settings
 from app.core.redis import get_redis
 from app.db.rls import set_tenant_context
 from app.db.session import get_system_session
-from app.models import Tenant
+from app.models import (
+    Tenant,
+    TenantBilling,
+    TenantBillingStatus,
+)
+from app.modules.billing.service import (
+    DEFAULT_DUE_DAY,
+    DEFAULT_GRACE_DAYS,
+    BillingValidationError,
+    block_tenant_billing,
+    cancel_tenant_billing,
+    list_tenant_payments,
+    reactivate_tenant_billing,
+    record_tenant_payment,
+    unblock_tenant_billing,
+    update_tenant_billing,
+)
 
 router = APIRouter(prefix="/system", tags=["system"])
 
@@ -50,7 +74,29 @@ async def require_system_admin(
     return token
 
 
-def _tenant_response(tenant: Tenant) -> SystemTenantResponse:
+def _default_billing_response() -> SystemTenantBillingResponse:
+    return SystemTenantBillingResponse(
+        plan_name="",
+        monthly_price=Decimal("0.00"),
+        due_day=DEFAULT_DUE_DAY,
+        grace_days=DEFAULT_GRACE_DAYS,
+        paid_until=None,
+        access_override_until=None,
+        status=TenantBillingStatus.ACTIVE,
+        blocked_at=None,
+        blocked_reason=None,
+    )
+
+
+def _tenant_response(
+    tenant: Tenant,
+    billing: TenantBilling | None = None,
+) -> SystemTenantResponse:
+    billing_response = (
+        SystemTenantBillingResponse.model_validate(billing)
+        if billing is not None
+        else _default_billing_response()
+    )
     return SystemTenantResponse(
         id=tenant.id,
         name=tenant.name,
@@ -59,6 +105,50 @@ def _tenant_response(tenant: Tenant) -> SystemTenantResponse:
         business_profile=tenant.business_profile,
         is_active=tenant.is_active,
         created_at=tenant.created_at,
+        billing=billing_response,
+    )
+
+
+def _billing_error(exc: BillingValidationError) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        detail=str(exc),
+    )
+
+
+async def _get_tenant_or_404(
+    session: AsyncSession,
+    tenant_id: UUID,
+) -> Tenant:
+    tenant = await session.get(Tenant, tenant_id)
+    if tenant is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Empresa não encontrada",
+        )
+    return tenant
+
+
+async def _audit_billing_action(
+    session: AsyncSession,
+    request: Request,
+    tenant_id: UUID,
+    *,
+    action: str,
+    resource_type: str,
+    resource_id: UUID | str,
+    details: dict[str, object],
+) -> None:
+    await set_tenant_context(session, tenant_id)
+    await record_audit(
+        session,
+        tenant_id=tenant_id,
+        actor=None,
+        action=action,
+        resource_type=resource_type,
+        resource_id=resource_id,
+        ip_address=client_ip(request),
+        details={"source": "system_admin", **details},
     )
 
 
@@ -125,7 +215,12 @@ async def list_system_tenants(
     tenants = (
         await session.scalars(select(Tenant).order_by(Tenant.name))
     ).all()
-    return [_tenant_response(tenant) for tenant in tenants]
+    billing_rows = (await session.scalars(select(TenantBilling))).all()
+    billing_by_tenant = {row.tenant_id: row for row in billing_rows}
+    return [
+        _tenant_response(tenant, billing_by_tenant.get(tenant.id))
+        for tenant in tenants
+    ]
 
 
 @router.patch(
@@ -140,12 +235,8 @@ async def update_tenant_profile(
     _token: str = Depends(require_system_admin),
     session: AsyncSession = Depends(get_system_session),
 ) -> SystemTenantResponse:
-    tenant = await session.get(Tenant, tenant_id)
-    if tenant is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Empresa não encontrada",
-        )
+    tenant = await _get_tenant_or_404(session, tenant_id)
+    billing = await session.get(TenantBilling, tenant.id)
     previous = tenant.business_profile.value
     tenant.business_profile = body.business_profile
     await session.commit()
@@ -164,4 +255,293 @@ async def update_tenant_profile(
             "source": "system_admin",
         },
     )
-    return _tenant_response(tenant)
+    return _tenant_response(tenant, billing)
+
+
+@router.patch(
+    "/tenants/{tenant_id}/billing",
+    response_model=SystemTenantResponse,
+    summary="Atualiza plano, mensalidade e carência de uma empresa",
+)
+async def update_tenant_billing_endpoint(
+    tenant_id: UUID,
+    body: SystemTenantBillingUpdateRequest,
+    request: Request,
+    _token: str = Depends(require_system_admin),
+    session: AsyncSession = Depends(get_system_session),
+) -> SystemTenantResponse:
+    tenant = await _get_tenant_or_404(session, tenant_id)
+    try:
+        billing = await update_tenant_billing(
+            session,
+            tenant,
+            plan_name=body.plan_name,
+            monthly_price=body.monthly_price,
+            due_day=body.due_day,
+            grace_days=body.grace_days,
+            paid_until=body.paid_until,
+        )
+    except BillingValidationError as exc:
+        await session.rollback()
+        raise _billing_error(exc) from exc
+    await session.commit()
+    await _audit_billing_action(
+        session,
+        request,
+        tenant.id,
+        action="system.billing.update",
+        resource_type="tenant_billing",
+        resource_id=tenant.id,
+        details={
+            "plan_name": billing.plan_name,
+            "monthly_price": str(billing.monthly_price),
+            "due_day": billing.due_day,
+            "grace_days": billing.grace_days,
+            "paid_until": (
+                billing.paid_until.isoformat()
+                if billing.paid_until is not None
+                else None
+            ),
+            "status": billing.status.value,
+        },
+    )
+    return _tenant_response(tenant, billing)
+
+
+@router.post(
+    "/tenants/{tenant_id}/billing/payments",
+    response_model=SystemPaymentResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Registra um pagamento de mensalidade de uma empresa",
+)
+async def record_tenant_payment_endpoint(
+    tenant_id: UUID,
+    body: SystemPaymentCreateRequest,
+    request: Request,
+    _token: str = Depends(require_system_admin),
+    session: AsyncSession = Depends(get_system_session),
+) -> SystemPaymentResponse:
+    tenant = await _get_tenant_or_404(session, tenant_id)
+    try:
+        payment, billing = await record_tenant_payment(
+            session,
+            tenant,
+            amount=body.amount,
+            paid_at=body.paid_at,
+            paid_until=body.paid_until,
+            method=body.method,
+            reference=body.reference,
+            notes=body.notes,
+        )
+    except BillingValidationError as exc:
+        await session.rollback()
+        raise _billing_error(exc) from exc
+    await session.commit()
+    await _audit_billing_action(
+        session,
+        request,
+        tenant.id,
+        action="system.billing.payment_recorded",
+        resource_type="tenant_payment",
+        resource_id=payment.id,
+        details={
+            "amount": str(payment.amount),
+            "paid_at": payment.paid_at.isoformat(),
+            "paid_until": (
+                billing.paid_until.isoformat()
+                if billing.paid_until is not None
+                else None
+            ),
+            "method": payment.method,
+            "period_start": (
+                payment.period_start.isoformat()
+                if payment.period_start is not None
+                else None
+            ),
+            "period_end": (
+                payment.period_end.isoformat()
+                if payment.period_end is not None
+                else None
+            ),
+        },
+    )
+    return SystemPaymentResponse.model_validate(payment)
+
+
+@router.get(
+    "/tenants/{tenant_id}/billing/payments",
+    response_model=list[SystemPaymentResponse],
+    summary="Lista os pagamentos de mensalidade de uma empresa",
+)
+async def list_tenant_payments_endpoint(
+    tenant_id: UUID,
+    _token: str = Depends(require_system_admin),
+    session: AsyncSession = Depends(get_system_session),
+) -> list[SystemPaymentResponse]:
+    await _get_tenant_or_404(session, tenant_id)
+    payments = await list_tenant_payments(session, tenant_id)
+    return [SystemPaymentResponse.model_validate(payment) for payment in payments]
+
+
+@router.post(
+    "/tenants/{tenant_id}/billing/block",
+    response_model=SystemTenantResponse,
+    summary="Bloqueia manualmente o acesso de uma empresa",
+)
+async def block_tenant_billing_endpoint(
+    tenant_id: UUID,
+    body: SystemBillingBlockRequest,
+    request: Request,
+    _token: str = Depends(require_system_admin),
+    session: AsyncSession = Depends(get_system_session),
+) -> SystemTenantResponse:
+    tenant = await _get_tenant_or_404(session, tenant_id)
+    try:
+        billing = await block_tenant_billing(
+            session,
+            tenant,
+            reason=body.reason,
+        )
+    except BillingValidationError as exc:
+        await session.rollback()
+        raise _billing_error(exc) from exc
+    await session.commit()
+    await _audit_billing_action(
+        session,
+        request,
+        tenant.id,
+        action="system.billing.blocked",
+        resource_type="tenant_billing",
+        resource_id=tenant.id,
+        details={
+            "reason": billing.blocked_reason,
+            "status": billing.status.value,
+        },
+    )
+    return _tenant_response(tenant, billing)
+
+
+@router.post(
+    "/tenants/{tenant_id}/billing/unblock",
+    response_model=SystemTenantResponse,
+    summary="Desbloqueia manualmente o acesso de uma empresa",
+)
+async def unblock_tenant_billing_endpoint(
+    tenant_id: UUID,
+    request: Request,
+    body: SystemBillingAccessRequest | None = None,
+    _token: str = Depends(require_system_admin),
+    session: AsyncSession = Depends(get_system_session),
+) -> SystemTenantResponse:
+    tenant = await _get_tenant_or_404(session, tenant_id)
+    try:
+        billing = await unblock_tenant_billing(
+            session,
+            tenant,
+            override_until=(
+                body.access_override_until if body is not None else None
+            ),
+        )
+    except BillingValidationError as exc:
+        await session.rollback()
+        raise _billing_error(exc) from exc
+    await session.commit()
+    await _audit_billing_action(
+        session,
+        request,
+        tenant.id,
+        action="system.billing.unblocked",
+        resource_type="tenant_billing",
+        resource_id=tenant.id,
+        details={
+            "status": billing.status.value,
+            "access_override_until": (
+                billing.access_override_until.isoformat()
+                if billing.access_override_until is not None
+                else None
+            ),
+        },
+    )
+    return _tenant_response(tenant, billing)
+
+
+@router.post(
+    "/tenants/{tenant_id}/billing/cancel",
+    response_model=SystemTenantResponse,
+    summary="Cancela o contrato de uma empresa",
+)
+async def cancel_tenant_billing_endpoint(
+    tenant_id: UUID,
+    request: Request,
+    body: SystemBillingCancelRequest | None = None,
+    _token: str = Depends(require_system_admin),
+    session: AsyncSession = Depends(get_system_session),
+) -> SystemTenantResponse:
+    tenant = await _get_tenant_or_404(session, tenant_id)
+    try:
+        billing = await cancel_tenant_billing(
+            session,
+            tenant,
+            reason=body.reason if body is not None else None,
+        )
+    except BillingValidationError as exc:
+        await session.rollback()
+        raise _billing_error(exc) from exc
+    await session.commit()
+    await _audit_billing_action(
+        session,
+        request,
+        tenant.id,
+        action="system.billing.canceled",
+        resource_type="tenant_billing",
+        resource_id=tenant.id,
+        details={
+            "reason": billing.blocked_reason,
+            "status": billing.status.value,
+        },
+    )
+    return _tenant_response(tenant, billing)
+
+
+@router.post(
+    "/tenants/{tenant_id}/billing/reactivate",
+    response_model=SystemTenantResponse,
+    summary="Reativa uma empresa cancelada ou bloqueada",
+)
+async def reactivate_tenant_billing_endpoint(
+    tenant_id: UUID,
+    request: Request,
+    body: SystemBillingAccessRequest | None = None,
+    _token: str = Depends(require_system_admin),
+    session: AsyncSession = Depends(get_system_session),
+) -> SystemTenantResponse:
+    tenant = await _get_tenant_or_404(session, tenant_id)
+    try:
+        billing = await reactivate_tenant_billing(
+            session,
+            tenant,
+            override_until=(
+                body.access_override_until if body is not None else None
+            ),
+        )
+    except BillingValidationError as exc:
+        await session.rollback()
+        raise _billing_error(exc) from exc
+    await session.commit()
+    await _audit_billing_action(
+        session,
+        request,
+        tenant.id,
+        action="system.billing.reactivated",
+        resource_type="tenant_billing",
+        resource_id=tenant.id,
+        details={
+            "status": billing.status.value,
+            "access_override_until": (
+                billing.access_override_until.isoformat()
+                if billing.access_override_until is not None
+                else None
+            ),
+        },
+    )
+    return _tenant_response(tenant, billing)

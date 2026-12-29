@@ -57,6 +57,7 @@ from app.modules.automations.service import (
     reschedule_appointment_automations,
     skip_pending_for_appointment,
 )
+from app.modules.billing.access import is_tenant_access_blocked
 from app.modules.credits.service import list_credits, remaining_amount
 from app.modules.payments.service import (
     cancel_pending_payments,
@@ -144,6 +145,22 @@ async def _tenant_id_by_slug(session: AsyncSession, slug: str) -> UUID | None:
     return UUID(str(value))
 
 
+async def _require_public_tenant(
+    session: AsyncSession,
+    tenant_id: UUID,
+) -> Tenant:
+    """Carrega o tenant e garante que ele pode operar no canal público.
+
+    Tenant inativo ou com billing BLOCKED/CANCELED responde como inexistente
+    (``PublicTenantNotFoundError``) para não vazar existência/estado.
+    """
+    await set_tenant_context(session, tenant_id)
+    tenant = await session.get(Tenant, tenant_id)
+    if tenant is None or await is_tenant_access_blocked(session, tenant):
+        raise PublicTenantNotFoundError
+    return tenant
+
+
 async def _client_by_phone(session: AsyncSession, phone: str) -> Client | None:
     digits = normalize_phone(phone)
     return await session.scalar(
@@ -164,6 +181,7 @@ async def create_magic_link(
     tenant_id = await _tenant_id_by_slug(session, slug)
     if tenant_id is None:
         raise PublicTenantNotFoundError
+    await _require_public_tenant(session, tenant_id)
 
     digits = normalize_phone(phone)
     token = uuid4().hex
@@ -189,12 +207,12 @@ async def _validate_magic(
     tenant_id = await _tenant_id_by_slug(session, slug)
     if tenant_id is None:
         raise PublicTenantNotFoundError
+    await _require_public_tenant(session, tenant_id)
 
     phone = await redis.get(tenant_key(tenant_id, "public", "magic", token))
     if phone is None:
         raise InvalidMagicLinkError
 
-    await set_tenant_context(session, tenant_id)
     return tenant_id, str(phone)
 
 
@@ -239,7 +257,7 @@ async def get_public_context(
         token=token,
     )
     tenant = await session.get(Tenant, tenant_id)
-    if tenant is None:
+    if tenant is None or await is_tenant_access_blocked(session, tenant):
         raise PublicTenantNotFoundError
     tenant_settings = await get_tenant_settings(session, tenant_id)
 

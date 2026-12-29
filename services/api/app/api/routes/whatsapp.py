@@ -26,14 +26,17 @@ from app.core.meta_signature import (
     verify_meta_verify_token,
 )
 from app.core.redis import get_redis
+from app.db.rls import set_tenant_context
 from app.db.session import get_session
 from app.integrations.meta_whatsapp import MetaWhatsAppError
 from app.models import (
+    Tenant,
     TenantWhatsAppAccount,
     UserRole,
     WhatsAppConnectionStatus,
     WhatsAppRegistrationStatus,
 )
+from app.modules.billing.access import is_tenant_access_blocked
 from app.modules.whatsapp.queue import (
     WHATSAPP_INBOUND_JOB_TYPE,
     build_inbound_job_id,
@@ -309,6 +312,17 @@ async def receive_webhook_endpoint(
         )
         if tenant_id is None:
             logger.info("Webhook WhatsApp sem tenant para o phone_number_id")
+            continue
+        # Tenant bloqueado/inativo não gera resposta de IA nem job na fila.
+        # Responde 200 à Meta para evitar reenvio inútil do webhook.
+        await set_tenant_context(session, tenant_id)
+        tenant = await session.get(Tenant, tenant_id)
+        if tenant is None or await is_tenant_access_blocked(session, tenant):
+            logger.info(
+                "Webhook WhatsApp ignorado para tenant bloqueado/inativo "
+                "tenant=%s",
+                tenant_id,
+            )
             continue
         try:
             await enqueue_job(

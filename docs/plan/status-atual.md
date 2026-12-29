@@ -26,12 +26,13 @@ Concluído:
 - tema claro/escuro/sistema e cor primária do tenant em web e mobile para todos os papéis;
 - fundação i18n com padrão `pt-BR` e opções `en-US`/`es-ES`, locale por clínica e seletor em Configurações → Aparência (login, sidebar, comissões, aparência e fluxo principal do link público traduzidos; demais telas/mensagens do backend seguem em extração incremental);
 - landing de vendas em `/`;
+- console master do provedor com perfis de negócio, cobrança SaaS manual (plano, valor, vencimento, carência, histórico de pagamentos, liberação manual temporária, bloqueio/desbloqueio e cancelamento/reativação) e bloqueio automático por inadimplência no scheduler, com enforcement em login/tokens, canais públicos, check-in, WhatsApp, IA, automações e workers, auditoria e RLS;
 - configurações em submenus.
 
 Pendências comerciais/externas:
 
-- planos e billing SaaS da Major Studio;
-- checkout/trial/inadimplência;
+- gateway de pagamento real para cobrança automática SaaS e NFS-e das mensalidades (o console master já registra pagamentos e aplica carência/bloqueio manual ou automático);
+- checkout/trial self-service;
 - gateway real;
 - NFS-e real;
 - deploy de produção (servidor, domínio, DNS/TLS e stack no Portainer);

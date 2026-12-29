@@ -33,8 +33,10 @@ from app.core.locks import acquire_lock, release_lock
 from app.core.redis import create_redis, tenant_key
 from app.db.rls import set_tenant_context
 from app.db.session import create_engine, create_session_factory
+from app.models import Tenant
 from app.modules.ai.service import create_birthday_credits
 from app.modules.automations.service import run_due, schedule_winback_runs
+from app.modules.billing.access import is_tenant_access_blocked
 from app.modules.whatsapp.queue import (
     WHATSAPP_INBOUND_JOB_ALIASES,
     process_whatsapp_inbound,
@@ -350,6 +352,9 @@ async def _handle_birthday_credits(
     session: AsyncSession,
     job: QueueJob,
 ) -> object:
+    tenant = await session.get(Tenant, job.tenant_id)
+    if tenant is None or await is_tenant_access_blocked(session, tenant):
+        return {"created": 0, "skipped": True}
     result = await create_birthday_credits(
         session,
         tenant_id=job.tenant_id,
@@ -361,6 +366,15 @@ async def _handle_automations(
     session: AsyncSession,
     job: QueueJob,
 ) -> object:
+    tenant = await session.get(Tenant, job.tenant_id)
+    if tenant is None or await is_tenant_access_blocked(session, tenant):
+        return {
+            "processed": 0,
+            "sent": 0,
+            "failed": 0,
+            "skipped": 0,
+            "blocked": True,
+        }
     today = datetime.now(
         ZoneInfo(settings.default_tenant_timezone)
     ).date()

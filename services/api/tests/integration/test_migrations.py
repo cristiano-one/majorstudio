@@ -95,6 +95,8 @@ def test_migrations_upgrade_and_downgrade(database_urls) -> None:
         "medical_record_attachments",
         "audit_logs",
         "appointments",
+        "tenant_billing",
+        "tenant_payments",
     }
     expected_enums = {
         "user_role",
@@ -103,6 +105,7 @@ def test_migrations_upgrade_and_downgrade(database_urls) -> None:
         "billing_cycle",
         "client_score_rating",
         "appointment_status",
+        "tenant_billing_status",
     }
 
     try:
@@ -247,6 +250,152 @@ def test_whatsapp_consent_migration_default_false_and_downgrade(
         command.upgrade(config, "head")
         asyncio.run(assert_after_upgrade())
         command.downgrade(config, "0047_whatsapp_window_templates")
+        asyncio.run(assert_after_downgrade())
+    finally:
+        asyncio.run(_drop_database(owner_url))
+
+
+def test_tenant_billing_migration_backfills_and_enforces_rls(
+    database_urls,
+) -> None:
+    owner_url = database_urls["owner"]
+    asyncio.run(_create_database(owner_url))
+    migration_url = make_url(owner_url).set(database=MIGRATION_DB_NAME)
+    config = Config(str(API_DIR / "alembic.ini"))
+    config.set_main_option("script_location", str(API_DIR / "migrations"))
+    config.set_main_option(
+        "sqlalchemy.url",
+        migration_url.render_as_string(hide_password=False),
+    )
+    tenant_id = uuid4()
+
+    async def seed_before_upgrade() -> None:
+        connection = await _connect(owner_url, database=MIGRATION_DB_NAME)
+        try:
+            await connection.execute(
+                "INSERT INTO tenants (id, name, slug, is_active) "
+                "VALUES ($1, $2, $3, false)",
+                tenant_id,
+                "Tenant Billing",
+                f"billing-{tenant_id.hex[:8]}",
+            )
+        finally:
+            await connection.close()
+
+    async def assert_after_upgrade() -> None:
+        connection = await _connect(owner_url, database=MIGRATION_DB_NAME)
+        try:
+            row = await connection.fetchrow(
+                "SELECT plan_name, monthly_price, due_day, grace_days, "
+                "status::text AS status "
+                "FROM tenant_billing WHERE tenant_id = $1",
+                tenant_id,
+            )
+            rls = await connection.fetch(
+                "SELECT relname, relrowsecurity, relforcerowsecurity "
+                "FROM pg_class "
+                "WHERE relname = ANY($1::text[]) ORDER BY relname",
+                ["tenant_billing", "tenant_payments"],
+            )
+            policies = await connection.fetch(
+                "SELECT tablename, policyname FROM pg_policies "
+                "WHERE schemaname = 'public' "
+                "AND tablename = ANY($1::text[])",
+                ["tenant_billing", "tenant_payments"],
+            )
+            indexes = await connection.fetch(
+                "SELECT indexname FROM pg_indexes "
+                "WHERE schemaname = 'public' AND tablename = 'tenant_payments'"
+            )
+            auth_fn = await connection.fetchrow(
+                "SELECT prosecdef, proconfig, "
+                "public.resolve_tenant_id_by_slug_for_auth($1) AS resolved_id "
+                "FROM pg_proc "
+                "WHERE proname = 'resolve_tenant_id_by_slug_for_auth'",
+                f"billing-{tenant_id.hex[:8]}",
+            )
+            public_exec = await connection.fetchval(
+                "SELECT EXISTS ("
+                "  SELECT 1 FROM pg_proc p, "
+                "  aclexplode(COALESCE(p.proacl, "
+                "    acldefault('f', p.proowner))) a "
+                "  WHERE p.proname = 'resolve_tenant_id_by_slug_for_auth' "
+                "  AND a.grantee = 0 AND a.privilege_type = 'EXECUTE'"
+                ")"
+            )
+            app_exec = await connection.fetchval(
+                "SELECT has_function_privilege("
+                "'major_app', "
+                "'public.resolve_tenant_id_by_slug_for_auth(text)', "
+                "'EXECUTE')"
+            )
+            override_column = await connection.fetchval(
+                "SELECT count(*) FROM information_schema.columns "
+                "WHERE table_name = 'tenant_billing' "
+                "AND column_name = 'access_override_until'"
+            )
+        finally:
+            await connection.close()
+        assert row is not None
+        assert row["plan_name"] == ""
+        assert str(row["monthly_price"]) == "0.00"
+        assert row["due_day"] == 5
+        assert row["grace_days"] == 5
+        assert row["status"] == "ACTIVE"
+        assert [
+            (r["relname"], r["relrowsecurity"], r["relforcerowsecurity"])
+            for r in rls
+        ] == [
+            ("tenant_billing", True, True),
+            ("tenant_payments", True, True),
+        ]
+        policy_names = {str(p["policyname"]) for p in policies}
+        assert policy_names == {
+            "tenant_billing_tenant_isolation",
+            "tenant_payments_tenant_isolation",
+        }
+        index_names = {str(i["indexname"]) for i in indexes}
+        assert "ix_tenant_payments_tenant_paid_at" in index_names
+        assert auth_fn is not None
+        assert auth_fn["prosecdef"] is True
+        assert auth_fn["resolved_id"] == tenant_id
+        assert any(
+            "search_path=pg_catalog, public" in str(item)
+            for item in (auth_fn["proconfig"] or [])
+        )
+        assert public_exec is False
+        assert app_exec is True
+        assert override_column == 1
+
+    async def assert_after_downgrade() -> None:
+        connection = await _connect(owner_url, database=MIGRATION_DB_NAME)
+        try:
+            tables = await connection.fetch(
+                "SELECT tablename FROM pg_tables "
+                "WHERE schemaname = 'public' "
+                "AND tablename = ANY($1::text[])",
+                ["tenant_billing", "tenant_payments"],
+            )
+            enum_count = await connection.fetchval(
+                "SELECT count(*) FROM pg_type "
+                "WHERE typname = 'tenant_billing_status'"
+            )
+            auth_fn_count = await connection.fetchval(
+                "SELECT count(*) FROM pg_proc "
+                "WHERE proname = 'resolve_tenant_id_by_slug_for_auth'"
+            )
+        finally:
+            await connection.close()
+        assert [dict(t) for t in tables] == []
+        assert enum_count == 0
+        assert auth_fn_count == 0
+
+    try:
+        command.upgrade(config, "0048_whatsapp_consent_optout")
+        asyncio.run(seed_before_upgrade())
+        command.upgrade(config, "head")
+        asyncio.run(assert_after_upgrade())
+        command.downgrade(config, "0048_whatsapp_consent_optout")
         asyncio.run(assert_after_downgrade())
     finally:
         asyncio.run(_drop_database(owner_url))

@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 from app.core.config import Settings
-from app.workers import scheduler
+from app.workers import billing_access, scheduler
 
 pytestmark = [pytest.mark.security]
 
@@ -69,6 +69,18 @@ def test_scheduler_settings_have_safe_defaults() -> None:
     assert fields["queue_max_attempts"].default == 3
     assert fields["scheduler_run_once"].default is False
     assert fields["queue_run_once"].default is False
+    assert (
+        fields["scheduler_jobs"].default
+        == "birthday_credits,automations,billing_access"
+    )
+
+
+def test_default_jobs_include_billing_access() -> None:
+    names = [job.name for job in scheduler.default_jobs()]
+    assert names == ["birthday_credits", "automations", "billing_access"]
+    selected = scheduler.jobs_by_name(["billing_access"])
+    assert len(selected) == 1
+    assert selected[0].runner is billing_access.run_all
 
 
 def test_jobs_by_name_rejects_unknown_job() -> None:

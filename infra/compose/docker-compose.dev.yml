@@ -183,7 +183,7 @@ services:
       SCHEDULER_RUN_ONCE: ${SCHEDULER_RUN_ONCE:-false}
       SCHEDULER_RUN_ON_START: ${SCHEDULER_RUN_ON_START:-true}
       SCHEDULER_LOCK_TTL_SECONDS: ${SCHEDULER_LOCK_TTL_SECONDS:-900}
-      SCHEDULER_JOBS: ${SCHEDULER_JOBS:-birthday_credits,automations}
+      SCHEDULER_JOBS: ${SCHEDULER_JOBS:-birthday_credits,automations,billing_access}
     depends_on:
       postgres:
         condition: service_healthy

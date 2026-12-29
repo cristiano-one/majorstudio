@@ -18,6 +18,7 @@ from app.models import (
     Tenant,
 )
 from app.modules.automations.template_params import parse_meta_template_params
+from app.modules.billing.access import is_tenant_access_blocked
 from app.modules.whatsapp.policy import (
     get_last_inbound_at,
     is_within_customer_service_window,
@@ -409,6 +410,9 @@ async def schedule_winback_runs(
     tenant_id: UUID,
     today: date,
 ) -> int:
+    tenant = await session.get(Tenant, tenant_id)
+    if tenant is None or await is_tenant_access_blocked(session, tenant):
+        return 0
     rules = await ensure_default_rules(session, tenant_id=tenant_id)
     rule = next(
         (
@@ -553,9 +557,11 @@ async def run_due(
     limit: int = 50,
 ) -> dict[str, int]:
     moment = now or datetime.now(UTC)
-    credentials = await get_credentials_for_tenant(session, tenant_id)
     tenant = await session.get(Tenant, tenant_id)
-    tenant_slug = tenant.slug if tenant is not None else None
+    if tenant is None or await is_tenant_access_blocked(session, tenant):
+        return {"processed": 0, "sent": 0, "failed": 0, "skipped": 0}
+    credentials = await get_credentials_for_tenant(session, tenant_id)
+    tenant_slug = tenant.slug
     runs = (
         await session.scalars(
             select(AutomationRun)
