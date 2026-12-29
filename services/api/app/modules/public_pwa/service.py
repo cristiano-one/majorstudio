@@ -85,6 +85,7 @@ from app.modules.ai.service import (
     _should_attempt_whatsapp_agent,
 )
 from app.modules.ai.whatsapp_agent import run_whatsapp_agent
+from app.modules.billing.access import is_tenant_access_blocked
 from app.modules.payments.service import (
     confirm_payment,
     expire_payment,
@@ -127,7 +128,7 @@ async def _resolve_active_tenant(
         raise PublicTenantNotFoundError
     await set_tenant_context(session, tenant_id)
     tenant = await session.get(Tenant, tenant_id)
-    if tenant is None or not tenant.is_active:
+    if tenant is None or await is_tenant_access_blocked(session, tenant):
         raise PublicTenantNotFoundError
     return tenant_id, tenant
 

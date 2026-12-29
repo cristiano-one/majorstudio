@@ -42,6 +42,8 @@ RLS_TABLES = {
     "fiscal_invoices",
     "tenant_whatsapp_accounts",
     "commission_rules",
+    "tenant_billing",
+    "tenant_payments",
 }
 
 

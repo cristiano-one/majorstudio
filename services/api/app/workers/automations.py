@@ -9,13 +9,13 @@ from zoneinfo import ZoneInfo
 from app.core.config import settings
 from app.db.rls import set_tenant_context
 from app.db.session import create_engine, create_session_factory
-from app.models import Tenant
+from app.models import Tenant, TenantBilling, TenantBillingStatus
 from app.modules.automations.service import (
     list_rules,
     run_due,
     schedule_winback_runs,
 )
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 logger = logging.getLogger(__name__)
 
@@ -46,7 +46,22 @@ async def run_all() -> AutomationRunResult:
             tenants = (
                 await owner_session.scalars(
                     select(Tenant)
-                    .where(Tenant.is_active)
+                    .outerjoin(
+                        TenantBilling,
+                        TenantBilling.tenant_id == Tenant.id,
+                    )
+                    .where(
+                        Tenant.is_active.is_(True),
+                        or_(
+                            TenantBilling.tenant_id.is_(None),
+                            TenantBilling.status.in_(
+                                (
+                                    TenantBillingStatus.ACTIVE,
+                                    TenantBillingStatus.PAST_DUE,
+                                )
+                            ),
+                        ),
+                    )
                     .order_by(Tenant.slug)
                 )
             ).all()

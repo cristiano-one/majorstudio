@@ -50,6 +50,7 @@ from app.modules.ai.whatsapp_agent import (
     clear_whatsapp_history,
     run_whatsapp_agent,
 )
+from app.modules.billing.access import is_tenant_access_blocked
 from app.modules.clients.service import (
     WHATSAPP_CONSENT_SOURCE_WHATSAPP,
     WHATSAPP_CONSENT_TERMS_VERSION,
@@ -391,7 +392,7 @@ async def handle_tenant_message(
     """Processa uma mensagem já roteada para um tenant (webhook oficial)."""
     await set_tenant_context(session, tenant_id)
     tenant = await session.get(Tenant, tenant_id)
-    if tenant is None or not tenant.is_active:
+    if tenant is None or await is_tenant_access_blocked(session, tenant):
         raise AiTenantNotFoundError
 
     if external_id is not None:
@@ -1091,6 +1092,14 @@ async def create_birthday_credits(
         ZoneInfo(settings.default_tenant_timezone)
     ).date()
     reference = str(current.year)
+    tenant = await session.get(Tenant, tenant_id)
+    if tenant is None or await is_tenant_access_blocked(session, tenant):
+        return BirthdayCreditRunResponse(
+            year=reference,
+            created=0,
+            total_amount=ZERO,
+            credits=[],
+        )
     tenant_settings = await session.get(TenantSettings, tenant_id)
     amount = (
         tenant_settings.birthday_credit_amount

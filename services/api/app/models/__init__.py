@@ -14,6 +14,12 @@ from app.models.automation import (
     AutomationRunStatus,
     AutomationTrigger,
 )
+from app.models.billing import (
+    TenantBilling,
+    TenantBillingStatus,
+    TenantPayment,
+    TenantPaymentMethod,
+)
 from app.models.client import Client, ClientScoreEvent, ClientScoreRating, LgpdConsent
 from app.models.client_credit import ClientCredit, ClientCreditUsage
 from app.models.commission import CommissionRule, CommissionTargetType
@@ -134,6 +140,10 @@ __all__ = [
     "SubscriptionUsage",
     "TaxRegime",
     "Tenant",
+    "TenantBilling",
+    "TenantBillingStatus",
+    "TenantPayment",
+    "TenantPaymentMethod",
     "TenantSettings",
     "TenantWhatsAppAccount",
     "TitheDelivery",

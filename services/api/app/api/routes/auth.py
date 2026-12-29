@@ -39,6 +39,10 @@ from app.db.rls import set_tenant_context
 from app.db.session import get_session
 from app.models import BusinessProfile, Tenant
 from app.models.user import User, UserRole
+from app.modules.billing.access import (
+    TENANT_ACCESS_BLOCKED_DETAIL,
+    TenantAccessBlockedError,
+)
 from app.modules.tenants.presets import get_business_profile_preset
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -49,6 +53,13 @@ def _invalid_credentials() -> HTTPException:
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Credenciais inválidas",
         headers={"WWW-Authenticate": "Bearer"},
+    )
+
+
+def _tenant_access_blocked() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail=TENANT_ACCESS_BLOCKED_DETAIL,
     )
 
 
@@ -70,6 +81,8 @@ async def login(
         )
     except InvalidCredentialsError as exc:
         raise _invalid_credentials() from exc
+    except TenantAccessBlockedError as exc:
+        raise _tenant_access_blocked() from exc
 
 
 @router.post(
@@ -86,6 +99,8 @@ async def refresh(
         return await AuthService(session, redis).refresh(body.refresh_token)
     except InvalidRefreshTokenError as exc:
         raise _invalid_credentials() from exc
+    except TenantAccessBlockedError as exc:
+        raise _tenant_access_blocked() from exc
 
 
 @router.post(
