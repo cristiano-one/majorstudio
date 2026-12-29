@@ -92,7 +92,7 @@ x-api-env: &api-env
   SCHEDULER_RUN_ONCE: ${SCHEDULER_RUN_ONCE:-false}
   SCHEDULER_RUN_ON_START: ${SCHEDULER_RUN_ON_START:-true}
   SCHEDULER_LOCK_TTL_SECONDS: ${SCHEDULER_LOCK_TTL_SECONDS:-900}
-  SCHEDULER_JOBS: ${SCHEDULER_JOBS:-birthday_credits,automations}
+  SCHEDULER_JOBS: ${SCHEDULER_JOBS:-birthday_credits,automations,billing_access}
   WORKER_QUEUE_NAME: ${WORKER_QUEUE_NAME:-default}
   QUEUE_POLL_INTERVAL_SECONDS: ${QUEUE_POLL_INTERVAL_SECONDS:-5}
   QUEUE_BATCH_SIZE: ${QUEUE_BATCH_SIZE:-10}
@@ -341,7 +341,7 @@ services:
       - internal
 
   # ----------------------------------------------------------------------------
-  # Scheduler periódico (créditos de aniversário + automações/CRM)
+  # Scheduler periódico (créditos de aniversário + automações/CRM + billing)
   # Roda em loop com intervalo configurável; substitui cron externo.
   # ----------------------------------------------------------------------------
   scheduler:

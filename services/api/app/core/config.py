@@ -131,7 +131,7 @@ class Settings(BaseSettings):
     scheduler_run_once: bool = False
     scheduler_run_on_start: bool = True
     scheduler_lock_ttl_seconds: int = 900
-    scheduler_jobs: str = "birthday_credits,automations"
+    scheduler_jobs: str = "birthday_credits,automations,billing_access"
     worker_queue_name: str = "default"
     queue_poll_interval_seconds: float = 5.0
     queue_batch_size: int = 10

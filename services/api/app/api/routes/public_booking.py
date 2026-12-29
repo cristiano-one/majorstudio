@@ -57,6 +57,7 @@ from app.modules.agenda.service import (
     QuotaUnavailableError,
     SlotUnavailableError,
 )
+from app.modules.billing.access import is_tenant_access_blocked
 
 router = APIRouter(prefix="/public", tags=["public-booking"])
 
@@ -134,10 +135,15 @@ async def _checkin_response(
         )
     await set_tenant_context(session, UUID(str(tenant_id)))
     tenant = await session.get(Tenant, UUID(str(tenant_id)))
+    if tenant is None or await is_tenant_access_blocked(session, tenant):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Check-in não encontrado",
+        )
     appointment = await session.scalar(
         select(Appointment).where(Appointment.checkin_token == token)
     )
-    if appointment is None or tenant is None:
+    if appointment is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Check-in não encontrado",

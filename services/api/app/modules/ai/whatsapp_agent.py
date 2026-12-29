@@ -47,6 +47,7 @@ from app.modules.ai.providers import (
     supported_chat_providers,
 )
 from app.modules.ai.service_matching import match_services_by_name
+from app.modules.billing.access import is_tenant_access_blocked
 from pydantic_ai import Agent, RunContext
 from pydantic_ai.messages import (
     ModelMessage,
@@ -699,6 +700,8 @@ async def run_whatsapp_agent(
     do cofre PII/histórico e o tipo de link devolvido pela tool de agendamento.
     """
     if not settings.ai_whatsapp_agent_enabled:
+        return None
+    if await is_tenant_access_blocked(session, tenant):
         return None
     if tenant_settings.ai_provider not in supported_chat_providers():
         return None

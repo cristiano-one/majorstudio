@@ -28,7 +28,9 @@ from app.core.auth.security import (
 )
 from app.core.config import settings
 from app.db.rls import set_tenant_context
+from app.models.tenant import Tenant
 from app.models.user import User
+from app.modules.billing.access import ensure_tenant_access
 
 
 class InvalidCredentialsError(Exception):
@@ -129,6 +131,11 @@ class AuthService:
         if not verify_password(password, user.hashed_password):
             raise InvalidCredentialsError
 
+        tenant = await self.session.get(Tenant, tenant_id)
+        if tenant is None:
+            raise InvalidCredentialsError
+        await ensure_tenant_access(self.session, tenant)
+
         return await self._issue_pair(user)
 
     async def refresh(self, refresh_token: str) -> TokenPair:
@@ -142,6 +149,12 @@ class AuthService:
         )
         if revoked_at is not None and payload.issued_at_ms < int(revoked_at):
             raise InvalidRefreshTokenError
+
+        await set_tenant_context(self.session, payload.tenant_id)
+        tenant = await self.session.get(Tenant, payload.tenant_id)
+        if tenant is None:
+            raise InvalidRefreshTokenError
+        await ensure_tenant_access(self.session, tenant)
 
         token_key = refresh_key(payload.tenant_id, payload.jti)
         reuse_key = refresh_reuse_key(payload.tenant_id, payload.jti)
@@ -249,7 +262,9 @@ class AuthService:
 
     async def _resolve_tenant(self, slug: str) -> UUID | None:
         value = await self.session.scalar(
-            text("SELECT public.resolve_tenant_id_by_slug(:slug)"),
+            text(
+                "SELECT public.resolve_tenant_id_by_slug_for_auth(:slug)"
+            ),
             {"slug": slug.strip().lower()},
         )
         if value is None:

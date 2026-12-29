@@ -24,7 +24,7 @@ from typing import Any
 from app.core.config import settings
 from app.core.locks import acquire_lock, release_lock
 from app.core.redis import create_redis
-from app.workers import automations, birthday_credits
+from app.workers import automations, billing_access, birthday_credits
 from redis.asyncio import Redis
 
 logger = logging.getLogger(__name__)
@@ -89,6 +89,10 @@ def default_jobs() -> tuple[SchedulerJob, ...]:
         SchedulerJob(
             name="automations",
             runner=automations.run_all,
+        ),
+        SchedulerJob(
+            name="billing_access",
+            runner=billing_access.run_all,
         ),
     )
 
@@ -287,7 +291,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--jobs",
         default=None,
-        help="Lista separada por vírgula (birthday_credits,automations)",
+        help="Lista separada por vírgula (birthday_credits,automations,billing_access)",
     )
     parser.add_argument(
         "--lock-ttl",

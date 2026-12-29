@@ -1342,6 +1342,11 @@ h1 {
   color: var(--danger-strong);
 }
 
+.pill-warning {
+  background: var(--warning-chip);
+  color: var(--warning-text);
+}
+
 .pill-manager {
   background: var(--primary-soft);
   color: var(--primary-text);
@@ -1483,10 +1488,73 @@ h1 {
 
 .system-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
   gap: 18px;
   max-width: 1200px;
   margin: 0 auto;
+}
+
+.system-tenant-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+.system-access-override {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.system-access-override .field {
+  flex: 1 1 190px;
+  margin: 0;
+}
+
+.system-access-override .system-billing-actions {
+  margin-top: 0;
+}
+
+.system-feedback {
+  max-width: 1200px;
+  margin: 0 auto 16px;
+}
+
+.system-feedback .error,
+.system-feedback .public-notice {
+  margin: 0 0 10px;
+}
+
+.system-tenant {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.system-tenant .panel-title {
+  align-items: flex-start;
+  margin-bottom: 0;
+}
+
+.system-tenant .panel-title > div {
+  min-width: 0;
+}
+
+.system-section {
+  padding-top: 14px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.system-section-title {
+  margin: 0 0 10px;
+  color: var(--text-soft);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
 }
 
 .system-profile-preview {
@@ -1502,6 +1570,168 @@ h1 {
   color: var(--muted);
   font-size: 12px;
   line-height: 1.5;
+}
+
+.system-billing-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 10px 14px;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-muted);
+}
+
+.system-billing-summary > div {
+  min-width: 0;
+}
+
+.system-billing-summary dt {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.system-billing-summary dd {
+  margin: 3px 0 0;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.system-billing-reason {
+  grid-column: 1 / -1;
+}
+
+.system-billing-details {
+  margin-top: 10px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-muted);
+}
+
+.system-billing-details[open] {
+  padding-bottom: 12px;
+}
+
+.system-billing-details summary {
+  padding: 11px 0;
+  color: var(--text-soft);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.system-billing-form,
+.system-action-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.system-billing-form .form-grid {
+  gap: 10px;
+}
+
+.system-billing-form .field,
+.system-action-form .field {
+  gap: 4px;
+  margin-bottom: 0;
+}
+
+.system-billing-form .field input,
+.system-billing-form .field select,
+.system-billing-form .field textarea,
+.system-action-form .field input {
+  padding: 9px 10px;
+  background: var(--surface);
+  font-size: 13px;
+}
+
+.system-billing-form > .button,
+.system-action-form > .button {
+  align-self: flex-start;
+}
+
+.system-billing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.system-tenant .system-billing-note,
+.system-payment-item .system-payment-notes {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.system-payment-item .system-payment-notes {
+  color: var(--text-soft);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.system-billing-details .error {
+  margin: 8px 0;
+  font-size: 12px;
+}
+
+.system-payment-list {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.system-payment-item {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.system-payment-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.system-payment-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+  .system-header {
+    flex-direction: column;
+  }
+
+  .system-billing-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .system-billing-form > .button,
+  .system-action-form > .button {
+    align-self: stretch;
+  }
 }
 
 .admin-search {

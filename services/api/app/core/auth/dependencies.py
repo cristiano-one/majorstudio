@@ -20,7 +20,13 @@ from app.core.auth.security import (
 from app.core.redis import get_redis
 from app.db.rls import set_tenant_context
 from app.db.session import get_session
+from app.models.tenant import Tenant
 from app.models.user import User, UserRole
+from app.modules.billing.access import (
+    TENANT_ACCESS_BLOCKED_DETAIL,
+    TenantAccessBlockedError,
+    ensure_tenant_access,
+)
 
 _bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -48,8 +54,15 @@ def _unauthorized() -> HTTPException:
 async def get_current_principal(
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
     redis: Redis = Depends(get_redis),
+    session: AsyncSession = Depends(get_session),
 ) -> Principal:
-    """Valida o access token, denylist e revogação em massa do usuário."""
+    """Valida o access token, denylist, revogação e acesso do tenant.
+
+    O estado do tenant/billing é lido do banco a cada requisição para que o
+    bloqueio tenha efeito imediato em tokens já emitidos. Tenant ausente é
+    tratado como token inválido (401); tenant inativo ou com billing
+    BLOCKED/CANCELED responde 403.
+    """
     if credentials is None or credentials.scheme.lower() != "bearer":
         raise _unauthorized()
 
@@ -69,6 +82,18 @@ async def get_current_principal(
     revoked_at = results[1]
     if revoked_at is not None and payload.issued_at_ms < int(revoked_at):
         raise _unauthorized()
+
+    await set_tenant_context(session, payload.tenant_id)
+    tenant = await session.get(Tenant, payload.tenant_id)
+    if tenant is None:
+        raise _unauthorized()
+    try:
+        await ensure_tenant_access(session, tenant)
+    except TenantAccessBlockedError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=TENANT_ACCESS_BLOCKED_DETAIL,
+        ) from exc
 
     return Principal(
         user_id=payload.user_id,
