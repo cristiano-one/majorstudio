@@ -62,6 +62,15 @@ class TenantBilling(Base):
             "grace_days BETWEEN 0 AND 120",
             name="ck_tenant_billing_grace_days",
         ),
+        CheckConstraint(
+            "closing_day IS NULL OR closing_day BETWEEN 1 AND 31",
+            name="ck_tenant_billing_closing_day",
+        ),
+        CheckConstraint(
+            "contract_started_on IS NULL OR contract_ends_on IS NULL "
+            "OR contract_ends_on >= contract_started_on",
+            name="ck_tenant_billing_contract_dates",
+        ),
     )
 
     tenant_id: Mapped[UUID] = mapped_column(
@@ -94,7 +103,10 @@ class TenantBilling(Base):
         server_default=text("5"),
     )
     paid_until: Mapped[date | None] = mapped_column(Date, nullable=True)
+    closing_day: Mapped[int | None] = mapped_column(Integer, nullable=True)
     access_override_until: Mapped[date | None] = mapped_column(Date, nullable=True)
+    contract_started_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    contract_ends_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     status: Mapped[TenantBillingStatus] = mapped_column(
         Enum(
             TenantBillingStatus,

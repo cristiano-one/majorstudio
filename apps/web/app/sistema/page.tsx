@@ -1,10 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
 
 import { useI18n } from "@/components/i18n-provider";
+import { SystemLoginCard } from "@/components/system/system-login-card";
 import { SystemTenantCard } from "@/components/system/system-tenant-card";
 import {
+  SYSTEM_UNAUTHORIZED_EVENT,
   getSystemTenants,
   getSystemToken,
   setSystemToken,
@@ -16,7 +19,6 @@ import {
 export default function SystemConsolePage() {
   const { t } = useI18n();
   const [authenticated, setAuthenticated] = useState(false);
-  const [password, setPassword] = useState("");
   const [tenants, setTenants] = useState<SystemTenant[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -48,31 +50,40 @@ export default function SystemConsolePage() {
     };
   }, [loadTenants]);
 
-  async function handleLogin(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  useEffect(() => {
+    function handleUnauthorized() {
+      setSystemToken(null);
+      setAuthenticated(false);
+      setTenants([]);
+      setError(null);
+      setNotice(null);
+    }
+    window.addEventListener(SYSTEM_UNAUTHORIZED_EVENT, handleUnauthorized);
+    return () => {
+      window.removeEventListener(
+        SYSTEM_UNAUTHORIZED_EVENT,
+        handleUnauthorized,
+      );
+    };
+  }, []);
+
+  async function handleLogin(password: string) {
     setError(null);
     setNotice(null);
-    setLoading(true);
-    try {
-      await systemLogin(password);
-      await loadTenants();
-      setPassword("");
-      setAuthenticated(true);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : t("system.authError"),
-      );
-    } finally {
-      setLoading(false);
-    }
+    await systemLogin(password);
+    await loadTenants();
+    setAuthenticated(true);
   }
 
   async function handleLogout() {
-    await systemLogout();
-    setAuthenticated(false);
-    setTenants([]);
-    setError(null);
-    setNotice(null);
+    try {
+      await systemLogout();
+    } finally {
+      setAuthenticated(false);
+      setTenants([]);
+      setError(null);
+      setNotice(null);
+    }
   }
 
   const handleTenantUpdated = useCallback((updated: SystemTenant) => {
@@ -93,42 +104,11 @@ export default function SystemConsolePage() {
 
   if (!authenticated) {
     return (
-      <main className="shell">
-        <section className="card">
-          <div className="brand">
-            <span className="brand-mark">M</span>
-            <div>
-              <div className="brand-name">Major Studio</div>
-              <div className="brand-tag">{t("system.providerConsole")}</div>
-            </div>
-          </div>
-          <h1>{t("system.title")}</h1>
-          <p className="subtitle">{t("system.subtitle")}</p>
-          {error ? (
-            <p className="error" role="alert">
-              {error}
-            </p>
-          ) : null}
-          <form onSubmit={handleLogin}>
-            <div className="field">
-              <label htmlFor="master-password">
-                {t("system.masterPassword")}
-              </label>
-              <input
-                id="master-password"
-                type="password"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                autoComplete="current-password"
-                required
-              />
-            </div>
-            <button className="button" type="submit">
-              {t("system.loginSubmit")}
-            </button>
-          </form>
-        </section>
-      </main>
+      <SystemLoginCard
+        title={t("system.title")}
+        subtitle={t("system.subtitle")}
+        onSubmit={handleLogin}
+      />
     );
   }
 
@@ -140,13 +120,18 @@ export default function SystemConsolePage() {
           <h1>{t("system.profilesTitle")}</h1>
           <p className="muted-small">{t("system.profilesSubtitle")}</p>
         </div>
-        <button
-          className="button button-ghost button-small"
-          type="button"
-          onClick={() => void handleLogout()}
-        >
-          {t("system.logout")}
-        </button>
+        <div className="system-header-actions">
+          <Link href="/gestao" className="button button-ghost button-small">
+            {t("system.openManagementPanel")}
+          </Link>
+          <button
+            className="button button-ghost button-small"
+            type="button"
+            onClick={() => void handleLogout()}
+          >
+            {t("system.logout")}
+          </button>
+        </div>
       </header>
 
       {error || notice ? (

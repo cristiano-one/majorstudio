@@ -24,6 +24,15 @@ _CENT = Decimal("0.01")
 _ZERO = Decimal("0.00")
 
 
+class _UnsetType:
+    """Sentinel para distinguir campo omitido de `null` explícito."""
+
+    __slots__ = ()
+
+
+UNSET = _UnsetType()
+
+
 class BillingValidationError(Exception):
     """Dados inválidos para configuração ou movimentação de billing."""
 
@@ -115,6 +124,9 @@ async def update_tenant_billing(
     due_day: int,
     grace_days: int,
     paid_until: date | None,
+    closing_day: int | _UnsetType | None = UNSET,
+    contract_started_on: date | _UnsetType | None = UNSET,
+    contract_ends_on: date | _UnsetType | None = UNSET,
 ) -> TenantBilling:
     """Atualiza a configuração de billing e recalcula o status automático."""
     normalized_plan = plan_name.strip()
@@ -129,13 +141,43 @@ async def update_tenant_billing(
         raise BillingValidationError("Dia de vencimento deve estar entre 1 e 31")
     if grace_days < 0 or grace_days > 120:
         raise BillingValidationError("Dias de carência devem estar entre 0 e 120")
+    if (
+        not isinstance(closing_day, _UnsetType)
+        and closing_day is not None
+        and (closing_day < 1 or closing_day > 31)
+    ):
+        raise BillingValidationError("Dia de fechamento deve estar entre 1 e 31")
 
     billing = await get_or_create_tenant_billing(session, tenant.id)
+    effective_start = (
+        billing.contract_started_on
+        if isinstance(contract_started_on, _UnsetType)
+        else contract_started_on
+    )
+    effective_end = (
+        billing.contract_ends_on
+        if isinstance(contract_ends_on, _UnsetType)
+        else contract_ends_on
+    )
+    if (
+        effective_start is not None
+        and effective_end is not None
+        and effective_end < effective_start
+    ):
+        raise BillingValidationError(
+            "Data de término do contrato não pode ser anterior à data de início"
+        )
     billing.plan_name = normalized_plan
     billing.monthly_price = normalized_price
     billing.due_day = due_day
     billing.grace_days = grace_days
     billing.paid_until = paid_until
+    if not isinstance(closing_day, _UnsetType):
+        billing.closing_day = closing_day
+    if not isinstance(contract_started_on, _UnsetType):
+        billing.contract_started_on = contract_started_on
+    if not isinstance(contract_ends_on, _UnsetType):
+        billing.contract_ends_on = contract_ends_on
     if billing.status in (
         TenantBillingStatus.ACTIVE,
         TenantBillingStatus.PAST_DUE,

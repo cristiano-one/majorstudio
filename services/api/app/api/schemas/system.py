@@ -35,9 +35,12 @@ class SystemTenantBillingResponse(BaseModel):
     plan_name: str
     monthly_price: Decimal
     due_day: int
+    closing_day: int | None
     grace_days: int
     paid_until: date | None
     access_override_until: date | None
+    contract_started_on: date | None
+    contract_ends_on: date | None
     status: TenantBillingStatus
     blocked_at: datetime | None
     blocked_reason: str | None
@@ -68,8 +71,11 @@ class SystemTenantBillingUpdateRequest(BaseModel):
     plan_name: str = Field(max_length=120)
     monthly_price: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
     due_day: int = Field(ge=1, le=31)
+    closing_day: int | None = Field(default=None, ge=1, le=31)
     grace_days: int = Field(ge=0, le=120)
     paid_until: date | None = None
+    contract_started_on: date | None = None
+    contract_ends_on: date | None = None
 
 
 class SystemPaymentCreateRequest(BaseModel):
