@@ -1,4 +1,4 @@
-# Backup e Restore — Sora Studio
+# Backup e Restore — Major Studio
 
 > Estratégia de backup **100% dos dados** (base PostgreSQL + storage
 > S3/SeaweedFS + configurações/segredos), com cópia offsite criptografada,

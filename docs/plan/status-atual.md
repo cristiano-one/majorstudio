@@ -1,4 +1,4 @@
-# Status atual — Sora Studio
+# Status atual — Major Studio
 
 > Atualizado em 28/12/2026. Referência rápida para retomada.
 
@@ -30,7 +30,7 @@ Concluído:
 
 Pendências comerciais/externas:
 
-- planos e billing SaaS da Sora;
+- planos e billing SaaS da Major Studio;
 - checkout/trial/inadimplência;
 - gateway real;
 - NFS-e real;

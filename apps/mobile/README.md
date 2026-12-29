@@ -1,4 +1,4 @@
-# Sora Studio — App Mobile (Expo)
+# Major Studio — App Mobile (Expo)
 
 App nativo iOS/Android para colaboradores, administradores e donos da clínica.
 

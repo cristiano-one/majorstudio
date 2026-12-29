@@ -5,7 +5,7 @@ import {
 } from "./public";
 import { normalizeHexColor } from "./theme";
 
-export const PWA_FALLBACK_NAME = "Sora Studio";
+export const PWA_FALLBACK_NAME = "Major Studio";
 export const PWA_DEFAULT_THEME_COLOR = "#4f46e5";
 export const PWA_DEFAULT_BACKGROUND_COLOR = "#f8fafc";
 

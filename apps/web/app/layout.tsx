@@ -7,7 +7,7 @@ import { ThemeProvider } from "@/components/theme-provider";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Sora Studio",
+  title: "Major Studio",
   description: "Painel de gestão para clínicas, salões e barbearias.",
 };
 

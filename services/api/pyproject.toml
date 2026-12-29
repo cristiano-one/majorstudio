@@ -1,7 +1,7 @@
 [project]
 name = "sora-api"
 version = "0.1.0"
-description = "Sora Studio — API FastAPI multi-tenant com arquitetura Zero-Leak (RLS + RBAC)"
+description = "Major Studio — API FastAPI multi-tenant com arquitetura Zero-Leak (RLS + RBAC)"
 readme = "README.md"
 requires-python = ">=3.12,<3.15"
 dependencies = [

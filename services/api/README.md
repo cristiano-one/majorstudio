@@ -1,6 +1,6 @@
-# Sora Studio — API (FastAPI)
+# Major Studio — API (FastAPI)
 
-Backend multi-tenant da plataforma **Sora Studio**, com arquitetura **Zero-Leak**
+Backend multi-tenant da plataforma **Major Studio**, com arquitetura **Zero-Leak**
 (Row-Level Security + RBAC em 3 níveis) e motor financeiro em `Decimal`.
 
 ## Stack

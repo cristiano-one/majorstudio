@@ -1,1 +1,1 @@
-"""Sora Studio API — pacote raiz da aplicação FastAPI."""
+"""Major Studio API — pacote raiz da aplicação FastAPI."""

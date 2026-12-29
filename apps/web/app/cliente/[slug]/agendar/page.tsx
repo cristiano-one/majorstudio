@@ -373,7 +373,7 @@ export default function ClinicGuestBookingPage() {
       <main className="public-shell" style={themeStyle}>
         <div className="public-card">
           <div className="brand">
-            <div className="brand-mark">S</div>
+            <div className="brand-mark">M</div>
             <div>
               <div className="brand-name">{context.tenant_name}</div>
               <div className="brand-tag">{t("clinic.brandTag")}</div>
@@ -534,7 +534,7 @@ export default function ClinicGuestBookingPage() {
         </Link>
 
         <div className="brand">
-          <div className="brand-mark">S</div>
+          <div className="brand-mark">M</div>
           <div>
             <div className="brand-name">{context.tenant_name}</div>
             <div className="brand-tag">{t("clinic.brandTag")}</div>

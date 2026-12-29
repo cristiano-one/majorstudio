@@ -436,9 +436,9 @@ export function AppShell({ children }: { children: ReactNode }) {
     <div className="app-shell" style={style}>
       <aside className="sidebar">
         <Link className="sidebar-brand" href="/dashboard">
-          <span className="brand-mark">S</span>
+          <span className="brand-mark">M</span>
           <span>
-            <strong>Sora Studio</strong>
+            <strong>Major Studio</strong>
             <small>{t("app.tagline")}</small>
           </span>
         </Link>

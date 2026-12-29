@@ -61,7 +61,7 @@ async def create_payment_intent(
     charge = provider.create_pix_charge(
         amount=amount,
         txid=reference,
-        description="Sinal/assinatura Sora Studio",
+        description="Sinal/assinatura Major Studio",
     )
     payment = PaymentIntent(
         tenant_id=tenant_id,

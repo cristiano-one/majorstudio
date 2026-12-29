@@ -12,7 +12,7 @@
 
 ## 1. O que já temos ou já está no MVP
 
-| Referência | Situação na Sora | Próximo passo |
+| Referência | Situação na Major Studio | Próximo passo |
 | :--- | :--- | :--- |
 | **Agendamento expresso sem senha/app** | ✅ Link mágico + página pública criam o agendamento sem login | Manter e medir conversão |
 | **WhatsApp nativo** | ✅ SORA IA construída em torno do WhatsApp | Plugar Meta Cloud API real |
@@ -28,7 +28,7 @@
 ### P0 — Comanda digital rápida
 
 O maior ganho de fluidez do Mangomint vem de fechar o atendimento em poucos
-cliques. Hoje a Sora tem agenda, financeiro e comissão, mas ainda não tem uma
+cliques. Hoje a Major Studio tem agenda, financeiro e comissão, mas ainda não tem uma
 comanda operacional única.
 
 **Implementar:**

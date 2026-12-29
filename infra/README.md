@@ -1,4 +1,4 @@
-# 🚀 Infraestrutura e Deploy — Sora
+# 🚀 Infraestrutura e Deploy — Major Studio
 
 Runbook de instalação, deploy e operação dos ambientes.
 

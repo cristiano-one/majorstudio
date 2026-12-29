@@ -11,7 +11,7 @@
 >
 > Baseado na análise do documento
 > `docs/guia-privacidade-groq-anonimizacao-python.pdf` e adaptado à arquitetura
-> multi-tenant Zero-Leak da Sora Studio.
+> multi-tenant Zero-Leak da Major Studio.
 
 ---
 
@@ -36,7 +36,7 @@ estado da arte para produção multi-tenant.
 2. **Coleta estruturada fora do prompt (melhor prática):** quando o sistema
    precisa de Nome, CPF, Telefone ou Cartão para cadastro/pagamento, o dado
    deve ir por formulário/link seguro direto para a API, sem passar pelo LLM.
-   Na Sora, o **link mágico de agendamento** (`/public/{slug}?t=...`) já segue
+   Na Major Studio, o **link mágico de agendamento** (`/public/{slug}?t=...`) já segue
    exatamente esse princípio.
 3. **Cofre temporário em Redis com TTL curto:** nunca persistir o mapa
    `[TOKEN] -> valor_real` em tabela permanente ou log.
@@ -89,9 +89,9 @@ estado da arte para produção multi-tenant.
 
 ---
 
-## 3. Como Isso se Encaixa no Cenário Atual da Sora Studio
+## 3. Como Isso se Encaixa no Cenário Atual da Major Studio
 
-Hoje a Sora possui **três pontos** que falam com modelos externos:
+Hoje a Major Studio possui **três pontos** que falam com modelos externos:
 
 1. **Atendimento WhatsApp (`services/api/app/modules/ai/llm.py`):**
    - `compose_reply()` envia `user_text` e `base_reply` para `chat_completion`.
@@ -149,7 +149,7 @@ Hoje a Sora possui **três pontos** que falam com modelos externos:
             ┌───────────────────────────┴───────────────────────────┐
             ▼                                                       ▼
 ┌───────────────────────────────┐                     ┌─────────────────────────────┐
-│ Provedor LLM (Qualquer)       │                     │ Banco / Cliente / UI Sora   │
+│ Provedor LLM (Qualquer)       │                     │ Banco / Cliente / UI Major Studio   │
 │ Só vê <<PESSOA_1>>, <<CPF_1>> │                     │ Vê dados reais com RLS/RBAC │
 └───────────────────────────────┘                     └─────────────────────────────┘
 ```

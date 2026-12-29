@@ -194,7 +194,7 @@ export default function AppearanceSettingsPage() {
               ],
             }}
           >
-            <span>Sora Studio</span>
+            <span>Major Studio</span>
             <strong>{t("appearance.previewHeading")}</strong>
             <small>{t("appearance.previewSubtitle")}</small>
           </div>

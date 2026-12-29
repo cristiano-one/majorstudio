@@ -1,4 +1,4 @@
-# Plano de Arquitetura e Implementação do MVP — Sora Studio
+# Plano de Arquitetura e Implementação do MVP — Major Studio
 
 > **Objetivo:** Plataforma SaaS para clínicas de estética, salões de beleza, barbearias e podologia, focada em **agilidade extrema via celular/WhatsApp**, **gestão financeira real (sem misturar caixa com lucro)** e **arquitetura Zero-Leak (isolamento total contra vazamento de dados)**.
 
@@ -6,7 +6,7 @@
 
 ## 1. Diagnóstico e Síntese da Pasta `docs/`
 
-A análise completa dos três documentos (`docs/ideia.md`, `docs/pesquisa_mercado.odt` e `docs/matriz_riscos_sistemas_gestao.docx`) revelou os seguintes pilares estratégicos para o **Sora**:
+A análise completa dos três documentos (`docs/ideia.md`, `docs/pesquisa_mercado.odt` e `docs/matriz_riscos_sistemas_gestao.docx`) revelou os seguintes pilares estratégicos para o **Major Studio**:
 
 ### 1.1. Dores Reais do Mercado (`pesquisa_mercado.odt` & `ideia.md`)
 1. **Dependência do WhatsApp e Falta de Tempo:** Profissionais e gestores têm notebook, mas não conseguem parar o atendimento para operar sistemas complexos. Preferem resolver tudo pelo celular.

@@ -1,5 +1,5 @@
 # ==============================================================================
-# Sora Studio — Makefile de Atalhos (Desenvolvimento, Testes e Infraestrutura)
+# Major Studio — Makefile de Atalhos (Desenvolvimento, Testes e Infraestrutura)
 # ==============================================================================
 
 .PHONY: help dev down ps logs validate-infra test test-security lint migrate backup backup-db backup-package restore test-restore whatsapp-tunnel

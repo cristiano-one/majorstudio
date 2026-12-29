@@ -66,7 +66,7 @@ async def create_tenant(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=(
                     "Cadastro público desabilitado. "
-                    "Solicite um convite à equipe Sora."
+                    "Solicite um convite à equipe Major Studio."
                 ),
             )
     try:

@@ -391,7 +391,7 @@ export function ProfileScreen({
           })}
         </Text>
         <Text style={{ color: colors.muted, fontSize: 12, marginTop: 4 }}>
-          {t("profile.version", "Sora Studio Mobile · v0.1.0")}
+          {t("profile.version", "Major Studio Mobile · v0.1.0")}
         </Text>
       </View>
 

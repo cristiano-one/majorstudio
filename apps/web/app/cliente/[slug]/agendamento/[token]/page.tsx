@@ -200,7 +200,7 @@ export default function ClinicBookingConfirmationPage() {
     <main className="public-shell" style={themeStyle}>
       <div className="public-card">
         <div className="brand">
-          <div className="brand-mark">S</div>
+          <div className="brand-mark">M</div>
           <div>
             <div className="brand-name">{booking.tenant_name}</div>
             <div className="brand-tag">{t("clinic.confirmationTag")}</div>

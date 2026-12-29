@@ -8,7 +8,7 @@
  * - cache-first somente para /_next/static/ e /icons/, apenas respostas 2xx.
  */
 
-const STATIC_CACHE = "sora-cliente-static-v2";
+const STATIC_CACHE = "major-cliente-static-v1";
 const CACHEABLE_PREFIXES = ["/_next/static/", "/icons/"];
 const TOKEN_QUERY_KEYS = new Set([
   "t",
@@ -78,7 +78,10 @@ self.addEventListener("activate", (event) => {
       await Promise.all(
         keys
           .filter(
-            (key) => key.startsWith("sora-cliente-") && key !== STATIC_CACHE,
+            (key) =>
+              (key.startsWith("sora-cliente-") ||
+                key.startsWith("major-cliente-")) &&
+              key !== STATIC_CACHE,
           )
           .map((key) => caches.delete(key)),
       );
@@ -99,7 +102,7 @@ self.addEventListener("fetch", (event) => {
           return await fetch(request);
         } catch {
           return new Response(
-            '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sora Studio</title></head><body><main style="font-family:sans-serif;padding:24px;text-align:center"><h1>Sem conexão</h1><p>Verifique sua internet e tente novamente.</p></main></body></html>',
+            '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Major Studio</title></head><body><main style="font-family:sans-serif;padding:24px;text-align:center"><h1>Sem conexão</h1><p>Verifique sua internet e tente novamente.</p></main></body></html>',
             {
               status: 503,
               headers: { "Content-Type": "text/html; charset=utf-8" },

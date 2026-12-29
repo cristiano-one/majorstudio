@@ -27,7 +27,7 @@ x-common: &common
 x-api-env: &api-env
   TZ: UTC
   DEFAULT_TENANT_TIMEZONE: ${DEFAULT_TENANT_TIMEZONE:-America/Sao_Paulo}
-  APP_NAME: ${APP_NAME:-Sora Studio}
+  APP_NAME: ${APP_NAME:-Major Studio}
   APP_ENV: ${APP_ENV:-production}
   APP_DEBUG: "false"
   LOG_LEVEL: ${LOG_LEVEL:-INFO}
