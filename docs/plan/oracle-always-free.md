@@ -78,7 +78,7 @@ liberação do WhatsApp.
 sudo ./infra/scripts/bootstrap-server.sh \
   --domain SEU_DOMINIO \
   --email SEU_EMAIL \
-  --repo git@github.com:cristiano-one/major-studio.git
+  --repo git@github.com:cristiano-one/majorstudio.git
 ```
 
 O bootstrap instala Docker/Compose, UFW/fail2ban, swap, `restic`/`rclone`,

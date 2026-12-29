@@ -69,7 +69,7 @@ sudo -i /opt/major-studio/infra/scripts/test-restore.sh
    Docker). Não aponte o DNS ainda.
 2. Rodar o bootstrap no novo servidor com o domínio atual:
    ```bash
-   sudo ./infra/scripts/bootstrap-server.sh --domain SEU_DOMINIO --email SEU_EMAIL --repo git@github.com:cristiano-one/major-studio.git
+   sudo ./infra/scripts/bootstrap-server.sh --domain SEU_DOMINIO --email SEU_EMAIL --repo git@github.com:cristiano-one/majorstudio.git
    ```
 3. **Restaurar os segredos antes do primeiro deploy**:
    - copie `/opt/major-studio/.env` do servidor antigo (via transferência segura) para
