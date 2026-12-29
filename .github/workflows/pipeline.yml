@@ -284,7 +284,9 @@ jobs:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
         with:
-          version: 9
+          # apps/mobile/pnpm-workspace.yaml usa minimumReleaseAgeExclude (pnpm >= 10);
+          # pnpm 9 falha com "packages field missing or empty".
+          version: 12
       - uses: actions/setup-node@v7
         with:
           # Expo 58 / React Native 0.88 / Vitest 5 exigem Node >= 22.12.
