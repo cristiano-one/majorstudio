@@ -1,1 +1,1 @@
-"""Testes da API Sora Studio."""
+"""Testes da API Major Studio."""

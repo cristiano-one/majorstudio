@@ -1,4 +1,4 @@
-# Sora Studio — Web (Next.js)
+# Major Studio — Web (Next.js)
 
 Slice vertical mínimo do painel: **login real** (JWT + Redis) e **dashboard**
 com os dados do usuário autenticado.

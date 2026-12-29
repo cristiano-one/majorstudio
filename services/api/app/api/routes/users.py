@@ -147,7 +147,7 @@ async def invite_user_endpoint(
     )
     send_email(
         to=user.email,
-        subject="Convite para a Sora Studio",
+        subject="Convite para a Major Studio",
         body=(
             f"Olá, {user.full_name}.\n\n"
             f"Você foi convidado para a equipe. Defina sua senha em:\n"

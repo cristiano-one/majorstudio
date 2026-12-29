@@ -20,7 +20,7 @@ export const ptBR: Record<string, string> = {
   "landing.hero.titleLine1": "Menos cliques.",
   "landing.hero.titleLine2": "Mais atendimentos.",
   "landing.hero.description":
-    "A Sora Studio reúne agenda inteligente, SORA IA no WhatsApp, comissões, prontuário e financeiro real em uma plataforma leve — feita para clínicas, salões, barbearias e podologia.",
+    "A Major Studio reúne agenda inteligente, SORA IA no WhatsApp, comissões, prontuário e financeiro real em uma plataforma leve — feita para clínicas, salões, barbearias e podologia.",
   "landing.hero.createAccount": "Criar minha conta",
   "landing.hero.seeFeatures": "Ver recursos",
   "landing.hero.trustNoApp": "✓ Agendamento sem app",
@@ -174,7 +174,7 @@ export const ptBR: Record<string, string> = {
   "landing.pricing.network.cta": "Falar com a equipe",
   "landing.faq.eyebrow": "Dúvidas",
   "landing.faq.title": "Perguntas frequentes",
-  "landing.faq.q1": "A Sora serve para clínica, salão e barbearia?",
+  "landing.faq.q1": "A Major Studio serve para clínica, salão e barbearia?",
   "landing.faq.a1":
     "Sim. Ao criar a conta você escolhe o perfil do negócio. Prontuário aparece apenas em clínicas, estética e podologia; salões e barbearias mantêm agenda, comissões, estoque e financeiro.",
   "landing.faq.q2": "O cliente precisa instalar aplicativo?",
@@ -195,7 +195,7 @@ export const ptBR: Record<string, string> = {
   "landing.footer.tagline": "Gestão para beleza e saúde.",
   "landing.footer.createAccount": "Criar conta",
   "landing.footer.copyright":
-    "© 2026 Sora Studio. Todos os direitos reservados.",
+    "© 2026 Major Studio. Todos os direitos reservados.",
 
   // Signup
   "signup.brandTag": "Criar minha conta",
@@ -436,20 +436,20 @@ export const ptBR: Record<string, string> = {
     "No iPhone: toque em Compartilhar e depois em Adicionar à Tela de Início.",
   "pwa.bookingTitle": "Acompanhe seu agendamento na tela inicial",
   "pwa.bookingDescription":
-    "Adicione o atalho do Sora para abrir seu horário, confirmar presença e acompanhar as informações do atendimento.",
+    "Adicione o atalho do Major Studio para abrir seu horário, confirmar presença e acompanhar as informações do atendimento.",
   "pwa.bookingButton": "Adicionar à tela inicial",
   "pwa.genericHint":
     "Abra o menu do navegador e escolha “Instalar app” ou “Adicionar à tela inicial”.",
   "pwa.dismiss": "Agora não",
-  "clinic.installGateTitle": "Adicionar o Sora à tela inicial?",
+  "clinic.installGateTitle": "Adicionar o Major Studio à tela inicial?",
   "clinic.installGateDescription":
-    "Para acompanhar seu agendamento e confirmar presença mais rápido, adicione o atalho do Sora à tela inicial. Você também pode continuar sem adicionar.",
+    "Para acompanhar seu agendamento e confirmar presença mais rápido, adicione o atalho do Major Studio à tela inicial. Você também pode continuar sem adicionar.",
   "clinic.installGateAddAndContinue":
     "Adicionar à tela inicial e continuar",
   "clinic.installGateSkip": "Continuar sem adicionar",
   "clinic.installGateContinueBooking": "Continuar para o agendamento",
   "clinic.installGateIosSteps":
-    "No iPhone: toque em Compartilhar, escolha “Adicionar à Tela de Início” e depois abra o ícone do Sora. Você pode continuar o agendamento agora.",
+    "No iPhone: toque em Compartilhar, escolha “Adicionar à Tela de Início” e depois abra o ícone do Major Studio. Você pode continuar o agendamento agora.",
 };
 
 export const enUS: Record<string, string> = {
@@ -475,7 +475,7 @@ export const enUS: Record<string, string> = {
   "landing.hero.titleLine1": "Fewer clicks.",
   "landing.hero.titleLine2": "More appointments.",
   "landing.hero.description":
-    "Sora Studio brings together a smart schedule, SORA AI on WhatsApp, commissions, medical records and real finance in one lightweight platform — made for clinics, salons, barbershops and podiatry.",
+    "Major Studio brings together a smart schedule, SORA AI on WhatsApp, commissions, medical records and real finance in one lightweight platform — made for clinics, salons, barbershops and podiatry.",
   "landing.hero.createAccount": "Create my account",
   "landing.hero.seeFeatures": "See features",
   "landing.hero.trustNoApp": "✓ Booking without an app",
@@ -630,7 +630,7 @@ export const enUS: Record<string, string> = {
   "landing.pricing.network.cta": "Talk to the team",
   "landing.faq.eyebrow": "Questions",
   "landing.faq.title": "Frequently asked questions",
-  "landing.faq.q1": "Does Sora work for clinics, salons and barbershops?",
+  "landing.faq.q1": "Does Major Studio work for clinics, salons and barbershops?",
   "landing.faq.a1":
     "Yes. When you create your account you choose the business profile. Medical records appear only in clinics, aesthetics and podiatry; salons and barbershops keep schedule, commissions, stock and finance.",
   "landing.faq.q2": "Does the client need to install an app?",
@@ -651,7 +651,7 @@ export const enUS: Record<string, string> = {
   "landing.footer.tagline": "Management for beauty and health.",
   "landing.footer.createAccount": "Create account",
   "landing.footer.copyright":
-    "© 2026 Sora Studio. All rights reserved.",
+    "© 2026 Major Studio. All rights reserved.",
 
   // Sign-up
   "signup.brandTag": "Create my account",
@@ -887,19 +887,19 @@ export const enUS: Record<string, string> = {
   "pwa.iosHint": "On iPhone: tap Share and then Add to Home Screen.",
   "pwa.bookingTitle": "Track your appointment from your home screen",
   "pwa.bookingDescription":
-    "Add the Sora shortcut to open your appointment, confirm attendance and follow service updates.",
+    "Add the Major Studio shortcut to open your appointment, confirm attendance and follow service updates.",
   "pwa.bookingButton": "Add to home screen",
   "pwa.genericHint":
     "Open the browser menu and choose “Install app” or “Add to Home screen”.",
   "pwa.dismiss": "Not now",
-  "clinic.installGateTitle": "Add Sora to your home screen?",
+  "clinic.installGateTitle": "Add Major Studio to your home screen?",
   "clinic.installGateDescription":
-    "To track your appointment and confirm attendance faster, add the Sora shortcut to your home screen. You can also continue without adding.",
+    "To track your appointment and confirm attendance faster, add the Major Studio shortcut to your home screen. You can also continue without adding.",
   "clinic.installGateAddAndContinue": "Add to home screen and continue",
   "clinic.installGateSkip": "Continue without adding",
   "clinic.installGateContinueBooking": "Continue to booking",
   "clinic.installGateIosSteps":
-    "On iPhone: tap Share, choose “Add to Home Screen”, then open the Sora icon. You can continue booking now.",
+    "On iPhone: tap Share, choose “Add to Home Screen”, then open the Major Studio icon. You can continue booking now.",
 };
 
 export const esES: Record<string, string> = {
@@ -925,7 +925,7 @@ export const esES: Record<string, string> = {
   "landing.hero.titleLine1": "Menos clics.",
   "landing.hero.titleLine2": "Más atenciones.",
   "landing.hero.description":
-    "Sora Studio reúne agenda inteligente, SORA IA en WhatsApp, comisiones, historial clínico y finanzas reales en una plataforma ligera — hecha para clínicas, salones, barberías y podología.",
+    "Major Studio reúne agenda inteligente, SORA IA en WhatsApp, comisiones, historial clínico y finanzas reales en una plataforma ligera — hecha para clínicas, salones, barberías y podología.",
   "landing.hero.createAccount": "Crear mi cuenta",
   "landing.hero.seeFeatures": "Ver recursos",
   "landing.hero.trustNoApp": "✓ Reserva sin app",
@@ -1089,7 +1089,7 @@ export const esES: Record<string, string> = {
   "landing.pricing.network.cta": "Hablar con el equipo",
   "landing.faq.eyebrow": "Dudas",
   "landing.faq.title": "Preguntas frecuentes",
-  "landing.faq.q1": "¿Sora sirve para clínica, salón y barbería?",
+  "landing.faq.q1": "¿Major Studio sirve para clínica, salón y barbería?",
   "landing.faq.a1":
     "Sí. Al crear la cuenta usted elige el perfil del negocio. El historial clínico aparece solo en clínicas, estética y podología; salones y barberías mantienen agenda, comisiones, inventario y finanzas.",
   "landing.faq.q2": "¿El cliente necesita instalar una aplicación?",
@@ -1110,7 +1110,7 @@ export const esES: Record<string, string> = {
   "landing.footer.tagline": "Gestión para belleza y salud.",
   "landing.footer.createAccount": "Crear cuenta",
   "landing.footer.copyright":
-    "© 2026 Sora Studio. Todos los derechos reservados.",
+    "© 2026 Major Studio. Todos los derechos reservados.",
 
   // Registro
   "signup.brandTag": "Crear mi cuenta",
@@ -1349,18 +1349,18 @@ export const esES: Record<string, string> = {
     "En iPhone: toque Compartir y luego Añadir a pantalla de inicio.",
   "pwa.bookingTitle": "Siga su cita desde la pantalla de inicio",
   "pwa.bookingDescription":
-    "Agregue el acceso directo de Sora para abrir su horario, confirmar asistencia y seguir la información de la atención.",
+    "Agregue el acceso directo de Major Studio para abrir su horario, confirmar asistencia y seguir la información de la atención.",
   "pwa.bookingButton": "Añadir a pantalla de inicio",
   "pwa.genericHint":
     "Abra el menú del navegador y elija “Instalar app” o “Añadir a pantalla de inicio”.",
   "pwa.dismiss": "Ahora no",
-  "clinic.installGateTitle": "¿Añadir Sora a la pantalla de inicio?",
+  "clinic.installGateTitle": "¿Añadir Major Studio a la pantalla de inicio?",
   "clinic.installGateDescription":
-    "Para seguir su cita y confirmar asistencia más rápido, añada el acceso directo de Sora a la pantalla de inicio. También puede continuar sin añadir.",
+    "Para seguir su cita y confirmar asistencia más rápido, añada el acceso directo de Major Studio a la pantalla de inicio. También puede continuar sin añadir.",
   "clinic.installGateAddAndContinue":
     "Añadir a pantalla de inicio y continuar",
   "clinic.installGateSkip": "Continuar sin añadir",
   "clinic.installGateContinueBooking": "Continuar a la reserva",
   "clinic.installGateIosSteps":
-    "En iPhone: toque Compartir, elija “Añadir a pantalla de inicio” y luego abra el ícono de Sora. Puede continuar la reserva ahora.",
+    "En iPhone: toque Compartir, elija “Añadir a pantalla de inicio” y luego abra el ícono de Major Studio. Puede continuar la reserva ahora.",
 };

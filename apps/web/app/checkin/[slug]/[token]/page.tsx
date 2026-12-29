@@ -99,7 +99,7 @@ export default function CheckinPage() {
     <main className="public-shell">
       <div className="public-card public-card-narrow checkin-card">
         <div className="brand">
-          <div className="brand-mark">S</div>
+          <div className="brand-mark">M</div>
           <div>
             <div className="brand-name">{data.tenant_name}</div>
             <div className="brand-tag">{t("checkin.brandTag")}</div>

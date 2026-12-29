@@ -55,8 +55,8 @@ describe("manifest PWA por clínica", () => {
       locale: "xx",
     });
 
-    expect(manifest.name).toBe("Sora Studio");
-    expect(manifest.short_name).toBe("Sora Studio");
+    expect(manifest.name).toBe("Major Studio");
+    expect(manifest.short_name).toBe("Major Studio");
     expect(manifest.start_url).toBe("/cliente/sora-studio");
     expect(manifest.scope).toBe("/cliente/");
     expect(manifest.theme_color).toBe("#4f46e5");

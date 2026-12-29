@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# Sora Studio — Inicialização PostgreSQL 16 (Extensões + Role Zero-Leak RLS)
+# Major Studio — Inicialização PostgreSQL 16 (Extensões + Role Zero-Leak RLS)
 # ==============================================================================
 # Executado automaticamente pelo entrypoint oficial do postgres na criação do
 # cluster (/docker-entrypoint-initdb.d/01-init-rls-roles.sh).
@@ -29,7 +29,7 @@ psql -v ON_ERROR_STOP=1 \
   -v app_password="$APP_PASSWORD" \
   -v db_name="$POSTGRES_DB" \
   -v owner_user="$POSTGRES_USER" <<'EOSQL'
--- 1. Extensões obrigatórias do Sora Studio:
+-- 1. Extensões obrigatórias do Major Studio:
 --    - uuid-ossp / pgcrypto: geração de UUIDs e criptografia
 --    - btree_gist: constraint EXCLUDE USING gist (anti-double-booking na agenda)
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";

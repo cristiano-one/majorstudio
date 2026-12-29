@@ -623,9 +623,9 @@ export default function PublicBookingPage() {
       <main className="public-shell">
         <div className="public-card public-card-narrow">
           <div className="brand">
-            <div className="brand-mark">S</div>
+            <div className="brand-mark">M</div>
             <div>
-              <div className="brand-name">Sora Studio</div>
+              <div className="brand-name">Major Studio</div>
               <div className="brand-tag">{t("public.brandTag")}</div>
             </div>
           </div>
@@ -651,9 +651,9 @@ export default function PublicBookingPage() {
       <main className="public-shell">
         <div className="public-card public-card-narrow">
           <div className="brand">
-            <div className="brand-mark">S</div>
+            <div className="brand-mark">M</div>
             <div>
-              <div className="brand-name">Sora Studio</div>
+              <div className="brand-name">Major Studio</div>
               <div className="brand-tag">{t("public.brandTag")}</div>
             </div>
           </div>
@@ -672,7 +672,7 @@ export default function PublicBookingPage() {
       <main className="public-shell" style={themeStyle}>
         <div className="public-card">
           <div className="brand">
-            <div className="brand-mark">S</div>
+            <div className="brand-mark">M</div>
             <div>
               <div className="brand-name">{context.tenant_name}</div>
               <div className="brand-tag">{t("public.paymentTag")}</div>
@@ -768,9 +768,9 @@ export default function PublicBookingPage() {
       <main className="public-shell" style={themeStyle}>
         <div className="public-card">
           <div className="brand">
-            <div className="brand-mark">S</div>
+            <div className="brand-mark">M</div>
             <div>
-              <div className="brand-name">Sora Studio</div>
+              <div className="brand-name">Major Studio</div>
               <div className="brand-tag">{context.tenant_name}</div>
             </div>
           </div>
@@ -854,7 +854,7 @@ export default function PublicBookingPage() {
     <main className="public-shell" style={themeStyle}>
       <div className="public-card">
         <div className="brand">
-          <div className="brand-mark">S</div>
+          <div className="brand-mark">M</div>
           <div>
             <div className="brand-name">{context.tenant_name}</div>
             <div className="brand-tag">{t("public.brandTag")}</div>

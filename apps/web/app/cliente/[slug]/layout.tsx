@@ -15,14 +15,14 @@ export async function generateMetadata({
   const normalized = normalizeClinicSlug(slug) ?? slug.trim().toLowerCase();
   return {
     title: {
-      default: "Sora Studio",
-      template: "%s · Sora Studio",
+      default: "Major Studio",
+      template: "%s · Major Studio",
     },
-    applicationName: "Sora Studio",
+    applicationName: "Major Studio",
     manifest: clinicManifestPath(normalized),
     appleWebApp: {
       capable: true,
-      title: "Sora Studio",
+      title: "Major Studio",
       statusBarStyle: "default",
     },
     icons: {

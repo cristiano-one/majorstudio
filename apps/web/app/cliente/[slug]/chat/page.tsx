@@ -389,7 +389,7 @@ export default function ClinicPublicChatPage() {
       <main className="public-shell clinic-home-shell" style={themeStyle}>
         <div className="public-card public-card-narrow clinic-status-card">
           <div className="brand">
-            <div className="brand-mark">S</div>
+            <div className="brand-mark">M</div>
             <div>
               <div className="brand-name">{info.tenant_name}</div>
               <div className="brand-tag">{t("clinic.chatTitle")}</div>
@@ -416,7 +416,7 @@ export default function ClinicPublicChatPage() {
       <div className="public-card chat-card">
         <div className="chat-head">
           <div className="brand">
-            <div className="brand-mark">S</div>
+            <div className="brand-mark">M</div>
             <div>
               <div className="brand-name">{info.tenant_name}</div>
               <div className="brand-tag">{t("clinic.brandTag")}</div>

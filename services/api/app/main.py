@@ -1,4 +1,4 @@
-"""Ponto de entrada da aplicação FastAPI da Sora Studio."""
+"""Ponto de entrada da aplicação FastAPI da Major Studio."""
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager

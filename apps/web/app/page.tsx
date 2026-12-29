@@ -144,9 +144,9 @@ export default function LandingPage() {
     <main className="landing">
       <header className="landing-nav">
         <Link className="landing-brand" href="/">
-          <span className="brand-mark">S</span>
+          <span className="brand-mark">M</span>
           <span>
-            <strong>Sora Studio</strong>
+            <strong>Major Studio</strong>
             <small>{t("landing.brand.tagline")}</small>
           </span>
         </Link>
@@ -203,7 +203,7 @@ export default function LandingPage() {
             </div>
             <div className="mock-body">
               <div className="mock-side">
-                <div className="mock-brand">S</div>
+                <div className="mock-brand">M</div>
                 <span />
                 <span />
                 <span />
@@ -516,7 +516,7 @@ export default function LandingPage() {
 
       <footer className="landing-footer">
         <div>
-          <strong>Sora Studio</strong>
+          <strong>Major Studio</strong>
           <span>{t("landing.footer.tagline")}</span>
         </div>
         <div className="landing-footer-links">

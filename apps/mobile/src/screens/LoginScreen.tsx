@@ -61,9 +61,9 @@ export function LoginScreen({
               marginBottom: 14,
             }}
           >
-            <Text style={{ color: colors.onPrimary, fontSize: 24, fontWeight: "700" }}>S</Text>
+            <Text style={{ color: colors.onPrimary, fontSize: 24, fontWeight: "700" }}>M</Text>
           </View>
-          <Text style={ui.title}>Sora Studio</Text>
+          <Text style={ui.title}>Major Studio</Text>
           <Text style={ui.subtitle}>{t("login.tagline")}</Text>
         </View>
 

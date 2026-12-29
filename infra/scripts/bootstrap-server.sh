@@ -303,7 +303,7 @@ MIGRATION_DATABASE_URL=postgresql+asyncpg://$PG_USER:$PG_PASS@postgres:5432/$PG_
 REDIS_PASSWORD=$REDIS_PASS
 REDIS_URL=redis://:$REDIS_PASS@redis:6379/0
 
-APP_NAME=Sora Studio
+APP_NAME=Major Studio
 APP_ENV=production
 APP_DEBUG=false
 LOG_LEVEL=INFO

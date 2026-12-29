@@ -39,7 +39,7 @@ def build_pix_payload(
     txid: str,
 ) -> str:
     """Monta um BR Code estático com valor e txid."""
-    name = _sanitize(merchant_name, 25) or "SORA STUDIO"
+    name = _sanitize(merchant_name, 25) or "MAJOR STUDIO"
     city = _sanitize(merchant_city, 15) or "SAO PAULO"
     reference = re.sub(r"[^A-Za-z0-9]", "", txid)[:25] or "***"
     merchant_account = _emv("00", "BR.GOV.BCB.PIX") + _emv("01", key)

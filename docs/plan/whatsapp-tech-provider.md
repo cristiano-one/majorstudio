@@ -1,7 +1,7 @@
 # WhatsApp real — Tech Provider (Embedded Signup)
 
 > Modelo escolhido: **Tech Provider**. Cada clínica conecta a própria conta
-> WhatsApp Business e cadastra o próprio cartão na Meta. A Sora não intermedeia
+> WhatsApp Business e cadastra o próprio cartão na Meta. A Major Studio não intermedeia
 > custos de mensagem nem concentra um número único, evitando que o bloqueio de
 > uma clínica afete as demais.
 
@@ -171,7 +171,7 @@ a Meta.
 
 1. No App Dashboard, abra **WhatsApp > Quickstart > Access Partner Tools**.
 2. Clique em **Claim sandbox account**.
-3. Entre no Embedded Signup da Sora com o **mesmo desenvolvedor** que reivindicou
+3. Entre no Embedded Signup da Major Studio com o **mesmo desenvolvedor** que reivindicou
    o sandbox.
 4. Selecione os ativos do sandbox e conclua.
 5. O sandbox permite enviar para até 5 destinatários verificados; ele expira em
@@ -350,7 +350,7 @@ gera todos os segredos aleatórios):
       também despausar automação, pois são preferências separadas).
 - [ ] Monitorar no WhatsApp Manager: qualidade do número, limites de
       mensageria, templates rejeitados e status de pagamento.
-- [ ] Monitorar na Sora: logs do `api`/`worker`, fila `tenant:*:queue:*` e
+- [ ] Monitorar na Major Studio: logs do `api`/`worker`, fila `tenant:*:queue:*` e
       dead-letter `tenant:*:queue:*:dead`, erros de webhook, `quality_rating` da
       conexão.
 - [ ] Rotacionar tokens conforme expiração (Embedded Signup com expiração de
@@ -388,7 +388,7 @@ desligada (ou `APP_ENV=production`), a rota retorna `403` e a seção não apare
 O webhook e o envio usam o mesmo caminho da conexão real.
 
 Passos: adicione e verifique seu celular como destinatário de teste na Meta,
-conecte o número de teste na Sora, envie um “Oi” do celular para o número de
+conecte o número de teste na Major Studio, envie um “Oi” do celular para o número de
 teste e acompanhe a resposta em `/sora-ia`. Limitações: o número de teste envia
 apenas para destinatários verificados e o token temporário expira (renove ou
 use token de usuário do sistema); essa conexão não substitui o Embedded Signup

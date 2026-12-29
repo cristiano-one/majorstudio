@@ -1,6 +1,6 @@
-# Troca de servidor / DNS — Sora Studio
+# Troca de servidor / DNS — Major Studio
 
-Guia para mover o Sora de uma VPS para outra com o mínimo de indisponibilidade
+Guia para mover o Major Studio de uma VPS para outra com o mínimo de indisponibilidade
 e **sem perder dados criptografados**.
 
 ## 1. Conceito: o que o docker-compose faz e o que ele NÃO faz

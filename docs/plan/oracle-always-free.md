@@ -1,6 +1,6 @@
-# Oracle Cloud Always Free — Deploy do Sora Studio
+# Oracle Cloud Always Free — Deploy do Major Studio
 
-Guia prático para validar o Sora em uma instância **Always Free** da Oracle
+Guia prático para validar o Major Studio em uma instância **Always Free** da Oracle
 Cloud (OCI), com foco em arquitetura ARM, firewall, DNS/TLS, backup e
 liberação do WhatsApp.
 
