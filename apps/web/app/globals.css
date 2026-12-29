@@ -2448,6 +2448,8 @@ h1 {
     radial-gradient(ellipse 60% 420px at 50% -80px, rgba(129, 140, 248, 0.2), transparent 70%),
     linear-gradient(180deg, var(--surface-soft) 0%, var(--surface) 38%, var(--surface-soft) 100%);
   color: var(--text);
+  --landing-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --landing-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 .landing-nav {
@@ -2496,14 +2498,37 @@ h1 {
 }
 
 .landing-links a {
+  position: relative;
   color: var(--text-medium);
   font-size: 12px;
   font-weight: 600;
   text-decoration: none;
+  transition: color 0.2s ease;
 }
 
-.landing-links a:hover {
+.landing-links a::after {
+  position: absolute;
+  right: 0;
+  bottom: -6px;
+  left: 0;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--primary);
+  content: "";
+  transform: scaleX(0);
+  transform-origin: right center;
+  transition: transform 0.28s var(--landing-ease-out);
+}
+
+.landing-links a:hover,
+.landing-links a:focus-visible {
   color: var(--primary-text);
+}
+
+.landing-links a:hover::after,
+.landing-links a:focus-visible::after {
+  transform: scaleX(1);
+  transform-origin: left center;
 }
 
 .landing-nav-actions {
@@ -2574,15 +2599,26 @@ h1 {
 .landing-hero-visual {
   position: relative;
   min-height: 470px;
+  isolation: isolate;
+  --tilt-x: 0;
+  --tilt-y: 0;
 }
 
 .mock-window {
+  position: relative;
+  z-index: 1;
   overflow: hidden;
   border: 1px solid var(--border-glass);
   border-radius: 24px;
   background: var(--surface);
   box-shadow: 0 40px 100px rgba(49, 46, 129, 0.18);
-  transform: rotate(-1.4deg);
+  transform: perspective(1200px)
+    rotateY(calc(var(--tilt-x, 0) * 3.5deg))
+    rotateX(calc(var(--tilt-y, 0) * -3.5deg)) rotate(-1.4deg);
+  transform-origin: 50% 60%;
+  transition: transform 0.45s var(--landing-ease-out);
+  will-change: transform;
+  animation: landingVisualIn 1.05s 0.16s var(--landing-ease-out) both;
 }
 
 .mock-topbar {
@@ -2796,6 +2832,7 @@ h1 {
 
 .landing-floating-card {
   position: absolute;
+  z-index: 2;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -2804,11 +2841,18 @@ h1 {
   border-radius: 14px;
   background: var(--surface-glass);
   box-shadow: 0 16px 40px rgba(49, 46, 129, 0.14);
+  transform: translate3d(
+    calc(var(--tilt-x, 0) * -10px),
+    calc(var(--tilt-y, 0) * -8px),
+    0
+  );
+  transition: transform 0.45s var(--landing-ease-out);
 }
 
 .landing-floating-ai {
   right: -12px;
   bottom: 58px;
+  animation: landingCardAiIn 0.85s 0.68s var(--landing-ease-out) both;
 }
 
 .landing-ai-dot {
@@ -2848,6 +2892,7 @@ h1 {
   left: -18px;
   gap: 1px;
   align-items: flex-start;
+  animation: landingCardSaleIn 0.85s 0.56s var(--landing-ease-out) both;
 }
 
 .landing-floating-sale small {
@@ -2929,6 +2974,16 @@ h1 {
   border: 1px solid var(--border-soft);
   border-radius: 28px;
   background: var(--surface-glass-soft);
+  transition:
+    border-color 0.3s ease,
+    box-shadow 0.3s ease,
+    transform 0.3s var(--landing-ease-out);
+}
+
+.landing-feature:hover {
+  border-color: var(--primary-border);
+  box-shadow: 0 30px 70px -42px rgba(79, 70, 229, 0.45);
+  transform: translateY(-3px);
 }
 
 .landing-feature-reverse {
@@ -3239,13 +3294,15 @@ h1 {
   border-radius: 20px;
   background: var(--surface);
   transition:
-    transform 0.18s ease,
-    box-shadow 0.18s ease;
+    transform 0.22s var(--landing-ease-out),
+    box-shadow 0.22s ease,
+    border-color 0.22s ease;
 }
 
 .landing-segment-card:hover {
+  border-color: var(--primary-border);
   transform: translateY(-3px);
-  box-shadow: 0 20px 40px rgba(49, 46, 129, 0.09);
+  box-shadow: 0 22px 44px -20px rgba(79, 70, 229, 0.28);
 }
 
 .landing-segment-icon {
@@ -3257,6 +3314,11 @@ h1 {
   background: var(--primary-soft);
   color: var(--primary-text);
   font-size: 17px;
+  transition: transform 0.28s var(--landing-ease-spring);
+}
+
+.landing-segment-card:hover .landing-segment-icon {
+  transform: scale(1.06) rotate(-2deg);
 }
 
 .landing-segment-card h3 {
@@ -3286,6 +3348,16 @@ h1 {
   border: 1px solid var(--border-soft);
   border-radius: 20px;
   background: var(--surface);
+  transition:
+    border-color 0.25s ease,
+    box-shadow 0.25s ease,
+    transform 0.25s var(--landing-ease-out);
+}
+
+.landing-steps article:hover {
+  border-color: var(--primary-border);
+  box-shadow: 0 22px 44px -26px rgba(79, 70, 229, 0.32);
+  transform: translateY(-2px);
 }
 
 .landing-steps span {
@@ -3327,6 +3399,16 @@ h1 {
   border: 1px solid var(--border-soft);
   border-radius: 22px;
   background: var(--surface);
+  transition:
+    border-color 0.25s ease,
+    box-shadow 0.25s ease,
+    transform 0.25s var(--landing-ease-out);
+}
+
+.landing-price-card:hover {
+  border-color: var(--primary-border);
+  box-shadow: 0 24px 55px -28px rgba(79, 70, 229, 0.35);
+  transform: translateY(-3px);
 }
 
 .landing-price-card > span {
@@ -3555,6 +3637,425 @@ h1 {
 
   .landing-footer {
     grid-template-columns: 1fr;
+  }
+}
+
+/* Landing — movimento e microinterações */
+.landing-scroll-progress {
+  position: fixed;
+  z-index: 60;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 3px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.landing-scroll-progress > span {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, var(--primary), var(--violet), #ec4899);
+  box-shadow: 0 0 14px rgba(129, 140, 248, 0.65);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 0.1s linear;
+}
+
+.landing-hero-aura {
+  position: absolute;
+  z-index: 0;
+  inset: 8% 0 2%;
+  border-radius: 999px;
+  background:
+    radial-gradient(circle at 30% 30%, rgba(129, 140, 248, 0.36), transparent 55%),
+    radial-gradient(circle at 78% 68%, rgba(236, 72, 153, 0.2), transparent 55%),
+    radial-gradient(circle at 60% 15%, rgba(56, 189, 248, 0.16), transparent 50%);
+  filter: blur(42px);
+  opacity: 0;
+  pointer-events: none;
+  animation: landingAuraIn 1.4s 0.05s var(--landing-ease-out) both;
+}
+
+.landing-hero-eyebrow {
+  animation: landingFadeUp 0.7s 0.04s var(--landing-ease-out) both;
+}
+
+.landing-title-line {
+  display: block;
+}
+
+.landing-title-line > span {
+  display: inline-block;
+}
+
+.landing-title-line-1 > span {
+  animation: landingTitleIn 0.95s 0.1s var(--landing-ease-out) both;
+}
+
+.landing-title-line-2 > span {
+  animation: landingTitleIn 0.95s 0.22s var(--landing-ease-out) both;
+}
+
+.landing-hero-description {
+  animation: landingFadeUp 0.8s 0.38s var(--landing-ease-out) both;
+}
+
+.landing-hero .landing-hero-actions {
+  animation: landingFadeUp 0.8s 0.48s var(--landing-ease-out) both;
+}
+
+.landing-hero .landing-trust {
+  animation: landingFadeUp 0.8s 0.6s var(--landing-ease-out) both;
+}
+
+.landing-hero .mock-stats > div {
+  animation: landingStatIn 0.6s var(--landing-ease-out) both;
+}
+
+.landing-hero .mock-stats > div:nth-child(1) {
+  animation-delay: 0.48s;
+}
+
+.landing-hero .mock-stats > div:nth-child(2) {
+  animation-delay: 0.56s;
+}
+
+.landing-hero .mock-stats > div:nth-child(3) {
+  animation-delay: 0.64s;
+}
+
+.landing-hero .mock-event {
+  transform-origin: left bottom;
+  animation: landingEventIn 0.55s var(--landing-ease-spring) both;
+}
+
+.landing-hero .mock-event-lilac {
+  animation-delay: 0.78s;
+}
+
+.landing-hero .mock-event-pink {
+  animation-delay: 0.9s;
+}
+
+.landing-hero .mock-event-blue {
+  animation-delay: 1.02s;
+}
+
+.landing [data-reveal] {
+  transition:
+    opacity 0.75s var(--landing-ease-out),
+    translate 0.75s var(--landing-ease-out),
+    scale 0.75s var(--landing-ease-out);
+  transition-delay: var(--reveal-delay, 0ms);
+}
+
+.landing [data-reveal].reveal-pending {
+  opacity: 0;
+  translate: 0 28px;
+}
+
+.landing [data-reveal="fade"].reveal-pending {
+  translate: none;
+}
+
+.landing [data-reveal="left"].reveal-pending {
+  translate: -38px 0;
+}
+
+.landing [data-reveal="right"].reveal-pending {
+  translate: 38px 0;
+}
+
+.landing [data-reveal="scale"].reveal-pending {
+  opacity: 0;
+  translate: 0 14px;
+  scale: 0.96;
+}
+
+/* Sequências dos demos dentro dos módulos */
+.landing-feature.reveal-inview .mock-mini-row,
+.landing-feature.reveal-inview .mock-finance-row {
+  animation: landingRowIn 0.55s var(--landing-ease-out) both;
+}
+
+.landing-feature.reveal-inview .mock-mini-row:nth-child(3),
+.landing-feature.reveal-inview .mock-finance-row:nth-child(3) {
+  animation-delay: 0.1s;
+}
+
+.landing-feature.reveal-inview .mock-mini-row:nth-child(4),
+.landing-feature.reveal-inview .mock-finance-row:nth-child(4) {
+  animation-delay: 0.2s;
+}
+
+.landing-feature.reveal-inview .mock-finance-row:nth-child(5) {
+  animation-delay: 0.3s;
+}
+
+.landing-feature.reveal-inview .mock-chat .mock-bubble {
+  animation: landingBubbleIn 0.52s var(--landing-ease-out) both;
+}
+
+.landing-feature.reveal-inview .mock-chat .mock-bubble:nth-child(3) {
+  animation-delay: 0.1s;
+}
+
+.landing-feature.reveal-inview .mock-chat .mock-bubble:nth-child(4) {
+  animation-delay: 0.2s;
+}
+
+.landing-feature.reveal-inview .mock-chat .mock-bubble:nth-child(5) {
+  animation-delay: 0.3s;
+}
+
+.landing-feature.reveal-inview .mock-record > p {
+  animation: landingRowIn 0.55s 0.08s var(--landing-ease-out) both;
+}
+
+.landing-feature.reveal-inview .mock-record-tags span {
+  animation: landingPopIn 0.42s var(--landing-ease-spring) both;
+}
+
+.landing-feature.reveal-inview .mock-record-tags span:nth-child(2) {
+  animation-delay: 0.08s;
+}
+
+.landing-feature.reveal-inview .mock-record-tags span:nth-child(3) {
+  animation-delay: 0.16s;
+}
+
+/* Botões e detalhes de interação */
+.landing .button {
+  position: relative;
+  overflow: hidden;
+  transition:
+    background 0.2s ease,
+    transform 0.2s var(--landing-ease-out),
+    box-shadow 0.2s ease,
+    opacity 0.2s ease;
+}
+
+.landing .button:hover {
+  box-shadow: 0 16px 32px -18px rgba(79, 70, 229, 0.65);
+  transform: translateY(-2px);
+}
+
+.landing .button:active {
+  transform: translateY(0);
+}
+
+.landing .button:not(.button-ghost)::after {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    110deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.32) 50%,
+    transparent 80%
+  );
+  content: "";
+  opacity: 0;
+  pointer-events: none;
+  translate: -130% 0;
+}
+
+.landing .button:not(.button-ghost):hover::after {
+  animation: landingButtonSheen 0.75s ease;
+}
+
+.landing-faq details[open] p {
+  animation: landingFaqOpen 0.28s var(--landing-ease-out) both;
+}
+
+@keyframes landingFadeUp {
+  from {
+    opacity: 0;
+    translate: 0 16px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+@keyframes landingTitleIn {
+  from {
+    filter: blur(10px);
+    opacity: 0;
+    translate: 0 0.35em;
+  }
+  to {
+    filter: blur(0);
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+@keyframes landingAuraIn {
+  from {
+    opacity: 0;
+    scale: 0.86;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
+}
+
+@keyframes landingVisualIn {
+  from {
+    opacity: 0;
+    scale: 0.955;
+    translate: 0 42px;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+    translate: 0 0;
+  }
+}
+
+@keyframes landingCardAiIn {
+  from {
+    opacity: 0;
+    scale: 0.92;
+    translate: 20px 18px;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+    translate: 0 0;
+  }
+}
+
+@keyframes landingCardSaleIn {
+  from {
+    opacity: 0;
+    scale: 0.92;
+    translate: -20px 12px;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+    translate: 0 0;
+  }
+}
+
+@keyframes landingStatIn {
+  from {
+    opacity: 0;
+    translate: 0 8px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+@keyframes landingEventIn {
+  from {
+    opacity: 0;
+    scale: 0.7;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
+}
+
+@keyframes landingRowIn {
+  from {
+    opacity: 0;
+    translate: 0 10px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+@keyframes landingBubbleIn {
+  from {
+    opacity: 0;
+    scale: 0.96;
+    translate: 0 10px;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+    translate: 0 0;
+  }
+}
+
+@keyframes landingPopIn {
+  from {
+    opacity: 0;
+    scale: 0.8;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
+}
+
+@keyframes landingButtonSheen {
+  0% {
+    opacity: 0;
+    translate: -130% 0;
+  }
+  20% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    translate: 130% 0;
+  }
+}
+
+@keyframes landingFaqOpen {
+  from {
+    opacity: 0;
+    translate: 0 -4px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .landing *,
+  .landing *::before,
+  .landing *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .landing [data-reveal],
+  .landing [data-reveal].reveal-pending {
+    opacity: 1 !important;
+    scale: none !important;
+    translate: none !important;
+  }
+
+  .landing .landing-scroll-progress {
+    display: none;
+  }
+
+  .landing .landing-hero-aura {
+    opacity: 1;
+    scale: 1;
+    translate: none;
+  }
+
+  .landing .mock-window {
+    transform: rotate(-1.4deg) !important;
+  }
+
+  .landing .landing-floating-card {
+    transform: none !important;
   }
 }
 
@@ -4206,6 +4707,13 @@ h1 {
   background:
     radial-gradient(ellipse 60% 420px at 50% -80px, rgba(129, 140, 248, 0.18), transparent 70%),
     linear-gradient(180deg, var(--surface-soft) 0%, var(--surface) 38%, var(--bg) 100%);
+}
+
+:root[data-theme="dark"] .landing-hero-aura {
+  background:
+    radial-gradient(circle at 30% 30%, rgba(99, 102, 241, 0.5), transparent 55%),
+    radial-gradient(circle at 78% 68%, rgba(236, 72, 153, 0.28), transparent 55%),
+    radial-gradient(circle at 60% 15%, rgba(56, 189, 248, 0.2), transparent 50%);
 }
 
 :root[data-theme="dark"] .landing-art-1 {

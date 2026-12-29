@@ -1,11 +1,115 @@
 "use client";
 
 import Link from "next/link";
+import {
+  useEffect,
+  useRef,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 
+import { AnimatedCounter } from "@/components/landing/animated-counter";
 import { useI18n } from "@/components/i18n-provider";
+import { getScrollProgress, getTiltFromPointer } from "@/lib/landing-motion";
+
+function revealDelay(index: number, stepMs = 70): CSSProperties {
+  return { "--reveal-delay": `${index * stepMs}ms` } as CSSProperties;
+}
 
 export default function LandingPage() {
   const { t } = useI18n();
+  const landingRef = useRef<HTMLElement>(null);
+  const progressRef = useRef<HTMLSpanElement>(null);
+  const reducedMotionRef = useRef(false);
+
+  useEffect(() => {
+    const root = landingRef.current;
+    if (!root) return;
+
+    const reduceMotion =
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    reducedMotionRef.current = reduceMotion;
+    if (reduceMotion) return;
+
+    const progressBar = progressRef.current;
+    let scrollFrame = 0;
+    const updateProgress = () => {
+      scrollFrame = 0;
+      if (!progressBar) return;
+      const progress = getScrollProgress(
+        window.scrollY,
+        document.documentElement.scrollHeight,
+        window.innerHeight,
+      );
+      progressBar.style.transform = `scaleX(${progress.toFixed(4)})`;
+    };
+    const requestProgressUpdate = () => {
+      if (scrollFrame) return;
+      scrollFrame = window.requestAnimationFrame(updateProgress);
+    };
+    updateProgress();
+    window.addEventListener("scroll", requestProgressUpdate, { passive: true });
+    window.addEventListener("resize", requestProgressUpdate);
+
+    const revealElements = Array.from(
+      root.querySelectorAll<HTMLElement>("[data-reveal]"),
+    );
+    let observer: IntersectionObserver | null = null;
+
+    if (revealElements.length > 0 && "IntersectionObserver" in window) {
+      revealElements.forEach((element) => {
+        element.classList.remove("reveal-pending");
+      });
+
+      observer = new IntersectionObserver(
+        (entries) => {
+          entries.forEach((entry) => {
+            if (!entry.isIntersecting) return;
+            const target = entry.target as HTMLElement;
+            target.classList.remove("reveal-pending");
+            target.classList.add("reveal-inview");
+            observer?.unobserve(target);
+          });
+        },
+        { threshold: 0.12, rootMargin: "0px 0px -8% 0px" },
+      );
+
+      const viewportTrigger = window.innerHeight * 0.92;
+      revealElements.forEach((element) => {
+        const rect = element.getBoundingClientRect();
+        const alreadyVisible = rect.top < viewportTrigger && rect.bottom > 0;
+        if (alreadyVisible) {
+          element.classList.add("reveal-inview");
+          return;
+        }
+        element.classList.add("reveal-pending");
+        observer?.observe(element);
+      });
+    }
+
+    return () => {
+      window.cancelAnimationFrame(scrollFrame);
+      window.removeEventListener("scroll", requestProgressUpdate);
+      window.removeEventListener("resize", requestProgressUpdate);
+      observer?.disconnect();
+      revealElements.forEach((element) => {
+        element.classList.remove("reveal-pending");
+      });
+    };
+  }, []);
+
+  const handleHeroPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (reducedMotionRef.current || event.pointerType !== "mouse") return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const tilt = getTiltFromPointer(rect, event.clientX, event.clientY);
+    event.currentTarget.style.setProperty("--tilt-x", tilt.x.toFixed(3));
+    event.currentTarget.style.setProperty("--tilt-y", tilt.y.toFixed(3));
+  };
+
+  const handleHeroPointerLeave = (event: ReactPointerEvent<HTMLDivElement>) => {
+    event.currentTarget.style.setProperty("--tilt-x", "0");
+    event.currentTarget.style.setProperty("--tilt-y", "0");
+  };
 
   const features = [
     {
@@ -141,7 +245,10 @@ export default function LandingPage() {
   ];
 
   return (
-    <main className="landing">
+    <main className="landing" ref={landingRef}>
+      <span className="landing-scroll-progress" aria-hidden="true">
+        <span ref={progressRef} />
+      </span>
       <header className="landing-nav">
         <Link className="landing-brand" href="/">
           <span className="brand-mark">M</span>
@@ -168,13 +275,20 @@ export default function LandingPage() {
 
       <section className="landing-hero">
         <div className="landing-hero-copy">
-          <span className="landing-eyebrow">{t("landing.hero.eyebrow")}</span>
-          <h1>
-            {t("landing.hero.titleLine1")}
-            <br />
-            {t("landing.hero.titleLine2")}
+          <span className="landing-eyebrow landing-hero-eyebrow">
+            {t("landing.hero.eyebrow")}
+          </span>
+          <h1 className="landing-hero-title">
+            <span className="landing-title-line landing-title-line-1">
+              <span>{t("landing.hero.titleLine1")}</span>
+            </span>
+            <span className="landing-title-line landing-title-line-2">
+              <span>{t("landing.hero.titleLine2")}</span>
+            </span>
           </h1>
-          <p>{t("landing.hero.description")}</p>
+          <p className="landing-hero-description">
+            {t("landing.hero.description")}
+          </p>
           <div className="landing-hero-actions">
             <Link className="button landing-button-large" href="/cadastro">
               {t("landing.hero.createAccount")}
@@ -193,7 +307,13 @@ export default function LandingPage() {
           </div>
         </div>
 
-        <div className="landing-hero-visual" aria-hidden="true">
+        <div
+          className="landing-hero-visual"
+          aria-hidden="true"
+          onPointerMove={handleHeroPointerMove}
+          onPointerLeave={handleHeroPointerLeave}
+        >
+          <div className="landing-hero-aura" />
           <div className="mock-window">
             <div className="mock-topbar">
               <span className="mock-dot" />
@@ -221,15 +341,21 @@ export default function LandingPage() {
                 <div className="mock-stats">
                   <div>
                     <small>{t("landing.mock.statAgenda")}</small>
-                    <strong>8</strong>
+                    <strong>
+                      <AnimatedCounter value={8} />
+                    </strong>
                   </div>
                   <div>
                     <small>{t("landing.mock.statCash")}</small>
-                    <strong>R$ 1.840</strong>
+                    <strong>
+                      <AnimatedCounter value={1840} prefix="R$ " delayMs={480} />
+                    </strong>
                   </div>
                   <div>
                     <small>{t("landing.mock.aiName")}</small>
-                    <strong>14</strong>
+                    <strong>
+                      <AnimatedCounter value={14} delayMs={540} />
+                    </strong>
                   </div>
                 </div>
                 <div className="mock-calendar">
@@ -284,7 +410,7 @@ export default function LandingPage() {
         </div>
       </section>
 
-      <section className="landing-strip">
+      <section className="landing-strip" data-reveal="fade">
         <span>{t("landing.strip.title")}</span>
         <strong>{t("landing.strip.aesthetics")}</strong>
         <strong>{t("landing.strip.podology")}</strong>
@@ -294,7 +420,7 @@ export default function LandingPage() {
       </section>
 
       <section className="landing-section" id="recursos">
-        <div className="landing-section-head">
+        <div className="landing-section-head" data-reveal="up">
           <span className="landing-eyebrow">
             {t("landing.features.eyebrow")}
           </span>
@@ -306,6 +432,7 @@ export default function LandingPage() {
           {features.map((feature, index) => (
             <article
               className={`landing-feature ${index % 2 === 1 ? "landing-feature-reverse" : ""}`}
+              data-reveal={index % 2 === 0 ? "left" : "right"}
               key={feature.title}
             >
               <div className="landing-feature-copy">
@@ -397,7 +524,7 @@ export default function LandingPage() {
       </section>
 
       <section className="landing-section landing-segments" id="segmentos">
-        <div className="landing-section-head">
+        <div className="landing-section-head" data-reveal="up">
           <span className="landing-eyebrow">
             {t("landing.segments.eyebrow")}
           </span>
@@ -405,8 +532,13 @@ export default function LandingPage() {
           <p>{t("landing.segments.subtitle")}</p>
         </div>
         <div className="landing-segment-grid">
-          {segments.map((segment) => (
-            <article className="landing-segment-card" key={segment.title}>
+          {segments.map((segment, index) => (
+            <article
+              className="landing-segment-card"
+              data-reveal="up"
+              key={segment.title}
+              style={revealDelay(index, 70)}
+            >
               <span className="landing-segment-icon">{segment.icon}</span>
               <h3>{segment.title}</h3>
               <p>{segment.text}</p>
@@ -416,13 +548,17 @@ export default function LandingPage() {
       </section>
 
       <section className="landing-section landing-how" id="como-funciona">
-        <div className="landing-section-head">
+        <div className="landing-section-head" data-reveal="up">
           <span className="landing-eyebrow">{t("landing.how.eyebrow")}</span>
           <h2>{t("landing.how.title")}</h2>
         </div>
         <div className="landing-steps">
-          {steps.map((step) => (
-            <article key={step.number}>
+          {steps.map((step, index) => (
+            <article
+              key={step.number}
+              data-reveal="up"
+              style={revealDelay(index, 90)}
+            >
               <span>{step.number}</span>
               <h3>{step.title}</h3>
               <p>{step.text}</p>
@@ -432,7 +568,7 @@ export default function LandingPage() {
       </section>
 
       <section className="landing-section landing-pricing" id="planos">
-        <div className="landing-section-head">
+        <div className="landing-section-head" data-reveal="up">
           <span className="landing-eyebrow">
             {t("landing.pricing.eyebrow")}
           </span>
@@ -440,7 +576,11 @@ export default function LandingPage() {
           <p>{t("landing.pricing.subtitle")}</p>
         </div>
         <div className="landing-pricing-grid">
-          <article className="landing-price-card">
+          <article
+            className="landing-price-card"
+            data-reveal="up"
+            style={revealDelay(0, 80)}
+          >
             <span>{t("landing.pricing.essential.name")}</span>
             <h3>{t("landing.pricing.essential.heading")}</h3>
             <p>{t("landing.pricing.essential.description")}</p>
@@ -453,7 +593,11 @@ export default function LandingPage() {
               {t("landing.pricing.essential.cta")}
             </Link>
           </article>
-          <article className="landing-price-card landing-price-highlight">
+          <article
+            className="landing-price-card landing-price-highlight"
+            data-reveal="up"
+            style={revealDelay(1, 80)}
+          >
             <span className="landing-tag">{t("landing.pricing.pro.tag")}</span>
             <h3>{t("landing.pricing.pro.name")}</h3>
             <p>{t("landing.pricing.pro.description")}</p>
@@ -466,7 +610,11 @@ export default function LandingPage() {
               {t("landing.pricing.pro.cta")}
             </Link>
           </article>
-          <article className="landing-price-card">
+          <article
+            className="landing-price-card"
+            data-reveal="up"
+            style={revealDelay(2, 80)}
+          >
             <span>{t("landing.pricing.network.name")}</span>
             <h3>{t("landing.pricing.network.heading")}</h3>
             <p>{t("landing.pricing.network.description")}</p>
@@ -483,13 +631,17 @@ export default function LandingPage() {
       </section>
 
       <section className="landing-section landing-faq">
-        <div className="landing-section-head">
+        <div className="landing-section-head" data-reveal="up">
           <span className="landing-eyebrow">{t("landing.faq.eyebrow")}</span>
           <h2>{t("landing.faq.title")}</h2>
         </div>
         <div className="landing-faq-grid">
-          {faq.map((item) => (
-            <details key={item.question}>
+          {faq.map((item, index) => (
+            <details
+              key={item.question}
+              data-reveal="up"
+              style={revealDelay(index, 55)}
+            >
               <summary>{item.question}</summary>
               <p>{item.answer}</p>
             </details>
@@ -497,7 +649,7 @@ export default function LandingPage() {
         </div>
       </section>
 
-      <section className="landing-final-cta">
+      <section className="landing-final-cta" data-reveal="scale">
         <span className="landing-eyebrow">{t("landing.cta.eyebrow")}</span>
         <h2>{t("landing.cta.title")}</h2>
         <p>{t("landing.cta.description")}</p>
