@@ -52,9 +52,9 @@ export default function ResetPasswordPage() {
     <main className="shell">
       <section className="card">
         <div className="brand">
-          <span className="brand-mark">S</span>
+          <span className="brand-mark">M</span>
           <div>
-            <div className="brand-name">Sora Studio</div>
+            <div className="brand-name">Major Studio</div>
             <div className="brand-tag">{t("recovery.resetBrandTag")}</div>
           </div>
         </div>

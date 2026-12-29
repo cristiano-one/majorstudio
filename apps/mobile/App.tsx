@@ -167,7 +167,7 @@ function AppContent() {
         await authenticateWithBiometrics(
           t(
             "biometric.unlockSessionPrompt",
-            "Desbloquear sessão Sora Studio",
+            "Desbloquear sessão Major Studio",
           ),
         );
         return;

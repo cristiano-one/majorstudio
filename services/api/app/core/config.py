@@ -24,7 +24,7 @@ class Settings(BaseSettings):
     )
 
     # Aplicação
-    app_name: str = "Sora Studio API"
+    app_name: str = "Major Studio API"
     app_env: str = "development"
     app_debug: bool = True
     # Cadastro público de novas clínicas (landing/cadastro). Em produção fica
@@ -46,7 +46,7 @@ class Settings(BaseSettings):
     internal_api_token: str = "dev-internal-token"
     payment_provider: str = "mock"
     payment_pix_key: str = "pix@sora.local"
-    payment_merchant_name: str = "SORA STUDIO"
+    payment_merchant_name: str = "MAJOR STUDIO"
     payment_merchant_city: str = "SAO PAULO"
     payment_subscription_ttl_minutes: int = 30
     # Feature flag do WhatsApp Tech Provider / Embedded Signup. Quando "false",

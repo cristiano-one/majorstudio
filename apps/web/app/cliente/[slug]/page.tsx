@@ -112,9 +112,9 @@ export default function ClinicHomePage() {
       <main className="public-shell clinic-home-shell">
         <div className="public-card public-card-narrow clinic-status-card">
           <div className="brand">
-            <div className="brand-mark">S</div>
+            <div className="brand-mark">M</div>
             <div>
-              <div className="brand-name">Sora Studio</div>
+              <div className="brand-name">Major Studio</div>
               <div className="brand-tag">{t("clinic.brandTag")}</div>
             </div>
           </div>
@@ -152,7 +152,7 @@ export default function ClinicHomePage() {
     <main className="public-shell clinic-home-shell" style={themeStyle}>
       <div className="public-card clinic-home-card">
         <div className="brand clinic-brand">
-          <div className="brand-mark">S</div>
+          <div className="brand-mark">M</div>
           <div>
             <div className="brand-name">{info.tenant_name}</div>
             <div className="brand-tag">{t("clinic.brandTag")}</div>

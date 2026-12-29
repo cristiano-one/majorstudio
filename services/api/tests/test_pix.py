@@ -13,7 +13,7 @@ def test_crc16_known_vector() -> None:
 def test_pix_payload_has_valid_crc_and_amount() -> None:
     payload = build_pix_payload(
         key="pix@sora.local",
-        merchant_name="Sora Studio",
+        merchant_name="Major Studio",
         merchant_city="São Paulo",
         amount=Decimal("50.00"),
         txid="abc-123",
@@ -23,7 +23,7 @@ def test_pix_payload_has_valid_crc_and_amount() -> None:
     assert "BR.GOV.BCB.PIX" in payload
     assert "540550.00" in payload
     assert payload.endswith(crc16_ccitt(payload[:-4]))
-    assert "SORA STUDIO" in payload
+    assert "MAJOR STUDIO" in payload
     assert "SAO PAULO" in payload
     assert "abc123" in payload
 

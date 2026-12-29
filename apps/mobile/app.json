@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Sora Studio",
+    "name": "Major Studio",
     "slug": "sora-studio",
     "version": "0.1.0",
     "orientation": "portrait",
@@ -20,7 +20,7 @@
       [
         "expo-local-authentication",
         {
-          "faceIDPermission": "Permita usar o Face ID para desbloquear sua sessão na Sora Studio."
+          "faceIDPermission": "Permita usar o Face ID para desbloquear sua sessão na Major Studio."
         }
       ],
       [

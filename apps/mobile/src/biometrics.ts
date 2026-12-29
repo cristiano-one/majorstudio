@@ -109,7 +109,7 @@ export async function enableBiometricUnlock(): Promise<{
     };
   }
   const result = await authenticateWithBiometrics(
-    "Ativar desbloqueio por biometria na Sora Studio",
+    "Ativar desbloqueio por biometria na Major Studio",
   );
   if (!result.success) {
     return {

@@ -193,7 +193,7 @@ async def forgot_password(
             )
             send_email(
                 to=user.email,
-                subject="Recuperação de senha — Sora Studio",
+                subject="Recuperação de senha — Major Studio",
                 body=(
                     f"Olá, {user.full_name}.\n\n"
                     f"Para definir uma nova senha, acesse:\n{link}\n\n"

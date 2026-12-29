@@ -61,7 +61,7 @@ export const ptBR: Record<string, string> = {
     "Nome, tom de voz, saudação, políticas e informações usadas nas respostas do atendente virtual, além do provedor de IA.",
   "agent.providerTitle": "Provedor de IA",
   "agent.providerSubtitle":
-    "A Groq reescreve a resposta; preços, links e privacidade continuam no motor determinístico da Sora.",
+    "A Groq reescreve a resposta; preços, links e privacidade continuam no motor determinístico da Major Studio.",
   "agent.providerPillGroq": "groq",
   "agent.providerPillDeterministic": "determinístico",
   "agent.ownerOnlyProvider":
@@ -195,14 +195,14 @@ export const ptBR: Record<string, string> = {
   // Configurações > WhatsApp
   "whatsapp.title": "WhatsApp",
   "whatsapp.subtitle":
-    "Conecte o número da própria clínica pelo Embedded Signup da Meta. A cobrança das mensagens fica na conta Meta da clínica, não na Sora.",
+    "Conecte o número da própria clínica pelo Embedded Signup da Meta. A cobrança das mensagens fica na conta Meta da clínica, não na Major Studio.",
   "whatsapp.connected": "conectado",
   "whatsapp.disconnected": "desconectado",
   "whatsapp.loading": "Carregando conexão…",
   "whatsapp.serverNotConfiguredTitle":
     "Integração ainda não configurada no servidor",
   "whatsapp.serverNotConfiguredText":
-    "O administrador da Sora precisa definir o App ID, o Config ID do Embedded Signup e o App Secret da Meta. Enquanto isso, use o simulador da SORA IA para validar o fluxo gratuitamente.",
+    "O administrador da Major Studio precisa definir o App ID, o Config ID do Embedded Signup e o App Secret da Meta. Enquanto isso, use o simulador da SORA IA para validar o fluxo gratuitamente.",
   "whatsapp.connectionTitle": "Conexão da clínica",
   "whatsapp.tokenNote": "Token armazenado criptografado e nunca exibido.",
   "whatsapp.pinLabel": "PIN de verificação em duas etapas (6 dígitos)",
@@ -239,7 +239,7 @@ export const ptBR: Record<string, string> = {
   "whatsapp.step2":
     "A Meta pede a criação ou seleção do WhatsApp Business e do número da clínica, além do cartão dela para as tarifas.",
   "whatsapp.step3":
-    "A Sora inscreve o app no WABA, cifra o token e ativa a SORA IA nesse número.",
+    "A Major Studio inscreve o app no WABA, cifra o token e ativa a SORA IA nesse número.",
   "whatsapp.isolationNoteBefore":
     "O número fica isolado por clínica: bloqueios, qualidade e custos de uma não afetam as outras. Para testar sem Meta, use o",
   "whatsapp.simulatorLink": "simulador da SORA IA",
@@ -549,7 +549,7 @@ export const enUS: Record<string, string> = {
     "Name, tone of voice, greeting, policies and information used in the virtual attendant replies, plus the AI provider.",
   "agent.providerTitle": "AI provider",
   "agent.providerSubtitle":
-    "Groq rewrites the reply; prices, links and privacy remain in Sora's deterministic engine.",
+    "Groq rewrites the reply; prices, links and privacy remain in Major Studio's deterministic engine.",
   "agent.providerPillGroq": "groq",
   "agent.providerPillDeterministic": "deterministic",
   "agent.ownerOnlyProvider":
@@ -681,14 +681,14 @@ export const enUS: Record<string, string> = {
 
   "whatsapp.title": "WhatsApp",
   "whatsapp.subtitle":
-    "Connect the clinic's own number through Meta Embedded Signup. Message charges stay on the clinic's Meta account, not on Sora.",
+    "Connect the clinic's own number through Meta Embedded Signup. Message charges stay on the clinic's Meta account, not on Major Studio.",
   "whatsapp.connected": "connected",
   "whatsapp.disconnected": "disconnected",
   "whatsapp.loading": "Loading connection…",
   "whatsapp.serverNotConfiguredTitle":
     "Integration not yet configured on the server",
   "whatsapp.serverNotConfiguredText":
-    "The Sora administrator must set the Meta App ID, Embedded Signup Config ID and App Secret. Meanwhile, use the SORA AI simulator to validate the flow for free.",
+    "The Major Studio administrator must set the Meta App ID, Embedded Signup Config ID and App Secret. Meanwhile, use the SORA AI simulator to validate the flow for free.",
   "whatsapp.connectionTitle": "Clinic connection",
   "whatsapp.tokenNote": "Token stored encrypted and never displayed.",
   "whatsapp.pinLabel": "Two-step verification PIN (6 digits)",
@@ -726,7 +726,7 @@ export const enUS: Record<string, string> = {
   "whatsapp.step2":
     "Meta asks to create or select the WhatsApp Business and the clinic number, plus its card for fees.",
   "whatsapp.step3":
-    "Sora registers the app on the WABA, encrypts the token and enables SORA AI on that number.",
+    "Major Studio registers the app on the WABA, encrypts the token and enables SORA AI on that number.",
   "whatsapp.isolationNoteBefore":
     "The number is isolated per clinic: blocks, quality and costs of one do not affect the others. To test without Meta, use the",
   "whatsapp.simulatorLink": "SORA AI simulator",
@@ -1032,7 +1032,7 @@ export const esES: Record<string, string> = {
     "Nombre, tono de voz, saludo, políticas e información usados en las respuestas del atendiente virtual, además del proveedor de IA.",
   "agent.providerTitle": "Proveedor de IA",
   "agent.providerSubtitle":
-    "Groq reescribe la respuesta; precios, enlaces y privacidad siguen en el motor determinista de Sora.",
+    "Groq reescribe la respuesta; precios, enlaces y privacidad siguen en el motor determinista de Major Studio.",
   "agent.providerPillGroq": "groq",
   "agent.providerPillDeterministic": "determinista",
   "agent.ownerOnlyProvider":
@@ -1164,14 +1164,14 @@ export const esES: Record<string, string> = {
 
   "whatsapp.title": "WhatsApp",
   "whatsapp.subtitle":
-    "Conecte el número de la propia clínica mediante Embedded Signup de Meta. El cobro de los mensajes queda en la cuenta Meta de la clínica, no en Sora.",
+    "Conecte el número de la propia clínica mediante Embedded Signup de Meta. El cobro de los mensajes queda en la cuenta Meta de la clínica, no en Major Studio.",
   "whatsapp.connected": "conectado",
   "whatsapp.disconnected": "desconectado",
   "whatsapp.loading": "Cargando conexión…",
   "whatsapp.serverNotConfiguredTitle":
     "Integración aún no configurada en el servidor",
   "whatsapp.serverNotConfiguredText":
-    "El administrador de Sora debe definir el App ID, el Config ID de Embedded Signup y el App Secret de Meta. Mientras tanto, use el simulador de SORA IA para validar el flujo gratis.",
+    "El administrador de Major Studio debe definir el App ID, el Config ID de Embedded Signup y el App Secret de Meta. Mientras tanto, use el simulador de SORA IA para validar el flujo gratis.",
   "whatsapp.connectionTitle": "Conexión de la clínica",
   "whatsapp.tokenNote": "Token almacenado cifrado y nunca mostrado.",
   "whatsapp.pinLabel": "PIN de verificación en dos pasos (6 dígitos)",
@@ -1209,7 +1209,7 @@ export const esES: Record<string, string> = {
   "whatsapp.step2":
     "Meta pide la creación o selección de WhatsApp Business y del número de la clínica, además de su tarjeta para las tarifas.",
   "whatsapp.step3":
-    "Sora inscribe la app en el WABA, cifra el token y activa SORA IA en ese número.",
+    "Major Studio inscribe la app en el WABA, cifra el token y activa SORA IA en ese número.",
   "whatsapp.isolationNoteBefore":
     "El número queda aislado por clínica: bloqueos, calidad y costos de una no afectan a las otras. Para probar sin Meta, use el",
   "whatsapp.simulatorLink": "simulador de SORA IA",

@@ -31,7 +31,7 @@ export function BiometricLockScreen({
     const result = await authenticateWithBiometrics(
       t(
         "biometric.lockPrompt",
-        "Desbloquear sua sessão na Sora Studio",
+        "Desbloquear sua sessão na Major Studio",
       ),
     );
     setBusy(false);

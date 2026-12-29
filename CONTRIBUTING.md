@@ -1,4 +1,4 @@
-# Contribuindo com o Sora Studio
+# Contribuindo com o Major Studio
 
 Obrigado pelo interesse! Este guia resume o fluxo de contribuição. **Leia também o [`AGENTS.md`](AGENTS.md)** — as regras de testes e segurança valem para humanos e para agentes de IA.
 

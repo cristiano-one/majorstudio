@@ -11,7 +11,7 @@ def test_settings_have_expected_defaults(monkeypatch: pytest.MonkeyPatch) -> Non
 
     fresh = Settings(_env_file=None)
 
-    assert fresh.app_name == "Sora Studio API"
+    assert fresh.app_name == "Major Studio API"
     assert fresh.app_env == "development"
     assert fresh.database_url.startswith("postgresql+asyncpg://")
     assert fresh.redis_url.startswith("redis://")

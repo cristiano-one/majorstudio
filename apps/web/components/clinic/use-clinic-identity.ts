@@ -26,7 +26,7 @@ export function useClinicIdentity(
   useEffect(() => {
     if (!identity) return;
     setLocale(normalizeLocale(identity.locale));
-    document.title = `${identity.tenant_name} · Sora Studio`;
+    document.title = `${identity.tenant_name} · Major Studio`;
 
     const color = normalizeHexColor(identity.theme_primary_color);
     let meta = document.querySelector<HTMLMetaElement>(

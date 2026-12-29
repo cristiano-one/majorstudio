@@ -1,4 +1,4 @@
-# Sora Studio
+# Major Studio
 
 > **Plataforma SaaS de gestão para clínicas de estética, salões de beleza, barbearias e podologia** — focada em agilidade extrema via celular/WhatsApp, gestão financeira real (sem misturar caixa com lucro) e arquitetura **Zero-Leak** (isolamento total contra vazamento de dados).
 
@@ -6,7 +6,7 @@
 
 ## 🎯 Visão Geral
 
-O **Sora Studio** resolve as principais dores de gestores e profissionais da beleza:
+O **Major Studio** resolve as principais dores de gestores e profissionais da beleza:
 
 - **Dependência do WhatsApp e falta de tempo:** o cliente final agenda por um link leve no WhatsApp (sem baixar app) e o dono/profissional resolve tudo pelo celular.
 - **Zero vazamento de dados:** arquitetura multi-tenant com Row-Level Security (RLS), RBAC em 3 níveis e auditoria imutável.
@@ -162,4 +162,4 @@ Siga sempre as práticas mais recomendadas da indústria:
 
 ## 📜 Licença
 
-Projeto proprietário — **Sora Studio**. Todos os direitos reservados.
+Projeto proprietário — **Major Studio**. Todos os direitos reservados.

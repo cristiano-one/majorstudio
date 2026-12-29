@@ -1,5 +1,5 @@
 # ==============================================================================
-# Sora Studio — Pre-commit Hooks (Segurança Zero-Leak & Qualidade de Código)
+# Major Studio — Pre-commit Hooks (Segurança Zero-Leak & Qualidade de Código)
 # ==============================================================================
 # Instalação:
 #   pip install pre-commit && pre-commit install

@@ -8,9 +8,9 @@ function Brand() {
   const { t } = useI18n();
   return (
     <div className="brand">
-      <div className="brand-mark">S</div>
+      <div className="brand-mark">M</div>
       <div>
-        <div className="brand-name">Sora Studio</div>
+        <div className="brand-name">Major Studio</div>
         <div className="brand-tag">{t("clinic.brandTag")}</div>
       </div>
     </div>
