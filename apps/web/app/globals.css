@@ -1247,6 +1247,21 @@ h1 {
   margin: 0 auto;
 }
 
+.dashboard-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.dashboard-stack > .page-header,
+.dashboard-stack > .stats {
+  margin-bottom: 0;
+}
+
+.dashboard-stack .stats {
+  row-gap: 24px;
+}
+
 .page-header {
   display: flex;
   flex-wrap: wrap;

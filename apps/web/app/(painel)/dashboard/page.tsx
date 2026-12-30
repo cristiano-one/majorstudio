@@ -95,7 +95,7 @@ export default function DashboardPage() {
   const totalBalance = sumMoney(balances.map((account) => account.balance));
 
   return (
-      <div className="page">
+      <div className="page dashboard-stack">
         <header className="page-header">
           <div>
             {me ? (
