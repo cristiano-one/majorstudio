@@ -688,6 +688,33 @@ export const ptBR: Record<string, string> = {
   "clinic.installGateContinueBooking": "Continuar para o agendamento",
   "clinic.installGateIosSteps":
     "No iPhone: toque em Compartilhar, escolha “Adicionar à Tela de Início” e depois abra o ícone do Major Studio. Você pode continuar o agendamento agora.",
+  "system.mp.title": "Mercado Pago",
+  "system.mp.loadError": "Falha ao carregar a integração Mercado Pago.",
+  "system.mp.notConfigured":
+    "Configure as credenciais MERCADO_PAGO_* no ambiente para habilitar o gateway.",
+  "system.mp.webhook": "Webhook",
+  "system.mp.pixHint":
+    "Gera um Pix avulso com o valor da mensalidade configurada da clínica.",
+  "system.mp.pixCreate": "Gerar Pix da mensalidade",
+  "system.mp.pixCreating": "Gerando Pix…",
+  "system.mp.pixCreated": "Pix gerado para {name}.",
+  "system.mp.pixError": "Falha ao gerar Pix no Mercado Pago.",
+  "system.mp.pixPaid": "Pagamento de {name} confirmado.",
+  "system.mp.qrAlt": "QR Code Pix do Mercado Pago",
+  "system.mp.pixPending":
+    "Aguardando pagamento. A confirmação é automática.",
+  "system.mp.status.FAILED": "Falhou",
+  "system.mp.preapprovalHint":
+    "Gera link de assinatura recorrente (cartão ou meios habilitados na conta Mercado Pago).",
+  "system.mp.payerEmail": "E-mail do pagador",
+  "system.mp.payerEmailPlaceholder": "financeiro@clinica.com",
+  "system.mp.preapprovalCreate": "Gerar assinatura recorrente",
+  "system.mp.preapprovalCreating": "Gerando assinatura…",
+  "system.mp.preapprovalCreated": "Assinatura recorrente criada para {name}.",
+  "system.mp.preapprovalError": "Falha ao criar assinatura no Mercado Pago.",
+  "system.mp.preapprovalReady": "Link de assinatura pronto:",
+  "system.mp.openCheckout": "Abrir checkout",
+  "system.mp.emailRequired": "Informe o e-mail do pagador.",
 };
 
 export const enUS: Record<string, string> = {
@@ -1369,6 +1396,32 @@ export const enUS: Record<string, string> = {
   "clinic.installGateContinueBooking": "Continue to booking",
   "clinic.installGateIosSteps":
     "On iPhone: tap Share, choose “Add to Home Screen”, then open the Major Studio icon. You can continue booking now.",
+  "system.mp.title": "Mercado Pago",
+  "system.mp.loadError": "Could not load the Mercado Pago integration.",
+  "system.mp.notConfigured":
+    "Set the MERCADO_PAGO_* environment credentials to enable the gateway.",
+  "system.mp.webhook": "Webhook",
+  "system.mp.pixHint":
+    "Creates a one-time Pix charge for the clinic's configured monthly fee.",
+  "system.mp.pixCreate": "Create monthly Pix",
+  "system.mp.pixCreating": "Creating Pix…",
+  "system.mp.pixCreated": "Pix created for {name}.",
+  "system.mp.pixError": "Could not create Pix in Mercado Pago.",
+  "system.mp.pixPaid": "Payment from {name} confirmed.",
+  "system.mp.qrAlt": "Mercado Pago Pix QR Code",
+  "system.mp.pixPending": "Awaiting payment. Confirmation is automatic.",
+  "system.mp.status.FAILED": "Failed",
+  "system.mp.preapprovalHint":
+    "Creates a recurring subscription checkout link (card or methods enabled in Mercado Pago).",
+  "system.mp.payerEmail": "Payer email",
+  "system.mp.payerEmailPlaceholder": "billing@clinic.com",
+  "system.mp.preapprovalCreate": "Create recurring subscription",
+  "system.mp.preapprovalCreating": "Creating subscription…",
+  "system.mp.preapprovalCreated": "Recurring subscription created for {name}.",
+  "system.mp.preapprovalError": "Could not create the Mercado Pago subscription.",
+  "system.mp.preapprovalReady": "Subscription link ready:",
+  "system.mp.openCheckout": "Open checkout",
+  "system.mp.emailRequired": "Enter the payer email.",
 };
 
 export const esES: Record<string, string> = {
@@ -2069,4 +2122,32 @@ export const esES: Record<string, string> = {
   "clinic.installGateContinueBooking": "Continuar a la reserva",
   "clinic.installGateIosSteps":
     "En iPhone: toque Compartir, elija “Añadir a pantalla de inicio” y luego abra el ícono de Major Studio. Puede continuar la reserva ahora.",
+  "system.mp.title": "Mercado Pago",
+  "system.mp.loadError": "No se pudo cargar la integración Mercado Pago.",
+  "system.mp.notConfigured":
+    "Configure las credenciales MERCADO_PAGO_* del entorno para habilitar la pasarela.",
+  "system.mp.webhook": "Webhook",
+  "system.mp.pixHint":
+    "Genera un Pix único con el valor de la mensualidad configurada de la clínica.",
+  "system.mp.pixCreate": "Generar Pix de la mensualidad",
+  "system.mp.pixCreating": "Generando Pix…",
+  "system.mp.pixCreated": "Pix generado para {name}.",
+  "system.mp.pixError": "No se pudo generar el Pix en Mercado Pago.",
+  "system.mp.pixPaid": "Pago de {name} confirmado.",
+  "system.mp.qrAlt": "Código QR Pix de Mercado Pago",
+  "system.mp.pixPending":
+    "Esperando el pago. La confirmación es automática.",
+  "system.mp.status.FAILED": "Falló",
+  "system.mp.preapprovalHint":
+    "Genera un enlace de suscripción recurrente (tarjeta o medios habilitados en Mercado Pago).",
+  "system.mp.payerEmail": "Correo del pagador",
+  "system.mp.payerEmailPlaceholder": "finanzas@clinica.com",
+  "system.mp.preapprovalCreate": "Generar suscripción recurrente",
+  "system.mp.preapprovalCreating": "Generando suscripción…",
+  "system.mp.preapprovalCreated": "Suscripción recurrente creada para {name}.",
+  "system.mp.preapprovalError":
+    "No se pudo crear la suscripción en Mercado Pago.",
+  "system.mp.preapprovalReady": "Enlace de suscripción listo:",
+  "system.mp.openCheckout": "Abrir checkout",
+  "system.mp.emailRequired": "Ingrese el correo del pagador.",
 };

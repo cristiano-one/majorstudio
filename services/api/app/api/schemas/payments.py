@@ -15,6 +15,7 @@ class PublicPaymentResponse(BaseModel):
     id: UUID
     amount: Decimal
     status: PaymentStatus
+    provider: str = "mock"
     pix_copy_paste: str
     qr_code_data_uri: str
     expires_at: datetime

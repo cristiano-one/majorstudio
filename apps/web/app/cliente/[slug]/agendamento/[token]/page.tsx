@@ -131,6 +131,36 @@ export default function ClinicBookingConfirmationPage() {
     }
   }
 
+  const pollPaymentId = booking?.payment?.id;
+  const pollPaymentProvider = booking?.payment?.provider;
+  const pollPaymentStatus = booking?.payment?.status;
+
+  useEffect(() => {
+    if (
+      !slug ||
+      !token ||
+      !pollPaymentId ||
+      pollPaymentProvider === "mock" ||
+      pollPaymentStatus !== "PENDING"
+    ) {
+      return;
+    }
+    let active = true;
+    const timer = window.setInterval(() => {
+      getPublicGuestBooking(slug, token)
+        .then((updated) => {
+          if (active) setBooking(updated);
+        })
+        .catch(() => {
+          // Erro transitório; tenta no próximo ciclo.
+        });
+    }, 4000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [pollPaymentId, pollPaymentProvider, pollPaymentStatus, slug, token]);
+
   async function handleMockPayment() {
     if (!slug || !token || !booking?.payment || actionBusy) return;
     setActionBusy("pay");
@@ -297,17 +327,23 @@ export default function ClinicBookingConfirmationPage() {
                 time: formatTime(payment.expires_at),
               })}
             </p>
-            <button
-              className="button"
-              type="button"
-              onClick={() => void handleMockPayment()}
-              disabled={actionBusy !== null || !booking.can_pay}
-            >
-              {actionBusy === "pay"
-                ? t("public.confirming")
-                : t("public.simulatePix")}
-            </button>
-            <p className="public-note">{t("public.demoNote")}</p>
+            {payment.provider === "mock" ? (
+              <>
+                <button
+                  className="button"
+                  type="button"
+                  onClick={() => void handleMockPayment()}
+                  disabled={actionBusy !== null || !booking.can_pay}
+                >
+                  {actionBusy === "pay"
+                    ? t("public.confirming")
+                    : t("public.simulatePix")}
+                </button>
+                <p className="public-note">{t("public.demoNote")}</p>
+              </>
+            ) : (
+              <p className="public-note">{t("public.mpWaiting")}</p>
+            )}
           </section>
         ) : payment && payment.status === "PAID" && !actionNotice ? (
           <p className="public-notice">{t("clinic.paymentPaid")}</p>

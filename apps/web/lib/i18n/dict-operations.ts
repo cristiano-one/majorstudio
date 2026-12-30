@@ -481,6 +481,33 @@ export const ptBR: Record<string, string> = {
   "ops.payments.title": "Sinais Pix",
   "ops.payments.subtitle":
     "Acompanhe cobranças pendentes e confirme pagamentos recebidos fora do gateway.",
+  "ops.payments.mp.title": "Mercado Pago",
+  "ops.payments.mp.subtitle":
+    "Conecte a conta da clínica para gerar Pix e assinaturas recorrentes nos seus planos.",
+  "ops.payments.mp.connected": "Conta conectada",
+  "ops.payments.mp.disconnected": "Conta não conectada",
+  "ops.payments.mp.account": "Conta Mercado Pago",
+  "ops.payments.mp.connect": "Conectar Mercado Pago",
+  "ops.payments.mp.connecting": "Conectando…",
+  "ops.payments.mp.disconnect": "Desconectar",
+  "ops.payments.mp.disconnectConfirm":
+    "Desconectar o Mercado Pago? Novos Pix e assinaturas deixarão de ser gerados.",
+  "ops.payments.mp.ownerOnly":
+    "Somente o proprietário pode conectar ou desconectar a conta Mercado Pago.",
+  "ops.payments.mp.oauthUnavailable":
+    "A conexão OAuth ainda não está configurada nesta instalação. Use o access token abaixo.",
+  "ops.payments.mp.manualTitle": "Conectar com access token (avançado)",
+  "ops.payments.mp.tokenLabel": "Access token do Mercado Pago",
+  "ops.payments.mp.tokenPlaceholder": "APP_USR-… ou TEST-…",
+  "ops.payments.mp.webhookSecretLabel": "Assinatura secreta do webhook (opcional)",
+  "ops.payments.mp.connectToken": "Conectar com token",
+  "ops.payments.mp.webhook": "URL de webhook",
+  "ops.payments.mp.loadError": "Falha ao carregar a conexão Mercado Pago.",
+  "ops.payments.mp.connectError": "Não foi possível conectar ao Mercado Pago.",
+  "ops.payments.mp.disconnectError":
+    "Não foi possível desconectar do Mercado Pago.",
+  "ops.payments.mp.connectedOk": "Mercado Pago conectado com sucesso.",
+  "ops.payments.mp.disconnectedOk": "Conta Mercado Pago desconectada.",
   "ops.payments.filterPending": "Pendentes",
   "ops.payments.filterAll": "Todas",
   "ops.payments.restricted":
@@ -1013,6 +1040,32 @@ export const enUS: Record<string, string> = {
   "ops.payments.title": "Pix deposits",
   "ops.payments.subtitle":
     "Track pending charges and confirm payments received outside the gateway.",
+  "ops.payments.mp.title": "Mercado Pago",
+  "ops.payments.mp.subtitle":
+    "Connect the clinic account to generate Pix and recurring subscriptions for your plans.",
+  "ops.payments.mp.connected": "Account connected",
+  "ops.payments.mp.disconnected": "Account not connected",
+  "ops.payments.mp.account": "Mercado Pago account",
+  "ops.payments.mp.connect": "Connect Mercado Pago",
+  "ops.payments.mp.connecting": "Connecting…",
+  "ops.payments.mp.disconnect": "Disconnect",
+  "ops.payments.mp.disconnectConfirm":
+    "Disconnect Mercado Pago? New Pix charges and subscriptions will stop being generated.",
+  "ops.payments.mp.ownerOnly":
+    "Only the owner can connect or disconnect the Mercado Pago account.",
+  "ops.payments.mp.oauthUnavailable":
+    "OAuth connection is not configured on this installation yet. Use the access token below.",
+  "ops.payments.mp.manualTitle": "Connect with access token (advanced)",
+  "ops.payments.mp.tokenLabel": "Mercado Pago access token",
+  "ops.payments.mp.tokenPlaceholder": "APP_USR-… or TEST-…",
+  "ops.payments.mp.webhookSecretLabel": "Webhook secret (optional)",
+  "ops.payments.mp.connectToken": "Connect with token",
+  "ops.payments.mp.webhook": "Webhook URL",
+  "ops.payments.mp.loadError": "Could not load the Mercado Pago connection.",
+  "ops.payments.mp.connectError": "Could not connect to Mercado Pago.",
+  "ops.payments.mp.disconnectError": "Could not disconnect from Mercado Pago.",
+  "ops.payments.mp.connectedOk": "Mercado Pago connected successfully.",
+  "ops.payments.mp.disconnectedOk": "Mercado Pago account disconnected.",
   "ops.payments.filterPending": "Pending",
   "ops.payments.filterAll": "All",
   "ops.payments.restricted":
@@ -1549,6 +1602,32 @@ export const esES: Record<string, string> = {
   "ops.payments.title": "Señales Pix",
   "ops.payments.subtitle":
     "Siga los cobros pendientes y confirme pagos recibidos fuera de la pasarela.",
+  "ops.payments.mp.title": "Mercado Pago",
+  "ops.payments.mp.subtitle":
+    "Conecte la cuenta de la clínica para generar Pix y suscripciones recurrentes en sus planes.",
+  "ops.payments.mp.connected": "Cuenta conectada",
+  "ops.payments.mp.disconnected": "Cuenta no conectada",
+  "ops.payments.mp.account": "Cuenta Mercado Pago",
+  "ops.payments.mp.connect": "Conectar Mercado Pago",
+  "ops.payments.mp.connecting": "Conectando…",
+  "ops.payments.mp.disconnect": "Desconectar",
+  "ops.payments.mp.disconnectConfirm":
+    "¿Desconectar Mercado Pago? Dejarán de generarse nuevos Pix y suscripciones.",
+  "ops.payments.mp.ownerOnly":
+    "Solo el propietario puede conectar o desconectar la cuenta Mercado Pago.",
+  "ops.payments.mp.oauthUnavailable":
+    "La conexión OAuth aún no está configurada. Use el access token de abajo.",
+  "ops.payments.mp.manualTitle": "Conectar con access token (avanzado)",
+  "ops.payments.mp.tokenLabel": "Access token de Mercado Pago",
+  "ops.payments.mp.tokenPlaceholder": "APP_USR-… o TEST-…",
+  "ops.payments.mp.webhookSecretLabel": "Firma secreta del webhook (opcional)",
+  "ops.payments.mp.connectToken": "Conectar con token",
+  "ops.payments.mp.webhook": "URL de webhook",
+  "ops.payments.mp.loadError": "No se pudo cargar la conexión Mercado Pago.",
+  "ops.payments.mp.connectError": "No se pudo conectar con Mercado Pago.",
+  "ops.payments.mp.disconnectError": "No se pudo desconectar de Mercado Pago.",
+  "ops.payments.mp.connectedOk": "Mercado Pago conectado con éxito.",
+  "ops.payments.mp.disconnectedOk": "Cuenta Mercado Pago desconectada.",
   "ops.payments.filterPending": "Pendientes",
   "ops.payments.filterAll": "Todas",
   "ops.payments.restricted":

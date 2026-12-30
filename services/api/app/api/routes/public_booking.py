@@ -18,6 +18,7 @@ from app.api.schemas.public_booking import (
     PublicCheckinResponse,
     PublicClientBenefitsResponse,
     PublicContextResponse,
+    PublicPaymentOptionsResponse,
     PublicRescheduleRequest,
     PublicSelfAppointmentResponse,
 )
@@ -54,6 +55,7 @@ from app.modules.agenda.public_service import (
     public_create_subscription,
     public_get_payment,
     public_list_self_appointments,
+    public_payment_options,
     public_reschedule_self_appointment,
 )
 from app.modules.agenda.service import (
@@ -63,6 +65,7 @@ from app.modules.agenda.service import (
     SlotUnavailableError,
 )
 from app.modules.billing.access import is_tenant_access_blocked
+from app.modules.payments.providers import PaymentProviderError
 
 router = APIRouter(prefix="/public", tags=["public-booking"])
 
@@ -78,6 +81,7 @@ _PUBLIC_BOOKING_ERRORS = (
     QuotaUnavailableError,
     SlotUnavailableError,
     RateLimitExceededError,
+    PaymentProviderError,
 )
 
 
@@ -122,6 +126,11 @@ def _map_public_error(exc: Exception) -> HTTPException:
         return HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Cota do plano indisponível",
+        )
+    if isinstance(exc, PaymentProviderError):
+        return HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Não foi possível gerar a cobrança Pix no momento.",
         )
     if isinstance(exc, (PublicBookingError, InvalidAppointmentError)):
         return HTTPException(
@@ -371,6 +380,30 @@ async def public_availability_endpoint(
         raise _map_public_error(exc) from exc
 
 
+@router.get(
+    "/{slug}/payment-options",
+    response_model=PublicPaymentOptionsResponse,
+    summary="Meios de pagamento habilitados no link público",
+)
+async def public_payment_options_endpoint(
+    slug: str,
+    request: Request,
+    t: str = Query(...),
+    session: AsyncSession = Depends(get_session),
+    redis: Redis = Depends(get_redis),
+) -> PublicPaymentOptionsResponse:
+    try:
+        return await public_payment_options(
+            session,
+            redis,
+            slug=slug,
+            token=t,
+            ip_address=client_ip(request),
+        )
+    except _PUBLIC_BOOKING_ERRORS as exc:
+        raise _map_public_error(exc) from exc
+
+
 @router.post(
     "/{slug}/subscriptions",
     response_model=PublicSubscriptionResponse,
@@ -393,6 +426,8 @@ async def public_create_subscription_endpoint(
             token=t,
             plan_id=body.plan_id,
             full_name=body.full_name,
+            payment_mode=body.payment_mode,
+            email=str(body.email) if body.email else None,
             ip_address=client_ip(request),
         )
     except _PUBLIC_BOOKING_ERRORS as exc:

@@ -1,5 +1,6 @@
 """Link mágico e agendamento público (sem login)."""
 
+import logging
 import re
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -14,6 +15,7 @@ from app.api.schemas.public_booking import (
     PublicClientBenefitsResponse,
     PublicContextResponse,
     PublicCreditResponse,
+    PublicPaymentOptionsResponse,
     PublicProfessionalResponse,
     PublicSelfAppointmentResponse,
     PublicServiceResponse,
@@ -25,6 +27,7 @@ from app.core.locks import acquire_lock, release_lock
 from app.core.rate_limit import enforce_rate_limit
 from app.core.redis import tenant_key
 from app.db.rls import set_tenant_context
+from app.integrations.mercadopago import MercadoPagoError
 from app.models import (
     Appointment,
     AppointmentStatus,
@@ -64,6 +67,13 @@ from app.modules.automations.service import (
 )
 from app.modules.billing.access import is_tenant_access_blocked
 from app.modules.credits.service import list_credits, remaining_amount
+from app.modules.payments.mercadopago_service import (
+    MercadoPagoNotConnectedError,
+    MercadoPagoValidationError,
+    create_client_subscription_preapproval,
+    is_mercadopago_connected,
+)
+from app.modules.payments.providers import PaymentProviderError
 from app.modules.payments.service import (
     cancel_pending_payments,
     confirm_payment,
@@ -73,6 +83,7 @@ from app.modules.payments.service import (
     get_payment_for_appointment,
     get_payment_for_subscription,
     payment_response,
+    sync_payment_with_provider,
 )
 from app.modules.subscriptions.service import (
     SubscriptionConflictError,
@@ -92,6 +103,8 @@ from redis.asyncio import Redis
 from sqlalchemy import case, func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+
+logger = logging.getLogger(__name__)
 
 MAGIC_TOKEN_TTL_SECONDS = 20 * 60
 PUBLIC_GENERIC_BLOCKED_MESSAGE = (
@@ -414,6 +427,37 @@ async def get_public_context(
     )
 
 
+async def public_payment_options(
+    session: AsyncSession,
+    redis: Redis,
+    *,
+    slug: str,
+    token: str,
+    ip_address: str | None = None,
+) -> PublicPaymentOptionsResponse:
+    """Informa se a clínica aceita assinatura recorrente via Mercado Pago."""
+    tenant_id, phone = await _validate_magic(
+        session,
+        redis,
+        slug=slug,
+        token=token,
+    )
+    await _enforce_public_rate_limit(
+        redis,
+        tenant_id=tenant_id,
+        scope="magic_payment_options",
+        ip_address=ip_address,
+        identity=canonical_phone(phone),
+        limit=settings.public_rate_limit_max_requests,
+    )
+    return PublicPaymentOptionsResponse(
+        recurring_payments_enabled=await is_mercadopago_connected(
+            session,
+            tenant_id,
+        ),
+    )
+
+
 async def _public_service(
     session: AsyncSession,
     service_id: UUID,
@@ -697,6 +741,8 @@ async def public_create_subscription(
     token: str,
     plan_id: UUID,
     full_name: str | None,
+    payment_mode: str = "pix",
+    email: str | None = None,
     ip_address: str | None = None,
 ) -> PublicSubscriptionResponse:
     """Contrata um plano pelo link mágico (cliente existente ou novo)."""
@@ -790,15 +836,73 @@ async def public_create_subscription(
         await set_tenant_context(session, tenant_id)
         return await public_subscription_response(session, subscription)
 
-    payment = await create_payment_intent(
-        session,
-        tenant_id=tenant_id,
-        client_id=client.id,
-        amount=subscription.plan.price,
-        expires_at=now
-        + timedelta(minutes=settings.payment_subscription_ttl_minutes),
-        subscription_id=subscription.id,
-    )
+    if payment_mode == "recurring":
+        tenant = await session.get(Tenant, tenant_id)
+        payer_email = (client.email or email or "").strip()
+        if tenant is None:
+            raise PublicBookingError("Clínica não encontrada")
+        if not payer_email:
+            raise PublicBookingError(
+                "Informe seu e-mail para assinatura recorrente."
+            )
+        try:
+            preapproval = await create_client_subscription_preapproval(
+                session,
+                tenant=tenant,
+                subscription=subscription,
+                payer_email=payer_email,
+                back_url=(
+                    f"{settings.public_booking_base_url.rstrip('/')}"
+                    f"/public/{slug}?t={token}"
+                ),
+                client=None,
+            )
+        except MercadoPagoNotConnectedError as exc:
+            raise PublicBookingError(
+                "Assinatura recorrente indisponível. Fale com a recepção."
+            ) from exc
+        except (MercadoPagoError, MercadoPagoValidationError) as exc:
+            logger.warning(
+                "Falha ao criar preapproval Mercado Pago tenant_id=%s: %s",
+                tenant_id,
+                exc,
+            )
+            raise PublicBookingError(
+                "Não foi possível iniciar a assinatura recorrente. Tente novamente."
+            ) from exc
+        await session.commit()
+        await set_tenant_context(session, tenant_id)
+        await record_audit(
+            session,
+            tenant_id=tenant_id,
+            actor=None,
+            action="public.subscription.create",
+            resource_type="subscription",
+            resource_id=subscription.id,
+            ip_address=ip_address,
+            details={"channel": "magic_link", "payment_mode": "recurring"},
+            actor_role="PUBLIC",
+        )
+        await set_tenant_context(session, tenant_id)
+        return await public_subscription_response(
+            session,
+            subscription,
+            checkout_url=preapproval.checkout_url,
+        )
+
+    try:
+        payment = await create_payment_intent(
+            session,
+            tenant_id=tenant_id,
+            client_id=client.id,
+            amount=subscription.plan.price,
+            expires_at=now
+            + timedelta(minutes=settings.payment_subscription_ttl_minutes),
+            subscription_id=subscription.id,
+            description=f"Assinatura {subscription.plan.name}",
+        )
+    except PaymentProviderError as exc:
+        raise PublicBookingError(str(exc)) from exc
     await session.commit()
     await set_tenant_context(session, tenant_id)
     await record_audit(
@@ -851,6 +955,18 @@ async def public_get_payment(
     if payment is None or payment.client_id != client.id:
         raise PaymentNotFoundError
 
+    if payment.status == PaymentStatus.PENDING and payment.provider == "mercadopago":
+        try:
+            if await sync_payment_with_provider(session, payment):
+                await session.commit()
+                await set_tenant_context(session, tenant_id)
+        except (MercadoPagoError, PaymentProviderError):
+            logger.warning(
+                "Falha ao sincronizar pagamento Mercado Pago tenant_id=%s payment_id=%s",
+                tenant_id,
+                payment.id,
+            )
+
     if (
         payment.status == PaymentStatus.PENDING
         and payment.expires_at <= datetime.now(UTC)
@@ -864,8 +980,26 @@ async def public_get_payment(
         await session.commit()
         await set_tenant_context(session, tenant_id)
 
+    appointment = (
+        await session.get(Appointment, payment.appointment_id)
+        if payment.appointment_id is not None
+        else None
+    )
+    subscription = (
+        await session.get(ClientSubscription, payment.subscription_id)
+        if payment.subscription_id is not None
+        else None
+    )
     data = payment_response(payment)
-    return PublicPaymentConfirmResponse(**data.model_dump())
+    return PublicPaymentConfirmResponse(
+        **data.model_dump(),
+        appointment_status=(
+            appointment.status if appointment is not None else None
+        ),
+        subscription_status=(
+            subscription.status if subscription is not None else None
+        ),
+    )
 
 
 async def public_confirm_mock_payment(
@@ -899,7 +1033,7 @@ async def public_confirm_mock_payment(
     if client is None or client.is_blocked:
         raise PaymentNotFoundError
     payment = await get_payment(session, payment_id)
-    if payment is None or payment.client_id != client.id:
+    if payment is None or payment.client_id != client.id or payment.provider != "mock":
         raise PaymentNotFoundError
 
     if payment.status == PaymentStatus.PAID:

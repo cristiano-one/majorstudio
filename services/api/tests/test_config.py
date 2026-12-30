@@ -218,3 +218,38 @@ def test_development_accepts_default_infra_and_mock_payment() -> None:
     assert fresh.storage_access_key_id == DEFAULT_STORAGE_ACCESS_KEY_ID
     assert fresh.system_step_up_secret == DEFAULT_SYSTEM_STEP_UP_SECRET
     assert len(DEFAULT_SYSTEM_STEP_UP_SECRET) >= 32
+
+
+def _mercadopago_prod_kwargs() -> dict[str, Any]:
+    kwargs = _production_kwargs()
+    kwargs.update(
+        {
+            "payment_provider": "mercadopago",
+            "mercado_pago_client_id": "client-id-123",
+            "mercado_pago_client_secret": "client-secret-1234567890",
+            "mercado_pago_webhook_secret": "webhook-secret-1234567890",
+            "mercado_pago_platform_access_token": "APP_USR-token-1234567890",
+        }
+    )
+    return kwargs
+
+
+def test_production_accepts_mercadopago_with_credentials() -> None:
+    fresh = Settings(_env_file=None, **_mercadopago_prod_kwargs())
+    assert fresh.payment_provider == "mercadopago"
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "mercado_pago_client_id",
+        "mercado_pago_client_secret",
+        "mercado_pago_webhook_secret",
+        "mercado_pago_platform_access_token",
+    ],
+)
+def test_production_requires_mercadopago_credentials(field: str) -> None:
+    kwargs = _mercadopago_prod_kwargs()
+    kwargs[field] = ""
+    with pytest.raises(ValidationError, match=field.upper()):
+        Settings(_env_file=None, **kwargs)

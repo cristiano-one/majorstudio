@@ -39,6 +39,7 @@ from app.modules.agenda.service import (
     list_appointments,
     update_appointment,
 )
+from app.modules.payments.providers import PaymentProviderError
 
 router = APIRouter(tags=["agenda"])
 
@@ -58,6 +59,11 @@ def _map_agenda_error(exc: Exception) -> HTTPException:
         return HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Cota do plano indisponível",
+        )
+    if isinstance(exc, PaymentProviderError):
+        return HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Não foi possível gerar a cobrança Pix no momento.",
         )
     return HTTPException(
         status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -134,6 +140,7 @@ async def create_appointment_endpoint(
         AgendaBusyError,
         QuotaUnavailableError,
         SlotUnavailableError,
+        PaymentProviderError,
     ) as exc:
         raise _map_agenda_error(exc) from exc
 
@@ -377,6 +384,7 @@ async def update_appointment_endpoint(
         AgendaBusyError,
         QuotaUnavailableError,
         SlotUnavailableError,
+        PaymentProviderError,
     ) as exc:
         raise _map_agenda_error(exc) from exc
 
