@@ -15,6 +15,7 @@ DEFAULT_DATABASE_URL = (
 DEFAULT_MIGRATION_DATABASE_URL = (
     "postgresql+asyncpg://major:major_dev_only@127.0.0.1:5433/major"
 )
+DEFAULT_SYSTEM_DATABASE_URL = ""
 DEFAULT_REDIS_URL = "redis://:major_dev_only@127.0.0.1:6380/0"
 DEFAULT_STORAGE_ACCESS_KEY_ID = "major_minio"
 DEFAULT_STORAGE_SECRET_ACCESS_KEY = "major_minio_dev_only"
@@ -109,7 +110,21 @@ class Settings(BaseSettings):
     # Infraestrutura (portas do HOST do compose de dev; ver .env.example)
     database_url: str = DEFAULT_DATABASE_URL
     migration_database_url: str = DEFAULT_MIGRATION_DATABASE_URL
+    # Role de sistema (major_system) para console master/workers. Em dev/test
+    # pode ficar vazia e herdar migration_database_url (owner local).
+    system_database_url: str = DEFAULT_SYSTEM_DATABASE_URL
     redis_url: str = DEFAULT_REDIS_URL
+
+    @property
+    def runtime_system_database_url(self) -> str:
+        """URL cross-tenant usada pelo console master/workers.
+
+        Em produção o compose injeta SYSTEM_DATABASE_URL (role major_system,
+        sem DDL). Em dev/test sem essa variável, mantém o fallback local para
+        não quebrar fixtures que apontam migration_database_url ao banco de
+        teste.
+        """
+        return self.system_database_url.strip() or self.migration_database_url
 
     # Segurança / Autenticação
     jwt_secret_key: str = DEFAULT_JWT_SECRET_KEY
@@ -235,11 +250,14 @@ class Settings(BaseSettings):
             invalid.append("INTERNAL_API_TOKEN")
         if _insecure_url(self.database_url, default=DEFAULT_DATABASE_URL):
             invalid.append("DATABASE_URL")
-        if _insecure_url(
-            self.migration_database_url,
-            default=DEFAULT_MIGRATION_DATABASE_URL,
+        if (
+            _insecure_url(
+                self.system_database_url,
+                default=DEFAULT_SYSTEM_DATABASE_URL,
+            )
+            or self.system_database_url.strip() == self.database_url.strip()
         ):
-            invalid.append("MIGRATION_DATABASE_URL")
+            invalid.append("SYSTEM_DATABASE_URL")
         if _insecure_url(self.redis_url, default=DEFAULT_REDIS_URL):
             invalid.append("REDIS_URL")
         if self.storage_provider.strip().lower() != "local":

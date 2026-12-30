@@ -130,7 +130,10 @@ nmap -Pn -p- <IP_PUBLICO>          # executar de fora da VCN
   - `major_app`: `NOSUPERUSER NOBYPASSRLS`, runtime da API (`DATABASE_URL`);
   - `major_system`: `NOSUPERUSER`, sem DDL, `BYPASSRLS` apenas para console
     master (`/sistema`) e workers enumerarem tenants; senha própria
-    (`SYSTEM_DATABASE_URL`), nunca igual às demais;
+    (`SYSTEM_DATABASE_URL`), nunca igual às demais. A migration `0056`
+    restringe os grants dessa role às tabelas `tenants`, `tenant_billing`,
+    `tenant_payments` e `audit_logs` (sem DML amplo); o runtime não recebe
+    `MIGRATION_DATABASE_URL`/owner/DDL;
   - `POSTGRES_APP_PASSWORD` e `POSTGRES_SYSTEM_PASSWORD` são obrigatórios no
     compose e o init script aborta se ausentes/iguais ao owner.
 - [ ] Worker/scheduler/API **não** recebem `POSTGRES_USER`, `POSTGRES_PASSWORD`
@@ -257,8 +260,14 @@ permanecem e devem ser consideradas no planejamento:
 - **Relatório/auditoria:** o `FINAL-REPORT.md` da execução original mantém uma
   lacuna de citação de caminho de dependência (`X-addebd3656`) que não altera
   o achado principal; o relatório é um artefato histórico da auditoria.
-- **Papéis de banco:** a role `major_system` (`NOSUPERUSER`, sem DDL, com
-  `BYPASSRLS`) é usada pelo console master e workers para operações
-  cross-tenant; o owner/DDL (`major`) fica restrito ao serviço one-off
-  `migrate`. Reduzir ainda mais esse privilégio exige migrar essas operações
-  para funções `SECURITY DEFINER` ou serviço separado, fora desta rodada.
+- **Papéis de banco:** o runtime não recebe mais `MIGRATION_DATABASE_URL`
+  (owner/DDL existe só no serviço one-off `migrate`). A role `major_system`
+  (`NOSUPERUSER`, sem DDL, com `BYPASSRLS`) é usada pelo console master e
+  workers para operações cross-tenant e teve os grants restringidos pela
+  migration `0056` às tabelas `tenants`, `tenant_billing`, `tenant_payments` e
+  `audit_logs`. Reduzir ainda mais o `BYPASSRLS` exigiria migrar essas
+  operações para funções `SECURITY DEFINER` ou serviço separado.
+- **WhatsApp multi-processo:** cada envio revalida no banco se a conta segue
+  `CONNECTED` com o mesmo número/token antes da chamada HTTP; desconexão em
+  outro processo invalida o envio e o token é revogado na Meta. Permanece
+  apenas a janela mínima entre essa checagem e o POST HTTP em andamento.

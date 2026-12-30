@@ -4,7 +4,7 @@ import asyncio
 from logging.config import fileConfig
 
 from alembic import context
-from app.core.config import settings
+from app.core.config import DEFAULT_MIGRATION_DATABASE_URL, settings
 from app.db.base import Base
 from app.models import Tenant, User  # noqa: F401
 from sqlalchemy import Connection
@@ -21,7 +21,21 @@ target_metadata = Base.metadata
 def _database_url() -> str:
     """Prioriza a URL definida no Config (testes) e cai para o owner/migrations."""
     url = config.get_main_option("sqlalchemy.url")
-    return url or settings.migration_database_url
+    if url:
+        return url
+    migration_url = settings.migration_database_url.strip()
+    if settings.app_env.strip().lower() in {"production", "prod"}:
+        upper = migration_url.upper()
+        if (
+            not migration_url
+            or migration_url == DEFAULT_MIGRATION_DATABASE_URL
+            or "CHANGE_ME" in upper
+            or "DEV_ONLY" in upper
+        ):
+            raise RuntimeError(
+                "MIGRATION_DATABASE_URL (owner/DDL) obrigatória em produção"
+            )
+    return migration_url
 
 
 def _run_migrations(connection: Connection) -> None:

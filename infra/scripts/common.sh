@@ -202,13 +202,17 @@ SELECT format('GRANT CONNECT ON DATABASE %I TO %I', :'db_name', :'system_user') 
 SELECT format('GRANT USAGE ON SCHEMA public TO %I', :'app_user') \gexec
 SELECT format('GRANT USAGE ON SCHEMA public TO %I', :'system_user') \gexec
 SELECT format('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO %I', :'app_user') \gexec
-SELECT format('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO %I', :'system_user') \gexec
 SELECT format('GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO %I', :'app_user') \gexec
-SELECT format('GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO %I', :'system_user') \gexec
 SELECT format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO %I', :'owner_user', :'app_user') \gexec
-SELECT format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO %I', :'owner_user', :'system_user') \gexec
 SELECT format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO %I', :'owner_user', :'app_user') \gexec
-SELECT format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO %I', :'owner_user', :'system_user') \gexec
+SELECT format('GRANT SELECT, UPDATE ON TABLE public.tenants TO %I', :'system_user')
+  WHERE to_regclass('public.tenants') IS NOT NULL \gexec
+SELECT format('GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.tenant_billing TO %I', :'system_user')
+  WHERE to_regclass('public.tenant_billing') IS NOT NULL \gexec
+SELECT format('GRANT SELECT, INSERT ON TABLE public.tenant_payments TO %I', :'system_user')
+  WHERE to_regclass('public.tenant_payments') IS NOT NULL \gexec
+SELECT format('GRANT SELECT, INSERT ON TABLE public.audit_logs TO %I', :'system_user')
+  WHERE to_regclass('public.audit_logs') IS NOT NULL \gexec
 SELECT format('REVOKE UPDATE, DELETE ON TABLE public.audit_logs FROM %I', :'app_user')
   WHERE to_regclass('public.audit_logs') IS NOT NULL \gexec
 SELECT format('REVOKE UPDATE, DELETE ON TABLE public.audit_logs FROM %I', :'system_user')

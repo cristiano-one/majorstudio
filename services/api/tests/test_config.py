@@ -8,10 +8,10 @@ from app.core.config import (
     DEFAULT_ENCRYPTION_KEY,
     DEFAULT_INTERNAL_API_TOKEN,
     DEFAULT_JWT_SECRET_KEY,
-    DEFAULT_MIGRATION_DATABASE_URL,
     DEFAULT_REDIS_URL,
     DEFAULT_STORAGE_ACCESS_KEY_ID,
     DEFAULT_STORAGE_SECRET_ACCESS_KEY,
+    DEFAULT_SYSTEM_DATABASE_URL,
     Settings,
     get_settings,
     settings,
@@ -28,8 +28,8 @@ def _production_kwargs() -> dict[str, Any]:
         "database_url": (
             "postgresql+asyncpg://major_app:db-pass-prod@postgres:5432/major"
         ),
-        "migration_database_url": (
-            "postgresql+asyncpg://major:owner-pass-prod@postgres:5432/major"
+        "system_database_url": (
+            "postgresql+asyncpg://major_system:sys-pass-prod@postgres:5432/major"
         ),
         "redis_url": "redis://:redis-pass-prod@redis:6379/0",
         "storage_provider": "s3",
@@ -86,7 +86,10 @@ def test_production_accepts_strong_secrets() -> None:
     [
         ("database_url", DEFAULT_DATABASE_URL),
         ("database_url", "postgresql+asyncpg://major_app:major_app_dev_only@db/major"),
-        ("migration_database_url", DEFAULT_MIGRATION_DATABASE_URL),
+        ("system_database_url", ""),
+        ("system_database_url", DEFAULT_SYSTEM_DATABASE_URL),
+        ("system_database_url", "postgresql+asyncpg://major_system:CHANGE_ME_SYSTEM@postgres:5432/major"),
+        ("system_database_url", "postgresql+asyncpg://major_system:major_system_dev_only@postgres:5432/major"),
         ("redis_url", DEFAULT_REDIS_URL),
         ("redis_url", "redis://:major_dev_only@redis:6379/0"),
         ("redis_url", "redis://:CHANGE_ME@redis:6379/0"),
@@ -125,6 +128,13 @@ def test_production_rejects_mock_payment_provider() -> None:
     kwargs = _production_kwargs()
     kwargs["payment_provider"] = "mock"
     with pytest.raises(ValidationError, match="PAYMENT_PROVIDER"):
+        Settings(_env_file=None, **kwargs)
+
+
+def test_production_rejects_system_url_equal_to_app_url() -> None:
+    kwargs = _production_kwargs()
+    kwargs["system_database_url"] = kwargs["database_url"]
+    with pytest.raises(ValidationError, match="SYSTEM_DATABASE_URL"):
         Settings(_env_file=None, **kwargs)
 
 

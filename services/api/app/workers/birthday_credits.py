@@ -24,17 +24,17 @@ class BirthdayRunResult:
 
 async def run_all() -> BirthdayRunResult:
     """Percorre tenants ativos e gera créditos idempotentes do ano."""
-    owner_engine = create_engine(settings.migration_database_url)
+    system_engine = create_engine(settings.runtime_system_database_url)
     app_engine = create_engine(settings.database_url)
-    owner_factory = create_session_factory(owner_engine)
+    system_factory = create_session_factory(system_engine)
     app_factory = create_session_factory(app_engine)
     created = 0
     errors = 0
     tenants_count = 0
     try:
-        async with owner_factory() as owner_session:
+        async with system_factory() as system_session:
             tenants = (
-                await owner_session.scalars(
+                await system_session.scalars(
                     select(Tenant)
                     .outerjoin(
                         TenantBilling,
@@ -97,7 +97,7 @@ async def run_all() -> BirthdayRunResult:
                         tenant.slug,
                     )
     finally:
-        await owner_engine.dispose()
+        await system_engine.dispose()
         await app_engine.dispose()
     return BirthdayRunResult(
         tenants=tenants_count,

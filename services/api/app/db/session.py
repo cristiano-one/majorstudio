@@ -33,16 +33,18 @@ async def get_session() -> AsyncIterator[AsyncSession]:
 
 
 async def get_system_session() -> AsyncIterator[AsyncSession]:
-    """Sessão owner exclusiva do console master (cross-tenant).
+    """Sessão cross-tenant exclusiva do console master/workers.
 
-    O console do provedor precisa listar todos os tenants. A credencial de
-    runtime (`major_app`) continua sujeita à RLS; esta sessão só é exposta atrás
-    da senha master e nunca é usada por rotas de tenant.
+    O console do provedor precisa listar todos os tenants e os workers
+    precisam descobrir quais tenants processar. A credencial de runtime
+    (`major_app`) continua sujeita à RLS; esta sessão usa a role dedicada
+    `major_system` (sem DDL/superuser, com BYPASSRLS e grants restritos às
+    tabelas de billing/tenants/audit) e só é exposta atrás da senha master.
     """
-    owner_engine = create_engine(settings.migration_database_url)
-    owner_factory = create_session_factory(owner_engine)
+    system_engine = create_engine(settings.runtime_system_database_url)
+    system_factory = create_session_factory(system_engine)
     try:
-        async with owner_factory() as session:
+        async with system_factory() as session:
             yield session
     finally:
-        await owner_engine.dispose()
+        await system_engine.dispose()

@@ -43,9 +43,10 @@ x-api-env: &api-env
   # Conexão da aplicação usa role major_app (NOSUPERUSER + NOBYPASSRLS) para garantir RLS Zero-Leak
   DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
   # Console master/workers usam a role dedicada major_system (NOSUPERUSER, sem
-  # DDL, apenas DML + BYPASSRLS para enumerar tenants). O nome legado da variável
-  # é exigido por Settings; a URL owner/DDL fica restrita ao serviço `migrate`.
-  MIGRATION_DATABASE_URL: ${SYSTEM_DATABASE_URL:?SYSTEM_DATABASE_URL is required (role major_system, DML only)}
+  # DDL, DML restrito + BYPASSRLS para enumerar tenants). A URL owner/DDL fica
+  # restrita ao serviço one-off `migrate`; o runtime nunca recebe
+  # MIGRATION_DATABASE_URL/owner.
+  SYSTEM_DATABASE_URL: ${SYSTEM_DATABASE_URL:?SYSTEM_DATABASE_URL is required (role major_system, DML only)}
   REDIS_URL: ${REDIS_URL:?REDIS_URL is required}
   REDIS_HOST: redis
   REDIS_PORT: "6379"

@@ -779,6 +779,73 @@ def test_whatsapp_opt_in_corrective_migration_resets_only_unverified_legacy(
         asyncio.run(_drop_database(owner_url))
 
 
+def test_restrict_system_role_privileges_migration(
+    database_urls,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    owner_url = database_urls["owner"]
+    role = "major_system_mig_test"
+    monkeypatch.setenv("POSTGRES_SYSTEM_USER", role)
+    asyncio.run(_create_database(owner_url))
+    migration_url = make_url(owner_url).set(database=MIGRATION_DB_NAME)
+    config = Config(str(API_DIR / "alembic.ini"))
+    config.set_main_option("script_location", str(API_DIR / "migrations"))
+    config.set_main_option(
+        "sqlalchemy.url",
+        migration_url.render_as_string(hide_password=False),
+    )
+
+    async def role_sql(sql: str) -> None:
+        connection = await _connect(owner_url, database="postgres")
+        try:
+            await connection.execute(sql)
+        finally:
+            await connection.close()
+
+    async def privileges() -> dict[str, bool]:
+        connection = await _connect(owner_url, database=MIGRATION_DB_NAME)
+        try:
+            row = await connection.fetchrow(
+                """
+                SELECT
+                  has_table_privilege($1, 'public.tenants', 'SELECT') AS tenants_sel,
+                  has_table_privilege($1, 'public.tenant_billing', 'UPDATE') AS billing_upd,
+                  has_table_privilege($1, 'public.tenant_payments', 'INSERT') AS payments_ins,
+                  has_table_privilege($1, 'public.audit_logs', 'INSERT') AS audit_ins,
+                  has_table_privilege($1, 'public.audit_logs', 'UPDATE') AS audit_upd,
+                  has_table_privilege($1, 'public.users', 'SELECT') AS users_sel,
+                  has_table_privilege($1, 'public.clients', 'SELECT') AS clients_sel
+                """,
+                role,
+            )
+        finally:
+            await connection.close()
+        assert row is not None
+        return {str(key): bool(value) for key, value in row.items()}
+
+    try:
+        asyncio.run(role_sql(f'DROP ROLE IF EXISTS "{role}"'))
+        asyncio.run(role_sql(f'CREATE ROLE "{role}" LOGIN'))
+        command.upgrade(config, "head")
+        restricted = asyncio.run(privileges())
+        assert restricted["tenants_sel"] is True
+        assert restricted["billing_upd"] is True
+        assert restricted["payments_ins"] is True
+        assert restricted["audit_ins"] is True
+        assert restricted["audit_upd"] is False
+        assert restricted["users_sel"] is False
+        assert restricted["clients_sel"] is False
+
+        command.downgrade(config, "0055_tenant_scoped_composite_fks")
+        broad = asyncio.run(privileges())
+        assert broad["users_sel"] is True
+        assert broad["clients_sel"] is True
+        assert broad["audit_upd"] is True
+    finally:
+        asyncio.run(_drop_database(owner_url))
+        asyncio.run(role_sql(f'DROP ROLE IF EXISTS "{role}"'))
+
+
 def test_tenant_scoped_composite_fks_and_waba_function(database_urls) -> None:
     owner_url = database_urls["owner"]
     asyncio.run(_create_database(owner_url))
