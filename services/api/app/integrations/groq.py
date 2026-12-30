@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
+from typing import Any
 
 import httpx
 
@@ -12,6 +14,15 @@ from app.core.config import settings
 logger = logging.getLogger(__name__)
 
 _USER_AGENT = "Major-Studio/1.0"
+_MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+_CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]+")
+
+
+def _sanitize_detail(value: str, *, limit: int = 300) -> str:
+    """Remove CR/LF/controles para não permitir forja de linhas de log."""
+    cleaned = _CONTROL_CHARS_RE.sub(" ", value)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    return cleaned[:limit]
 
 
 class GroqError(Exception):
@@ -73,12 +84,12 @@ def _error_detail(response: httpx.Response) -> str:
         message = error.get("message")
         code = error.get("code") or error.get("type")
         if isinstance(message, str) and message.strip():
-            detail = message.strip()
+            detail = _sanitize_detail(message)
             if isinstance(code, str) and code.strip():
-                return f"{detail} (code: {code.strip()})"
+                return f"{detail} (code: {_sanitize_detail(code, limit=80)})"
             return detail
-    text = response.text.strip()
-    return text[:300] if text else ""
+    text = _sanitize_detail(response.text)
+    return text
 
 
 def _raise_for_status(response: httpx.Response, model: str) -> None:
@@ -98,7 +109,7 @@ def _raise_for_status(response: httpx.Response, model: str) -> None:
         "Groq recusou a chamada (HTTP %s, model=%s, detail=%s)",
         response.status_code,
         model,
-        detail[:300],
+        _sanitize_detail(detail, limit=200),
     )
     raise GroqError(message)
 
@@ -111,6 +122,44 @@ def _retry_delay(response: httpx.Response, attempt: int) -> float:
         except ValueError:
             pass
     return min(1.5 * (attempt + 1), 8.0)
+
+
+async def _send_limited(
+    client: httpx.AsyncClient,
+    method: str,
+    url: str,
+    *,
+    headers: dict[str, str],
+    max_bytes: int = _MAX_RESPONSE_BYTES,
+    **kwargs: Any,
+) -> httpx.Response:
+    """Executa a requisição limitando o corpo lido (proteção de memória)."""
+    async with client.stream(method, url, headers=headers, **kwargs) as response:
+        declared = response.headers.get("content-length")
+        if declared:
+            try:
+                declared_bytes = int(declared)
+            except ValueError:
+                declared_bytes = 0
+            if declared_bytes > max_bytes:
+                raise GroqError(
+                    "Resposta da Groq excedeu o limite máximo permitido."
+                )
+        chunks: list[bytes] = []
+        total = 0
+        async for chunk in response.aiter_bytes():
+            total += len(chunk)
+            if total > max_bytes:
+                raise GroqError(
+                    "Resposta da Groq excedeu o limite máximo permitido."
+                )
+            chunks.append(chunk)
+        return httpx.Response(
+            status_code=response.status_code,
+            headers=response.headers,
+            content=b"".join(chunks),
+            request=response.request,
+        )
 
 
 async def _post(
@@ -128,14 +177,18 @@ async def _post(
     for attempt in range(settings.groq_max_retries + 1):
         try:
             if files is not None:
-                response = await client.post(
+                response = await _send_limited(
+                    client,
+                    "POST",
                     url,
                     headers=headers,
                     files=files,
                     data=data or {},
                 )
             else:
-                response = await client.post(
+                response = await _send_limited(
+                    client,
+                    "POST",
                     url,
                     headers=headers,
                     json=json_body or {},
@@ -261,7 +314,12 @@ async def list_models(
         timeout=request_timeout or settings.groq_test_timeout_seconds
     ) as client:
         try:
-            response = await client.get(_models_url(), headers=headers)
+            response = await _send_limited(
+                client,
+                "GET",
+                _models_url(),
+                headers=headers,
+            )
         except httpx.HTTPError as exc:
             raise GroqError("Não foi possível consultar os modelos da Groq.") from exc
 

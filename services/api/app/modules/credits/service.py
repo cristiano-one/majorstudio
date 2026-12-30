@@ -65,6 +65,15 @@ async def use_credit(
     today: date,
     sale_id: UUID | None = None,
 ) -> ClientCreditUsage:
+    locked_credit = await session.scalar(
+        select(ClientCredit)
+        .where(ClientCredit.id == credit.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if locked_credit is None:
+        raise ClientCreditValidationError("Crédito não encontrado")
+    credit = locked_credit
     if credit.expires_at < today:
         raise ClientCreditValidationError("Crédito expirado")
     remaining = remaining_amount(credit)
@@ -74,7 +83,11 @@ async def use_credit(
         )
     if body.appointment_id is not None:
         appointment = await session.get(Appointment, body.appointment_id)
-        if appointment is None or appointment.client_id != credit.client_id:
+        if (
+            appointment is None
+            or appointment.client_id != credit.client_id
+            or appointment.tenant_id != credit.tenant_id
+        ):
             raise ClientCreditValidationError(
                 "Agendamento não pertence a este cliente"
             )

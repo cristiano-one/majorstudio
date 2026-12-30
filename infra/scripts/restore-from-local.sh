@@ -26,11 +26,13 @@
 # ==============================================================================
 
 set -euo pipefail
+umask 077
 
 BACKUPS_ROOT="${MAJOR_BACKUPS_DIR:-$HOME/Backups/major}"
 REMOTE_BASE="/opt/major-studio"
 SEARCH_DIR=""
 LOCAL_FILE=""
+LOCAL_SHA_INPUT=""
 KEEP_REMOTE=0
 REMOTE_OPTS=()
 ARGS=()
@@ -39,6 +41,7 @@ for a in "$@"; do
   case "$a" in
     --dir=*)         SEARCH_DIR="${a#*=}" ;;
     --remote-base=*) REMOTE_BASE="${a#*=}" ;;
+    --sha256=*)      LOCAL_SHA_INPUT="${a#*=}" ;;
     --keep-remote)   KEEP_REMOTE=1 ;;
     --yes|-y|--neutralize|--no-safety-dump)
                      REMOTE_OPTS+=("$a") ;;
@@ -76,6 +79,36 @@ fi
 [[ -s "$LOCAL_FILE" ]] || { echo "ERRO: arquivo '$LOCAL_FILE' está vazio" >&2; exit 1; }
 LOCAL_FILE=$(readlink -f "$LOCAL_FILE")
 FILE_SIZE=$(stat -c %s "$LOCAL_FILE")
+
+# Exige checksum SHA-256 confiável (--sha256=... ou <arquivo>.sha256 gerado
+# pelo backup-to-local/backup-package) antes de enviar/restaurar o pacote.
+if [[ -z "$LOCAL_SHA_INPUT" ]]; then
+  if [[ -f "$LOCAL_FILE.sha256" && ! -L "$LOCAL_FILE.sha256" ]]; then
+    read -r LOCAL_SHA_INPUT _ < "$LOCAL_FILE.sha256" || true
+  else
+    echo "ERRO: checksum SHA-256 obrigatório: informe --sha256=<hex> ou forneça $LOCAL_FILE.sha256" >&2
+    exit 1
+  fi
+fi
+LOCAL_SHA_INPUT="$(printf '%s' "$LOCAL_SHA_INPUT" | tr '[:upper:]' '[:lower:]')"
+[[ "$LOCAL_SHA_INPUT" =~ ^[0-9a-f]{64}$ ]] || {
+  echo "ERRO: checksum SHA-256 inválido (esperado 64 hex)." >&2
+  exit 1
+}
+ACTUAL_SHA="$(sha256sum "$LOCAL_FILE" | cut -d' ' -f1)"
+[[ "$ACTUAL_SHA" == "$LOCAL_SHA_INPUT" ]] || {
+  echo "ERRO: SHA-256 de '$LOCAL_FILE' diverge (esperado=$LOCAL_SHA_INPUT, obtido=$ACTUAL_SHA)." >&2
+  exit 1
+}
+
+# Fail-closed: pacote com storage-snapshot não pode ser restaurado com
+# --neutralize (o storage não é sanitizado).
+if [[ " ${REMOTE_OPTS[*]} " == *" --neutralize "* ]]; then
+  if tar -tf "$LOCAL_FILE" 2>/dev/null | grep -qE '(^|/)storage-snapshot(/|$)'; then
+    echo "ERRO: pacote contém storage-snapshot; --neutralize exige pacote --db-only." >&2
+    exit 1
+  fi
+fi
 
 # Magic bytes do tar (ustar) — descobrir um arquivo errado antes de subir GB.
 MAGIC=$(LC_ALL=C head -c 265 "$LOCAL_FILE" | LC_ALL=C tr -d '[:cntrl:]')
@@ -118,23 +151,24 @@ fi
 echo "   ok — staging em ~/$REMOTE_DIR"
 
 REMOTE_FILE="$REMOTE_DIR/$(basename "$LOCAL_FILE")"
-ssh -n "$SSH_HOST" "mkdir -p '$REMOTE_DIR' && chmod 755 '$REMOTE_DIR'"
+ssh -n "$SSH_HOST" "umask 077 && mkdir -p '$REMOTE_DIR' && chmod 700 '$REMOTE_DIR'"
 
 cleanup_remote() {
-  (( KEEP_REMOTE )) && { echo "Staging mantido em $SSH_HOST:~/$REMOTE_FILE (--keep-remote)."; return 0; }
+  (( KEEP_REMOTE )) && { echo "Staging mantido em $SSH_HOST:~/$REMOTE_FILE (modo 600, diretório 700; --keep-remote)."; return 0; }
   ssh -n "$SSH_HOST" "rm -rf '$REMOTE_DIR'" 2>/dev/null || \
     echo "AVISO: não consegui limpar $SSH_HOST:~/$REMOTE_DIR — remova à mão." >&2
 }
 trap cleanup_remote EXIT
 
 echo "== 2/4 Enviando o pacote ($(human "$FILE_SIZE"))"
-rsync --partial --inplace --progress --human-readable \
+rsync --partial --inplace --chmod=F600 --progress --human-readable \
   "$LOCAL_FILE" "$SSH_HOST:$REMOTE_FILE"
 
 echo
 echo "== 3/4 Restaurando no nó"
 # -t: o restore-package.sh pede confirmação interativa ("RESTAURAR") sem --yes.
-REMOTE_CMD=$(printf '%q ' "$REMOTE_SCRIPT" "$REMOTE_HOME/$REMOTE_FILE" "${REMOTE_OPTS[@]}")
+REMOTE_CMD=$(printf '%q ' "$REMOTE_SCRIPT" "$REMOTE_HOME/$REMOTE_FILE" \
+  "--sha256=$LOCAL_SHA_INPUT" "${REMOTE_OPTS[@]}")
 ssh -t "$SSH_HOST" "$REMOTE_CMD"
 
 echo

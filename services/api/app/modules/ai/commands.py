@@ -18,6 +18,7 @@ from app.api.schemas.finance import (
 )
 from app.core.auth.dependencies import Principal
 from app.core.config import settings
+from app.core.locks import acquire_lock, release_lock
 from app.core.redis import tenant_key
 from app.db.rls import set_tenant_context
 from app.models import (
@@ -65,13 +66,16 @@ from app.modules.ai.agent import (
 from app.modules.ai.drafts import (
     DraftAction,
     DraftKind,
-    delete_draft,
+    consume_draft,
     load_draft,
+    restore_draft,
 )
 from app.modules.ai.privacy import (
     PiiEntityType,
     PiiVault,
+    PiiVaultBusyError,
     register_user_entities,
+    vault_session_lock,
 )
 from app.modules.ai.providers import (
     ChatProviderError,
@@ -188,11 +192,24 @@ async def clear_command_memory(
     )
 
 
+def _command_state_ttl() -> int:
+    """Histórico/memória nunca vivem mais que o cofre PII correspondente."""
+    history_ttl = max(1, int(settings.ai_command_history_ttl_seconds))
+    if settings.ai_privacy_enabled:
+        return min(history_ttl, max(1, int(settings.ai_privacy_ttl_seconds)))
+    return history_ttl
+
+
 async def _persist_vault(vault: PiiVault | None) -> None:
     if vault is None or not vault.has_entries:
         return
     try:
-        await vault.save()
+        saved = await vault.save()
+        if not saved:
+            logger.warning(
+                "MAJOR IA: cofre PII desatualizado não sobrescrito (tenant_id=%s)",
+                vault.tenant_id,
+            )
     except Exception:
         logger.warning(
             "MAJOR IA: falha ao persistir cofre PII do comando (tenant_id=%s)",
@@ -228,7 +245,7 @@ async def _save_memory(
     await redis.set(
         _memory_key(tenant_id, user_id, conversation_id),
         json.dumps(memory, ensure_ascii=False),
-        ex=settings.ai_command_history_ttl_seconds,
+        ex=_command_state_ttl(),
     )
 
 
@@ -250,7 +267,13 @@ async def _remember_options(
     if options:
         memory["options"] = {
             str(number): (
-                vault.redact_text(text) if vault is not None else text
+                vault.redact_text(
+                    text,
+                    neutralize_markers=False,
+                    restrict_existing_tokens=True,
+                )
+                if vault is not None
+                else text
             )
             for number, text in options.items()
         }
@@ -547,7 +570,11 @@ async def _save_history(
 ) -> None:
     try:
         messages = ModelMessagesTypeAdapter.validate_json(messages_json)
-        safe_messages = sanitize_message_history(messages, vault)
+        safe_messages = sanitize_message_history(
+            messages,
+            vault,
+            restrict_to_allowed=True,
+        )
         if safe_messages is None:
             return
         trimmed = _trim_history(safe_messages)
@@ -558,7 +585,11 @@ async def _save_history(
                 settings.ai_command_history_summary_max_chars,
             )
             if new_summary and vault is not None:
-                new_summary = vault.redact_text(new_summary)
+                new_summary = vault.redact_text(
+                    new_summary,
+                    neutralize_markers=False,
+                    allow_existing_tokens=True,
+                )
             if new_summary:
                 previous = await _load_history_summary(
                     redis,
@@ -567,10 +598,18 @@ async def _save_history(
                     conversation_id=conversation_id,
                 )
                 if previous and vault is not None:
-                    previous = vault.redact_text(previous)
+                    previous = vault.redact_text(
+                        previous,
+                        neutralize_markers=False,
+                        allow_existing_tokens=True,
+                    )
                 combined = f"{previous}\n{new_summary}".strip() if previous else new_summary
                 if vault is not None:
-                    combined = vault.redact_text(combined)
+                    combined = vault.redact_text(
+                        combined,
+                        neutralize_markers=False,
+                        allow_existing_tokens=True,
+                    )
                 combined = combined[-settings.ai_command_history_summary_max_chars :].lstrip()
                 await redis.set(
                     _history_summary_key(
@@ -579,12 +618,12 @@ async def _save_history(
                         conversation_id,
                     ),
                     combined,
-                    ex=settings.ai_command_history_ttl_seconds,
+                    ex=_command_state_ttl(),
                 )
         await redis.set(
             _history_key(tenant_id, user_id, conversation_id),
             ModelMessagesTypeAdapter.dump_json(trimmed),
-            ex=settings.ai_command_history_ttl_seconds,
+            ex=_command_state_ttl(),
         )
     except Exception:
         logger.exception(
@@ -1049,6 +1088,45 @@ async def run_command(
     text: str,
     conversation_id: UUID | None = None,
 ) -> tuple[str, list[DraftAction], UUID]:
+    """Executa o agente autenticado com lock de cofre PII por usuário."""
+    if not settings.ai_privacy_enabled:
+        return await _run_command_impl(
+            session,
+            redis,
+            principal=principal,
+            text=text,
+            conversation_id=conversation_id,
+        )
+    try:
+        async with vault_session_lock(
+            redis,
+            tenant_id=principal.tenant_id,
+            scope="command",
+            session_id=str(principal.user_id),
+            ttl_seconds=int(settings.ai_command_timeout_seconds * 2 + 30),
+            wait_seconds=5.0,
+        ):
+            return await _run_command_impl(
+                session,
+                redis,
+                principal=principal,
+                text=text,
+                conversation_id=conversation_id,
+            )
+    except PiiVaultBusyError as exc:
+        raise AiCommandExecutionError(
+            "Já existe um comando da MAJOR IA em andamento. Aguarde a conclusão."
+        ) from exc
+
+
+async def _run_command_impl(
+    session: AsyncSession,
+    redis: Redis,
+    *,
+    principal: Principal,
+    text: str,
+    conversation_id: UUID | None = None,
+) -> tuple[str, list[DraftAction], UUID]:
     """Executa o agente autenticado e devolve resposta, rascunhos e conversa."""
     tenant = await session.get(Tenant, principal.tenant_id)
     tenant_settings = await session.get(TenantSettings, principal.tenant_id)
@@ -1113,6 +1191,10 @@ async def run_command(
         today=datetime.now(ZoneInfo(settings.default_tenant_timezone)).date(),
         pii_vault=vault,
     )
+    if vault is not None:
+        # Texto do usuário é fronteira não confiável: nenhum marcador
+        # <<TIPO_N>> literal pode seguir para o modelo/restauração.
+        text = vault.neutralize_markers(text)
     raw_history = await _load_history(
         redis,
         tenant_id=principal.tenant_id,
@@ -1127,7 +1209,11 @@ async def run_command(
         conversation_id=conversation_id,
     )
     if vault is not None and history_summary:
-        history_summary = vault.redact_text(history_summary)
+        history_summary = vault.redact_text(
+            history_summary,
+            neutralize_markers=False,
+            allow_existing_tokens=True,
+        )
     memory = await _load_memory(
         redis,
         tenant_id=principal.tenant_id,
@@ -1144,7 +1230,13 @@ async def run_command(
                 continue
             if isinstance(value, str) and value:
                 stored_options[number] = (
-                    vault.redact_text(value) if vault is not None else value
+                    vault.redact_text(
+                        value,
+                        neutralize_markers=False,
+                        allow_existing_tokens=True,
+                    )
+                    if vault is not None
+                    else value
                 )
     text = _resolve_option_choice(text, history, stored_options)
     stored = memory.get("phones")
@@ -1191,9 +1283,19 @@ async def run_command(
         )
         fast_reply = None
     if fast_reply is not None:
-        history_text = vault.redact_text(text) if vault is not None else text
+        history_text = (
+            vault.redact_text(
+                text,
+                neutralize_markers=False,
+                allow_existing_tokens=True,
+            )
+            if vault is not None
+            else text
+        )
         history_reply = (
-            vault.redact_text(fast_reply) if vault is not None else fast_reply
+            vault.redact_text(fast_reply)
+            if vault is not None
+            else fast_reply
         )
         await _save_history(
             redis,
@@ -1232,6 +1334,7 @@ async def run_command(
             explicit=tenant_settings.ai_fallback_model,
         )
         if fallback is not None:
+            persist_fallback = principal.role == UserRole.OWNER
             tenant_settings.ai_model = fallback
             deps.tenant_settings = tenant_settings
             try:
@@ -1244,6 +1347,7 @@ async def run_command(
                 )
             except Exception as retry_exc:
                 tenant_settings.ai_model = previous
+                deps.tenant_settings = tenant_settings
                 logger.exception(
                     "Fallback de modelo da MAJOR IA falhou "
                     "(tenant_id=%s, anterior=%s, fallback=%s)",
@@ -1257,22 +1361,36 @@ async def run_command(
                     "Configurações → Agente MAJOR IA."
                 ) from retry_exc
 
-            try:
-                await session.commit()
-                await set_tenant_context(session, principal.tenant_id)
-            except Exception:
-                logger.exception(
-                    "Falha ao persistir o modelo fallback (tenant_id=%s)",
-                    principal.tenant_id,
-                )
-                await session.rollback()
-                await set_tenant_context(session, principal.tenant_id)
+            if persist_fallback:
+                try:
+                    await session.commit()
+                    await set_tenant_context(session, principal.tenant_id)
+                except Exception:
+                    logger.exception(
+                        "Falha ao persistir o modelo fallback (tenant_id=%s)",
+                        principal.tenant_id,
+                    )
+                    await session.rollback()
+                    await set_tenant_context(session, principal.tenant_id)
+                    tenant_settings.ai_model = previous
+                    deps.tenant_settings = tenant_settings
+                    persist_fallback = False
+            else:
+                tenant_settings.ai_model = previous
+                deps.tenant_settings = tenant_settings
 
-            note = (
-                f"\n\n⚠️ O modelo anterior ({previous}) não estava disponível "
-                f"no provedor de IA; passei a usar {fallback}. Você pode "
-                "ajustar em Configurações → Agente MAJOR IA."
-            )
+            if persist_fallback:
+                note = (
+                    f"\n\n⚠️ O modelo anterior ({previous}) não estava disponível "
+                    f"no provedor de IA; passei a usar {fallback}. Você pode "
+                    "ajustar em Configurações → Agente MAJOR IA."
+                )
+            else:
+                note = (
+                    f"\n\n⚠️ O modelo anterior ({previous}) não estava disponível "
+                    f"no provedor de IA. Usei {fallback} temporariamente; o "
+                    f"modelo salvo continua {previous}."
+                )
             await _save_history(
                 redis,
                 tenant_id=principal.tenant_id,
@@ -1447,17 +1565,22 @@ async def confirm_draft(
     principal: Principal,
     draft_id: UUID,
 ) -> Appointment | FinancialEntryResponse:
-    """Executa um rascunho previamente criado pelo agente."""
-    draft = await load_draft(
+    """Executa um rascunho previamente criado pelo agente.
+
+    O rascunho é consumido atomicamente (GETDEL) sob lock com token único antes
+    de qualquer mutação: confirmações concorrentes/retries não executam duas
+    vezes; em falha antes do commit o rascunho é restaurado.
+    """
+    preloaded = await load_draft(
         redis,
         tenant_id=principal.tenant_id,
         draft_id=draft_id,
     )
-    if draft is None:
+    if preloaded is None:
         raise AiCommandDraftNotFoundError(
             "Este rascunho expirou ou não existe. Peça a ação novamente."
         )
-    if draft.user_id != principal.user_id:
+    if preloaded.user_id != principal.user_id:
         raise AiCommandDraftForbiddenError("Este rascunho foi criado por outro usuário.")
 
     lock_key = tenant_key(
@@ -1467,19 +1590,30 @@ async def confirm_draft(
         str(draft_id),
         "confirm",
     )
-    acquired = await redis.set(
-        lock_key,
-        str(principal.user_id),
-        nx=True,
-        ex=30,
-    )
-    if not acquired:
+    lock_token = await acquire_lock(redis, lock_key, ttl_seconds=120)
+    if lock_token is None:
         raise AiCommandExecutionError(
             "Este rascunho já está sendo confirmado. Aguarde a conclusão."
         )
 
     result: Appointment | FinancialEntryResponse
+    consumed_raw: str | None = None
+    consumed_ttl_ms = 0
     try:
+        consumed = await consume_draft(
+            redis,
+            tenant_id=principal.tenant_id,
+            draft_id=draft_id,
+        )
+        if consumed is None:
+            raise AiCommandDraftNotFoundError(
+                "Este rascunho expirou ou não existe. Peça a ação novamente."
+            )
+        draft, consumed_raw, consumed_ttl_ms = consumed
+        if draft.user_id != principal.user_id:
+            raise AiCommandDraftForbiddenError(
+                "Este rascunho foi criado por outro usuário."
+            )
         try:
             if draft.kind == DraftKind.SCHEDULE:
                 client_id_raw = draft.payload.get("client_id")
@@ -1499,6 +1633,11 @@ async def confirm_draft(
                     if existing is not None:
                         client_id = existing.id
                     else:
+                        if principal.role == UserRole.COLLABORATOR:
+                            raise AiCommandExecutionError(
+                                "Você não tem permissão para cadastrar novos "
+                                "clientes. Selecione um cliente já cadastrado."
+                            )
                         new_client = Client(
                             tenant_id=principal.tenant_id,
                             full_name=client_name,
@@ -1636,11 +1775,24 @@ async def confirm_draft(
             await session.rollback()
             raise AiCommandExecutionError(_friendly_execution_error(exc)) from exc
 
-        await delete_draft(
-            redis,
-            tenant_id=principal.tenant_id,
-            draft_id=draft_id,
-        )
         return result
+    except Exception:
+        if consumed_raw is not None:
+            try:
+                await restore_draft(
+                    redis,
+                    tenant_id=principal.tenant_id,
+                    draft_id=draft_id,
+                    encrypted=consumed_raw,
+                    ttl_ms=consumed_ttl_ms,
+                )
+            except Exception:
+                logger.warning(
+                    "Falha ao restaurar rascunho após erro "
+                    "(tenant_id=%s, draft_id=%s)",
+                    principal.tenant_id,
+                    draft_id,
+                )
+        raise
     finally:
-        await redis.delete(lock_key)
+        await release_lock(redis, lock_key, lock_token)

@@ -36,11 +36,18 @@ from app.core.redis import tenant_key
 from app.models import Client, Service, Tenant, TenantSettings
 from app.modules.agenda.public_service import create_magic_link
 from app.modules.agenda.service import _compute_slots, eligible_collaborators
+from app.modules.ai.conversation_state import (
+    ConversationStateBusyError,
+    conversation_state_lock,
+    is_conversation_closed,
+)
 from app.modules.ai.llm import _prices, _urls
 from app.modules.ai.privacy import (
     PiiVault,
+    PiiVaultBusyError,
     redact_nested_values,
     register_client_entities,
+    vault_session_lock,
 )
 from app.modules.ai.providers import (
     build_chat_model,
@@ -436,7 +443,11 @@ def _wrap_tool_with_privacy(fn: Any) -> Any:
         result = await fn(ctx, *args, **kwargs)
         text = str(result)
         if vault is not None:
-            return vault.redact_text(text)
+            return vault.redact_text(
+                text,
+                neutralize_markers=False,
+                allow_existing_tokens=True,
+            )
         return text
 
     return wrapped
@@ -539,12 +550,18 @@ def build_whatsapp_agent(
 def _sanitize_history(
     messages: list[ModelMessage] | None,
     vault: PiiVault | None,
+    *,
+    restrict_to_allowed: bool = False,
 ) -> list[ModelMessage] | None:
     if vault is None or not messages:
         return messages
     try:
         raw = json.loads(ModelMessagesTypeAdapter.dump_json(messages))
-        safe = redact_nested_values(raw, vault)
+        safe = redact_nested_values(
+            raw,
+            vault,
+            restrict_to_allowed=restrict_to_allowed,
+        )
         return ModelMessagesTypeAdapter.validate_json(
             json.dumps(safe, ensure_ascii=False).encode()
         )
@@ -601,7 +618,11 @@ async def _save_history(
 ) -> None:
     try:
         messages = ModelMessagesTypeAdapter.validate_json(messages_json)
-        safe = _sanitize_history(messages, vault)
+        safe = _sanitize_history(
+            messages,
+            vault,
+            restrict_to_allowed=True,
+        )
         if safe is None:
             return
         await redis.set(
@@ -646,12 +667,66 @@ async def _persist_vault(vault: PiiVault | None) -> None:
     if vault is None or not vault.has_entries:
         return
     try:
-        await vault.save()
+        saved = await vault.save()
+        if not saved:
+            logger.warning(
+                "MAJOR IA WhatsApp: cofre PII desatualizado não sobrescrito "
+                "(tenant_id=%s)",
+                vault.tenant_id,
+            )
     except Exception as exc:
         logger.warning(
             "MAJOR IA WhatsApp: falha ao persistir cofre PII (%s, tenant_id=%s)",
             type(exc).__name__,
             vault.tenant_id,
+        )
+
+
+async def _persist_turn_state(
+    session: AsyncSession,
+    redis: Redis,
+    *,
+    tenant_id: UUID,
+    conversation_id: UUID,
+    channel: str,
+    vault: PiiVault | None,
+    messages_json: bytes | None = None,
+) -> None:
+    """Persiste cofre/histórico do turno apenas se a conversa seguir aberta."""
+    has_vault = vault is not None and vault.has_entries
+    if not has_vault and messages_json is None:
+        return
+    try:
+        async with conversation_state_lock(
+            redis,
+            tenant_id=tenant_id,
+            conversation_id=conversation_id,
+            wait_seconds=1.0,
+        ):
+            if await is_conversation_closed(
+                session,
+                redis,
+                tenant_id=tenant_id,
+                conversation_id=conversation_id,
+            ):
+                return
+            if has_vault:
+                await _persist_vault(vault)
+            if messages_json is not None:
+                await _save_history(
+                    redis,
+                    tenant_id=tenant_id,
+                    conversation_id=conversation_id,
+                    messages_json=messages_json,
+                    vault=vault,
+                    channel=channel,
+                )
+    except ConversationStateBusyError:
+        logger.warning(
+            "MAJOR IA WhatsApp: estado da conversa ocupado; persistência "
+            "descartada (tenant_id=%s, channel=%s)",
+            tenant_id,
+            channel,
         )
 
 
@@ -679,6 +754,73 @@ def _safe_agent_reply(
 
 
 async def run_whatsapp_agent(
+    session: AsyncSession,
+    redis: Redis,
+    *,
+    tenant_id: UUID,
+    tenant_slug: str,
+    phone: str,
+    text: str,
+    conversation_id: UUID,
+    client: Client | None,
+    tenant: Tenant,
+    tenant_settings: TenantSettings,
+    fallback_reply: str = "",
+    model: Model | None = None,
+    channel: str = "WHATSAPP",
+) -> str | None:
+    """Executa o agente com PiiVault serializado por conversa (falha fechada)."""
+    if not settings.ai_privacy_enabled:
+        return await _run_whatsapp_agent_impl(
+            session,
+            redis,
+            tenant_id=tenant_id,
+            tenant_slug=tenant_slug,
+            phone=phone,
+            text=text,
+            conversation_id=conversation_id,
+            client=client,
+            tenant=tenant,
+            tenant_settings=tenant_settings,
+            fallback_reply=fallback_reply,
+            model=model,
+            channel=channel,
+        )
+    try:
+        async with vault_session_lock(
+            redis,
+            tenant_id=tenant_id,
+            scope=_channel_scope(channel),
+            session_id=str(conversation_id),
+            ttl_seconds=int(settings.ai_whatsapp_agent_timeout_seconds * 2 + 30),
+            wait_seconds=1.0,
+        ):
+            return await _run_whatsapp_agent_impl(
+                session,
+                redis,
+                tenant_id=tenant_id,
+                tenant_slug=tenant_slug,
+                phone=phone,
+                text=text,
+                conversation_id=conversation_id,
+                client=client,
+                tenant=tenant,
+                tenant_settings=tenant_settings,
+                fallback_reply=fallback_reply,
+                model=model,
+                channel=channel,
+            )
+    except PiiVaultBusyError:
+        logger.warning(
+            "MAJOR IA WhatsApp: cofre PII ocupado por outro turno "
+            "(tenant_id=%s, channel=%s)",
+            tenant_id,
+            channel,
+        )
+        return None
+
+
+async def _run_whatsapp_agent_impl(
     session: AsyncSession,
     redis: Redis,
     *,
@@ -755,7 +897,14 @@ async def run_whatsapp_agent(
             usage_limits=UsageLimits(request_limit=6, tool_calls_limit=6),
         )
     except Exception as exc:
-        await _persist_vault(vault)
+        await _persist_turn_state(
+            session,
+            redis,
+            tenant_id=tenant_id,
+            conversation_id=conversation_id,
+            channel=channel,
+            vault=vault,
+        )
         logger.warning(
             "MAJOR IA: agente falhou (%s); usando fallback determinístico "
             "(tenant_id=%s, channel=%s)",
@@ -765,7 +914,6 @@ async def run_whatsapp_agent(
         )
         return None
 
-    await _persist_vault(vault)
     candidate = str(result.output).strip()
     if vault is not None:
         restored = vault.restore_and_validate(candidate)
@@ -791,12 +939,13 @@ async def run_whatsapp_agent(
             channel,
         )
         return None
-    await _save_history(
+    await _persist_turn_state(
+        session,
         redis,
         tenant_id=tenant_id,
         conversation_id=conversation_id,
-        messages_json=result.all_messages_json(),
-        vault=vault,
         channel=channel,
+        vault=vault,
+        messages_json=result.all_messages_json(),
     )
     return safe_reply

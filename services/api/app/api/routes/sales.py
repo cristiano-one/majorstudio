@@ -191,6 +191,7 @@ async def list_sales_endpoint(
     from_date: date = Query(...),
     to_date: date = Query(...),
     sale_status: SaleStatus | None = Query(default=None, alias="status"),
+    limit: int = Query(default=200, ge=1, le=200),
     principal: Principal = Depends(_require_manager),
     session: AsyncSession = Depends(get_tenant_session),
 ) -> list[SaleResponse]:
@@ -199,11 +200,17 @@ async def list_sales_endpoint(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Intervalo de datas inválido",
         )
+    if (to_date - from_date).days > 366:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Intervalo máximo de 366 dias",
+        )
     sales = await list_sales(
         session,
         from_date=from_date,
         to_date=to_date,
         status=sale_status,
+        limit=limit,
     )
     return [await _response(session, sale) for sale in sales]
 
@@ -297,14 +304,32 @@ async def remove_item_endpoint(
 async def update_sale_endpoint(
     sale_id: UUID,
     body: SaleUpdateRequest,
+    request: Request,
     principal: Principal = Depends(_require_manager),
     session: AsyncSession = Depends(get_tenant_session),
 ) -> SaleResponse:
     try:
         sale = await get_sale(session, sale_id)
+        previous_discount = sale.discount
+        previous_notes = sale.notes
         sale = await update_sale(session, sale=sale, body=body)
     except (SaleNotFoundError, SaleValidationError) as exc:
         raise _map_error(exc) from exc
+    await record_audit(
+        session,
+        tenant_id=principal.tenant_id,
+        actor=principal,
+        action="sale.update",
+        resource_type="sale",
+        resource_id=sale.id,
+        ip_address=client_ip(request),
+        details={
+            "discount_before": str(previous_discount),
+            "discount": str(sale.discount),
+            "notes_changed": previous_notes != sale.notes,
+            "fields": sorted(body.model_fields_set),
+        },
+    )
     return await _response(session, sale)
 
 

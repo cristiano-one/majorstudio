@@ -2,8 +2,10 @@ import {
   clearTokens,
   getAccessToken,
   getRefreshToken,
+  getSessionGeneration,
   isTokenExpired,
   saveTokens,
+  saveTokensIfGeneration,
   type TokenPair,
 } from "./tokens";
 import type { BusinessProfile } from "./profiles";
@@ -917,6 +919,7 @@ export type PublicGuestAppointmentInput = {
   starts_at: string;
   full_name: string;
   phone: string;
+  consent: boolean;
 };
 
 export type PublicGuestAppointment = {
@@ -1024,9 +1027,26 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 let refreshPromise: Promise<boolean> | null = null;
 
+async function revokeStaleTokenPair(pair: TokenPair): Promise<void> {
+  try {
+    await fetch("/api/v1/auth/logout", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${pair.access_token}`,
+      },
+      body: JSON.stringify({ refresh_token: pair.refresh_token }),
+      cache: "no-store",
+    });
+  } catch {
+    // Melhor esforço: a sessão local já foi invalidada pelo logout.
+  }
+}
+
 async function performRefresh(): Promise<boolean> {
   const refreshToken = getRefreshToken();
   if (!refreshToken) return false;
+  const generation = getSessionGeneration();
 
   const response = await fetch("/api/v1/auth/refresh", {
     method: "POST",
@@ -1035,6 +1055,7 @@ async function performRefresh(): Promise<boolean> {
   });
 
   if (!response.ok) {
+    if (getSessionGeneration() !== generation) return false;
     const current = getRefreshToken();
     if (current && current !== refreshToken) return true;
     if (response.status === 401 || response.status === 403) {
@@ -1043,7 +1064,17 @@ async function performRefresh(): Promise<boolean> {
     return false;
   }
 
-  saveTokens((await response.json()) as TokenPair);
+  const pair = (await response.json()) as TokenPair;
+  if (getSessionGeneration() !== generation) {
+    // Logout ocorreu em outra aba enquanto o refresh estava em voo: não
+    // re-persistir os tokens e revogar o par rotacionado no servidor.
+    await revokeStaleTokenPair(pair);
+    return false;
+  }
+  if (!saveTokensIfGeneration(pair, generation)) {
+    await revokeStaleTokenPair(pair);
+    return false;
+  }
   return true;
 }
 
@@ -1182,13 +1213,27 @@ export async function acceptInvite(input: {
 }
 
 export async function logout(): Promise<void> {
+  const accessToken = getAccessToken();
   const refreshToken = getRefreshToken();
 
+  // Invalida o epoch e limpa os tokens imediatamente: um refresh em voo em
+  // outra aba não pode re-persistir tokens depois deste ponto.
+  clearTokens();
+
   try {
-    await authenticatedRequest<void>("/api/v1/auth/logout", {
-      method: "POST",
-      body: JSON.stringify({ refresh_token: refreshToken }),
-    });
+    if (accessToken || refreshToken) {
+      await fetch("/api/v1/auth/logout", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(accessToken
+            ? { Authorization: `Bearer ${accessToken}` }
+            : {}),
+        },
+        body: JSON.stringify({ refresh_token: refreshToken }),
+        cache: "no-store",
+      });
+    }
   } catch {
     // O logout local deve funcionar mesmo se a API estiver indisponível.
   } finally {
@@ -2738,6 +2783,7 @@ type PublicAppointmentInput = {
   collaborator_id: string | null;
   starts_at: string;
   full_name: string;
+  consent: boolean;
 };
 
 export async function createPublicAppointment(
@@ -2754,6 +2800,7 @@ export async function createPublicAppointment(
         collaborator_id: input.collaborator_id,
         starts_at: input.starts_at,
         full_name: input.full_name,
+        consent: input.consent,
       }),
     },
   );

@@ -26,6 +26,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=common.sh
 source "$SCRIPT_DIR/common.sh"
 
+umask 077
 require_env_file
 cd "$MAJOR_ROOT"
 
@@ -46,6 +47,8 @@ case "$DB_NAME" in ''|*[!A-Za-z0-9_]*) die "POSTGRES_DB inválido no .env: '$DB_
 case "$DB_USER" in ''|*[!A-Za-z0-9_]*) die "POSTGRES_USER inválido no .env: '$DB_USER'" ;; esac
 
 TS="$(date +%Y%m%d-%H%M%S)"
+install -d -m 700 "$OUT_DIR"
+chmod 700 "$OUT_DIR"
 STAGE="$OUT_DIR/major-$TS"
 install -d -m 700 "$STAGE"
 cleanup_stage() { rm -rf "$STAGE"; }
@@ -92,9 +95,17 @@ DUMP_BYTES="$(stat -c %s "$STAGE/major-$TS.dump")"
 } > "$STAGE/MANIFEST.txt"
 
 TAR="$OUT_DIR/major-$TS.tar"
-tar -C "$STAGE" -cf "$TAR" .
-chmod 600 "$TAR"
+TAR_TMP="$TAR.tmp"
+# Cria o tar já com 0600 (umask 077 + pre-create) — nunca há janela legível.
+install -m 600 /dev/null "$TAR_TMP"
+tar -C "$STAGE" -cf "$TAR_TMP" .
+chmod 600 "$TAR_TMP"
+mv "$TAR_TMP" "$TAR"
 
 TAR_SHA="$(sha256sum "$TAR" | awk '{print $1}')"
 TAR_BYTES="$(stat -c %s "$TAR")"
+SIDECAR="$TAR.sha256"
+printf '%s  %s\n' "$TAR_SHA" "$(basename "$TAR")" > "$SIDECAR.tmp"
+chmod 600 "$SIDECAR.tmp"
+mv "$SIDECAR.tmp" "$SIDECAR"
 printf 'TAR_PATH=%s\nTAR_SHA256=%s\nTAR_BYTES=%s\n' "$TAR" "$TAR_SHA" "$TAR_BYTES"

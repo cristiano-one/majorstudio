@@ -77,6 +77,12 @@ sudo -i /opt/major-studio/infra/scripts/test-restore.sh
      **não regenere** `ENCRYPTION_KEY`/`POSTGRES_*`/`JWT_*`/`APP_*`;
    - copie `/root/.restic-env` para `/root/.restic-env` (`chmod 600`).
    - ajuste `API_IMAGE`/`WEB_IMAGE` se o owner do GHCR mudou.
+   - atualize o `.env` antigo com as variáveis de hardening:
+     `POSTGRES_SYSTEM_USER=major_system`, `POSTGRES_SYSTEM_PASSWORD` e
+     `SYSTEM_DATABASE_URL` (senha distinta), `POSTGRES_APP_PASSWORD` distinto
+     de `POSTGRES_PASSWORD` e `PAYMENT_PROVIDER` real (mock proibido em
+     produção). Em volume PostgreSQL existente, rode o init idempotente para
+     criar o role `major_system` (ver [`hardening-producao.md`](hardening-producao.md)).
 4. **Congelar escrita no servidor antigo** para não haver split-brain:
    ```bash
    cd /opt/major-studio
@@ -94,12 +100,14 @@ sudo -i /opt/major-studio/infra/scripts/test-restore.sh
    sudo RESTORE_TAG=HOSTNAME_ANTIGO /opt/major-studio/infra/scripts/restore.sh <SNAPSHOT_ID> --yes
    ```
    - `restore.sh` para `api/web/worker/scheduler`, recria o banco, restaura o
-     dump e sincroniza o `storage-snapshot` de volta para o SeaweedFS/bucket.
-   - Se o snapshot for mais antigo que a release atual, rode as migrations:
+     dump, reaplica ACLs/revokes e sincroniza o `storage-snapshot` de volta para
+     o SeaweedFS/bucket.
+   - Se o snapshot for mais antigo que a release atual, rode as migrations no
+     serviço one-off (única service com URL owner/DDL):
      ```bash
      cd /opt/major-studio
      docker compose --env-file .env -f infra/compose/docker-compose.prod.yml \
-       run --rm --no-deps api sh -c 'DATABASE_URL="$MIGRATION_DATABASE_URL" alembic upgrade head'
+       --profile migrations run --rm --no-deps migrate
      docker compose --env-file .env -f infra/compose/docker-compose.prod.yml up -d api web worker scheduler
      ```
 7. **Trocar o DNS** (A/AAAA de `<dominio>`, `app.<dominio>`,

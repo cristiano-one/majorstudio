@@ -64,6 +64,23 @@ describe("links em mensagens do chat público", () => {
     );
   });
 
+  it("rejeita path protocol-relative e barra invertida inicial", () => {
+    expect(sanitizeChatUrl("https://app.major.app//evil.example")).toBeNull();
+    expect(sanitizeChatUrl("http://localhost:3000//evil.example")).toBeNull();
+    expect(sanitizeChatUrl("https://app.major.app/\\evil.example")).toBeNull();
+    expect(sanitizeChatUrl("https://app.major.app/%5cevil.example")).not.toBeNull();
+
+    for (const url of [
+      "https://app.major.app//evil.example",
+      "http://localhost:3000//evil.example/oferta",
+      "https://app.major.app/\\evil.example",
+    ]) {
+      const result = parseChatMessage(`Acesse ${url} agora`, ORIGIN);
+      expect(result.actions).toEqual([]);
+      expect(result.text).toContain(url);
+    }
+  });
+
   it("deduplica o mesmo link repetido", () => {
     const result = parseChatMessage(
       "Link: https://app.major.app/cliente/demo/agendar e de novo https://app.major.app/cliente/demo/agendar",

@@ -57,7 +57,11 @@ async def test_exchange_code_keeps_client_secret_out_of_url(
     assert data["code"] == "code-123"
 
 
-def test_configure_logging_silences_httpx_request_urls() -> None:
+def test_configure_logging_silences_httpx_request_urls(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Não deixa o basicConfig(force=True) remover o handler do caplog do pytest.
+    monkeypatch.setattr(logging, "basicConfig", lambda **kwargs: None)
     configure_logging()
 
     assert logging.getLogger("httpx").level >= logging.WARNING

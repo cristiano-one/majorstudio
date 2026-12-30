@@ -118,6 +118,24 @@ class ServiceResponse(BaseModel):
     is_active: bool
 
 
+class ServiceCollaboratorResponse(BaseModel):
+    """Dados do serviço visíveis a COLLABORATOR (sem custo/comissão)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    tenant_id: UUID
+    name: str
+    description: str | None
+    duration_minutes: int
+    buffer_minutes: int
+    price: Decimal
+    requires_deposit: bool
+    deposit_amount: Decimal | None
+    show_average_price: bool
+    is_active: bool
+
+
 class PackageItemInput(BaseModel):
     """Serviço e quantidade incluídos em um pacote."""
 
@@ -186,16 +204,18 @@ class SubscriptionPlanItemInput(BaseModel):
     service_id: UUID
     uses_per_cycle: int = Field(ge=1, le=100)
     min_interval_days: int | None = Field(default=None, ge=0, le=365)
-    allowed_weekdays: list[int] | None = None
+    allowed_weekdays: list[int] | None = Field(default=None, max_length=7)
 
     @field_validator("allowed_weekdays")
     @classmethod
     def _validate_weekdays(cls, value: list[int] | None) -> list[int] | None:
         if value is None:
             return None
+        if len(set(value)) != len(value):
+            raise ValueError("allowed_weekdays não pode conter valores duplicados")
         if any(day < 0 or day > 6 for day in value):
             raise ValueError("allowed_weekdays deve conter valores entre 0 e 6")
-        return sorted(set(value))
+        return sorted(value)
 
 
 class SubscriptionPlanCreateRequest(BaseModel):

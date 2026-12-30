@@ -56,6 +56,20 @@ _WHATSAPP_JOB_TYPES = frozenset(WHATSAPP_INBOUND_JOB_ALIASES)
 _WHATSAPP_REDACTED_FIELDS = frozenset({"phone", "text"})
 _WHATSAPP_SAFE_PAYLOAD_FIELDS = frozenset({"external_id", "phone_number_id"})
 _REDACTED_VALUE = "[redacted]"
+DEFAULT_MAX_QUEUE_LENGTH = 1000
+
+_QUEUE_PUSH_LIMITED_SCRIPT = """
+local current = redis.call('LLEN', KEYS[1])
+if current >= tonumber(ARGV[2]) then
+    return 0
+end
+redis.call('LPUSH', KEYS[1], ARGV[1])
+return 1
+"""
+
+
+class QueueLimitExceededError(Exception):
+    """Fila do tenant atingiu o limite máximo configurado."""
 
 
 class QueueJobStatus(StrEnum):
@@ -293,8 +307,14 @@ async def enqueue_job(
     max_attempts: int | None = None,
     dedupe: bool = True,
     dedupe_ttl_seconds: int | None = None,
+    max_queue_length: int | None = None,
 ) -> str:
-    """Enfileira um job no tenant (LPUSH/RPOP = FIFO), com dedupe opcional."""
+    """Enfileira um job no tenant (LPUSH/RPOP = FIFO), com dedupe opcional.
+
+    O tamanho da lista do tenant/fila é verificado e atualizado atomicamente
+    via script Lua. Ao atingir o teto, ``QueueLimitExceededError`` é lançada
+    sem deixar chave de dedupe órfã.
+    """
     qname = _resolved_queue_name(queue_name)
     clean_type = job_type.strip()
     if not clean_type:
@@ -333,13 +353,37 @@ async def enqueue_job(
         if not acquired:
             return identifier
         dedupe_inserted = True
+    queue_limit = max(
+        1,
+        int(
+            max_queue_length
+            if max_queue_length is not None
+            else DEFAULT_MAX_QUEUE_LENGTH
+        ),
+    )
     try:
-        await cast(Awaitable[object], redis.lpush(key, raw))
+        pushed = await cast(
+            Awaitable[object],
+            redis.eval(
+                _QUEUE_PUSH_LIMITED_SCRIPT,
+                1,
+                key,
+                raw,
+                str(queue_limit),
+            ),
+        )
     except Exception:
         if dedupe_inserted and dedupe_key is not None:
             with contextlib.suppress(Exception):
                 await cast(Awaitable[object], redis.delete(dedupe_key))
         raise
+    if int(cast(int, pushed)) == 0:
+        if dedupe_inserted and dedupe_key is not None:
+            with contextlib.suppress(Exception):
+                await cast(Awaitable[object], redis.delete(dedupe_key))
+        raise QueueLimitExceededError(
+            f"Fila {qname} do tenant atingiu o limite de jobs"
+        )
     return identifier
 
 

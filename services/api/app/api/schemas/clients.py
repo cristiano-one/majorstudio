@@ -2,11 +2,14 @@
 
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Annotated
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 from app.models import ClientScoreRating
+
+ConsentPurpose = Annotated[str, Field(min_length=1, max_length=64)]
 
 
 class ClientCreateRequest(BaseModel):
@@ -112,7 +115,7 @@ class ConsentCreateRequest(BaseModel):
     """Registro de consentimento LGPD."""
 
     terms_version: str = Field(min_length=1, max_length=50)
-    purposes: list[str] | None = Field(default=None, max_length=10)
+    purposes: list[ConsentPurpose] | None = Field(default=None, max_length=10)
 
 
 class ConsentResponse(BaseModel):

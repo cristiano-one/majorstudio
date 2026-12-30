@@ -43,6 +43,7 @@ notify_failure() {
 }
 trap notify_failure ERR
 
+umask 077
 install -d -m 700 "$BACKUP_DIR"
 
 timestamp="$(date '+%Y%m%d-%H%M%S')"
@@ -78,6 +79,11 @@ MANIFEST="$BACKUP_DIR/MANIFEST.txt"
 } > "$MANIFEST.tmp"
 chmod 600 "$MANIFEST.tmp"
 mv "$MANIFEST.tmp" "$MANIFEST"
+
+# Sidecar de checksum para validar dumps individuais no restore-postgres.sh.
+printf '%s  %s\n' "$DUMP_SHA" "$DUMP_BASENAME" > "$target.sha256.tmp"
+chmod 600 "$target.sha256.tmp"
+mv "$target.sha256.tmp" "$target.sha256"
 
 log "Backup válido: $target ($(du -h "$target" | cut -f1))"
 

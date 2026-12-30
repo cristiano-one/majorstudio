@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  AppState,
   Platform,
   Pressable,
   SafeAreaView,
@@ -27,6 +28,7 @@ import {
   getBiometricStatus,
   shouldLockSessionWithBiometrics,
 } from "./src/biometrics";
+import { shouldLockOnAppStateChange } from "./src/biometric-rules";
 import { AgendaScreen } from "./src/screens/AgendaScreen";
 import { AutomationsScreen } from "./src/screens/AutomationsScreen";
 import { BiometricLockScreen } from "./src/screens/BiometricLockScreen";
@@ -104,6 +106,7 @@ function AppContent() {
   >(null);
   const [biometricLocked, setBiometricLocked] = useState(false);
   const [biometricLabel, setBiometricLabel] = useState("Biometria");
+  const biometricPromptActive = useRef(false);
   const [commandMessages, setCommandMessages] = useState<ChatMessage[]>([]);
   const [commandConversationId, setCommandConversationId] = useState<
     string | null
@@ -156,6 +159,32 @@ function AppContent() {
     };
   }, [bootAttempt, applyTenantTheme]);
 
+  useEffect(() => {
+    if (!me) return;
+    let active = true;
+    const subscription = AppState.addEventListener("change", (nextState) => {
+      if (!shouldLockOnAppStateChange(nextState)) return;
+      if (biometricPromptActive.current || biometricLocked) return;
+      void (async () => {
+        try {
+          const hasSession = await hasStoredSession();
+          if (!active || !hasSession) return;
+          const status = await getBiometricStatus();
+          if (!active || !status.enabled) return;
+          setBiometricLabel(status.label);
+          setBiometricLocked(true);
+        } catch {
+          // Fail-closed em telas de sessão: se não for possível verificar a
+          // preferência/listener, o bloqueio permanece para o próximo boot.
+        }
+      })();
+    });
+    return () => {
+      active = false;
+      subscription.remove();
+    };
+  }, [me, biometricLocked]);
+
   async function offerBiometricsAfterLogin() {
     try {
       const status = await getBiometricStatus();
@@ -164,12 +193,17 @@ function AppContent() {
       if (status.enabled) {
         // Oferece desbloquear a sessão com a biometria; se cancelar/falhar,
         // o login normal segue funcionando como fallback.
-        await authenticateWithBiometrics(
-          t(
-            "biometric.unlockSessionPrompt",
-            "Desbloquear sessão Major Studio",
-          ),
-        );
+        biometricPromptActive.current = true;
+        try {
+          await authenticateWithBiometrics(
+            t(
+              "biometric.unlockSessionPrompt",
+              "Desbloquear sessão Major Studio",
+            ),
+          );
+        } finally {
+          biometricPromptActive.current = false;
+        }
         return;
       }
       Alert.alert(
@@ -187,7 +221,13 @@ function AppContent() {
             text: t("common.activate", "Ativar"),
             onPress: () => {
               void (async () => {
-                const result = await enableBiometricUnlock();
+                biometricPromptActive.current = true;
+                let result: { ok: boolean; message?: string };
+                try {
+                  result = await enableBiometricUnlock();
+                } finally {
+                  biometricPromptActive.current = false;
+                }
                 if (
                   !result.ok &&
                   result.message &&

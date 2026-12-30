@@ -195,6 +195,35 @@ async def get_movement(
     return movement
 
 
+async def _lock_item(session: AsyncSession, item_id: UUID) -> InventoryItem:
+    item = await session.scalar(
+        select(InventoryItem)
+        .where(InventoryItem.id == item_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if item is None:
+        raise InventoryNotFoundError
+    return item
+
+
+async def _lock_movement(
+    session: AsyncSession,
+    *,
+    item_id: UUID,
+    movement_id: UUID,
+) -> StockMovement:
+    movement = await session.scalar(
+        select(StockMovement)
+        .where(StockMovement.id == movement_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if movement is None or movement.item_id != item_id:
+        raise InventoryNotFoundError
+    return movement
+
+
 async def add_movement(
     session: AsyncSession,
     *,
@@ -202,6 +231,7 @@ async def add_movement(
     actor_id: UUID,
     body: StockMovementCreateRequest,
 ) -> StockMovement:
+    item = await _lock_item(session, item.id)
     quantity = Decimal(body.quantity)
     previous_quantity = item.quantity
     if body.kind == StockMovementType.IN:
@@ -233,6 +263,12 @@ async def update_movement(
     movement: StockMovement,
     body: StockMovementCreateRequest,
 ) -> StockMovement:
+    item = await _lock_item(session, item.id)
+    movement = await _lock_movement(
+        session,
+        item_id=item.id,
+        movement_id=movement.id,
+    )
     old_kind = str(movement.kind)
     new_kind = body.kind.value
     old_is_adjustment = old_kind == StockMovementType.ADJUSTMENT.value
@@ -271,6 +307,12 @@ async def delete_movement(
     item: InventoryItem,
     movement: StockMovement,
 ) -> None:
+    item = await _lock_item(session, item.id)
+    movement = await _lock_movement(
+        session,
+        item_id=item.id,
+        movement_id=movement.id,
+    )
     old_kind = str(movement.kind)
     if old_kind == StockMovementType.ADJUSTMENT.value:
         if movement.previous_quantity is None:

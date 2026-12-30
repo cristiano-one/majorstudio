@@ -3,7 +3,9 @@
 import hashlib
 import hmac
 import secrets
+from collections.abc import Awaitable
 from decimal import Decimal
+from typing import cast
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
@@ -53,6 +55,30 @@ router = APIRouter(prefix="/system", tags=["system"])
 SESSION_TTL_SECONDS = 30 * 60
 MAX_ATTEMPTS = 10
 ATTEMPT_WINDOW_SECONDS = 15 * 60
+_GLOBAL_ATTEMPTS_KEY = "system:admin:attempts:global"
+
+# Reserva atômica das tentativas (IP + global) antes de comparar a senha.
+_ATTEMPTS_SCRIPT = """
+local ip_current = redis.call('INCR', KEYS[1])
+if ip_current == 1 then
+    redis.call('EXPIRE', KEYS[1], ARGV[1])
+end
+local ip_ttl = redis.call('TTL', KEYS[1])
+if ip_ttl < 0 then
+    redis.call('EXPIRE', KEYS[1], ARGV[1])
+    ip_ttl = tonumber(ARGV[1])
+end
+local global_current = redis.call('INCR', KEYS[2])
+if global_current == 1 then
+    redis.call('EXPIRE', KEYS[2], ARGV[1])
+end
+local global_ttl = redis.call('TTL', KEYS[2])
+if global_ttl < 0 then
+    redis.call('EXPIRE', KEYS[2], ARGV[1])
+    global_ttl = tonumber(ARGV[1])
+end
+return {ip_current, ip_ttl, global_current, global_ttl}
+"""
 
 
 def _session_key(token: str) -> str:
@@ -61,6 +87,14 @@ def _session_key(token: str) -> str:
 
 def _attempts_key(ip: str) -> str:
     return f"system:admin:attempts:{ip}"
+
+
+def _too_many_master_attempts(retry_after: int) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        detail="Muitas tentativas. Tente novamente mais tarde.",
+        headers={"Retry-After": str(max(1, retry_after))},
+    )
 
 
 def _session_generation(password: str) -> str:
@@ -196,23 +230,38 @@ async def system_login(
         )
     ip = client_ip(request) or "unknown"
     attempts_key = _attempts_key(ip)
-    attempts = int(await redis.get(attempts_key) or 0)
-    if attempts >= MAX_ATTEMPTS:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Muitas tentativas. Tente novamente mais tarde.",
+    raw = await cast(
+        Awaitable[object],
+        redis.eval(
+            _ATTEMPTS_SCRIPT,
+            2,
+            attempts_key,
+            _GLOBAL_ATTEMPTS_KEY,
+            str(ATTEMPT_WINDOW_SECONDS),
+        ),
+    )
+    values = list(raw) if isinstance(raw, (list, tuple)) else []
+    ip_attempts = int(cast(int | str, values[0])) if len(values) > 0 else 1
+    ip_ttl = int(cast(int | str, values[1])) if len(values) > 1 else ATTEMPT_WINDOW_SECONDS
+    global_attempts = int(cast(int | str, values[2])) if len(values) > 2 else 1
+    global_ttl = (
+        int(cast(int | str, values[3]))
+        if len(values) > 3
+        else ATTEMPT_WINDOW_SECONDS
+    )
+    if ip_attempts > MAX_ATTEMPTS or global_attempts > MAX_ATTEMPTS:
+        raise _too_many_master_attempts(
+            max(ip_ttl, global_ttl, ATTEMPT_WINDOW_SECONDS)
         )
     if not hmac.compare_digest(
         body.password,
         settings.system_admin_password,
     ):
-        await redis.incr(attempts_key)
-        await redis.expire(attempts_key, ATTEMPT_WINDOW_SECONDS)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Senha master inválida",
         )
-    await redis.delete(attempts_key)
+    await redis.delete(attempts_key, _GLOBAL_ATTEMPTS_KEY)
     token = secrets.token_urlsafe(40)
     await redis.set(
         _session_key(token),

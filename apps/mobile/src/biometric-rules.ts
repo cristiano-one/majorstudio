@@ -25,6 +25,12 @@ export function shouldLockSessionForBiometrics(state: {
   return state.hasTokens && state.enabled;
 }
 
+export function shouldLockOnAppStateChange(nextState: string): boolean {
+  // Ao sair de active (background/inactive) com sessão salva e biometria
+  // ativa, o conteúdo autenticado deve ser ocultado e reautenticado.
+  return nextState === "background" || nextState === "inactive";
+}
+
 export function biometricAuthErrorMessage(code?: string): string {
   if (code === "user_cancel" || code === "app_cancel" || code === "system_cancel") {
     return "Desbloqueio por biometria cancelado.";

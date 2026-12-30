@@ -6,8 +6,10 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from app.core.config import settings
-from app.models import UserRole
+from app.db.session import create_engine, create_session_factory
+from app.models import AuditLog, UserRole
 from app.workers.birthday_credits import run_all
+from sqlalchemy import select
 
 pytestmark = [pytest.mark.security, pytest.mark.integration]
 
@@ -90,3 +92,26 @@ async def test_worker_creates_credits_for_all_tenants(
         item["client_id"] == client.json()["id"]
         for item in credits.json()
     )
+
+    engine = create_engine(database_urls["owner"])
+    factory = create_session_factory(engine)
+    try:
+        async with factory() as audit_session:
+            audit = await audit_session.scalar(
+                select(AuditLog).where(
+                    AuditLog.tenant_id == tenant_users.tenant_id,
+                    AuditLog.action == "system.birthday_credits.run",
+                )
+            )
+            assert audit is not None
+            assert audit.actor_user_id is None
+            assert audit.actor_role == "SYSTEM"
+            assert audit.resource_type == "client_credit"
+            assert audit.ip_address is None
+            details = dict(audit.details or {})
+            assert details["created"] >= 1
+            assert details["year"] == str(TODAY.year)
+            assert details["source"] == "scheduler"
+            assert "total_amount" in details
+    finally:
+        await engine.dispose()

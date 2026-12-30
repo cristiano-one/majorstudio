@@ -288,7 +288,8 @@ async def test_list_returns_only_own_appointments_without_internal_fields(
     for item in body:
         assert set(item) == _self_keys()
     assert body[0]["id"] == future["id"]
-    assert body[0]["checkin_url"]
+    # Check-in só é exposto na janela configurada em torno do horário.
+    assert body[0]["checkin_url"] is None
     raw = response.text
     for forbidden in ("score", "is_blocked", "phone", "notes", "email"):
         assert forbidden not in raw
@@ -440,6 +441,7 @@ async def test_cancel_own_appointment_releases_slot_quota_and_automations(
             "collaborator_id": str(collaborator.user_id),
             "starts_at": _at(10).isoformat(),
             "full_name": client["full_name"],
+            "consent": True,
         },
     )
     assert booked.status_code == 201, booked.text

@@ -4,7 +4,7 @@ from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, Field
 
 from app.api.schemas.payments import PublicPaymentResponse
 from app.api.schemas.public_booking import (
@@ -44,6 +44,24 @@ class PublicGuestAppointmentCreateRequest(BaseModel):
     starts_at: datetime
     full_name: str = Field(min_length=2, max_length=255)
     phone: str = Field(min_length=10, max_length=20)
+    consent: bool = Field(
+        default=False,
+        validation_alias=AliasChoices(
+            "consent",
+            "accept_terms",
+            "terms_accepted",
+            "lgpd_consent",
+            "consent_accepted",
+        ),
+    )
+    consent_terms_version: str | None = Field(
+        default=None,
+        max_length=50,
+        validation_alias=AliasChoices(
+            "consent_terms_version",
+            "terms_version",
+        ),
+    )
 
 
 class PublicGuestAppointmentResponse(BaseModel):

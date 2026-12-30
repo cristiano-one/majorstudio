@@ -50,6 +50,7 @@ from app.modules.commissions import (
     load_commission_context,
     resolve_commission,
 )
+from app.modules.finance.csv_safety import sanitize_spreadsheet_text
 from sqlalchemy import case, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -170,6 +171,11 @@ async def _open_cash_session(
     return await session.scalar(query)
 
 
+def _ensure_active_account(account: FinancialAccount) -> None:
+    if not account.is_active:
+        raise FinanceValidationError("Conta/caixa inativa.")
+
+
 async def require_open_cash_session(
     session: AsyncSession,
     *,
@@ -182,6 +188,7 @@ async def require_open_cash_session(
     Retorna None quando o controle de caixa está desativado ou a conta não é
     um caixa físico; nesses casos o comportamento anterior é preservado.
     """
+    _ensure_active_account(account)
     if not await _cash_register_enabled(session, tenant_id):
         return None
     if account.type != AccountType.CASH:
@@ -273,9 +280,7 @@ def _cash_session_response(
 
 def _csv_safe(value: str) -> str:
     """Evita injeção de fórmula ao abrir o CSV no Excel/Sheets."""
-    if value and value[0] in ("=", "+", "-", "@"):
-        return f"'{value}"
-    return value
+    return sanitize_spreadsheet_text(value)
 
 
 async def create_account(
@@ -335,8 +340,18 @@ async def list_account_options(
 async def get_account(
     session: AsyncSession,
     account_id: UUID,
+    *,
+    for_update: bool = False,
 ) -> FinancialAccount:
-    account = await session.get(FinancialAccount, account_id)
+    if for_update:
+        account = await session.scalar(
+            select(FinancialAccount)
+            .where(FinancialAccount.id == account_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    else:
+        account = await session.get(FinancialAccount, account_id)
     if account is None:
         raise FinanceNotFoundError
     return account
@@ -348,6 +363,17 @@ async def update_account(
     account: FinancialAccount,
     changes: dict[str, object],
 ) -> FinancialAccountResponse:
+    account = await get_account(session, account.id, for_update=True)
+    if "is_active" in changes and not bool(changes["is_active"]):
+        open_session = await _open_cash_session(
+            session,
+            account.id,
+            for_update=True,
+        )
+        if open_session is not None:
+            raise CashRegisterConflictError(
+                "Feche o caixa aberto antes de desativar a conta."
+            )
     if "name" in changes:
         account.name = str(changes["name"]).strip()
     if "is_active" in changes:
@@ -382,7 +408,17 @@ async def create_entry(
     created_by: UUID,
     body: FinancialEntryCreateRequest,
 ) -> FinancialEntryResponse:
-    account = await get_account(session, body.account_id)
+    account = await get_account(session, body.account_id, for_update=True)
+    _ensure_active_account(account)
+    if body.appointment_id is not None:
+        appointment_exists = await session.scalar(
+            select(Appointment.id).where(
+                Appointment.id == body.appointment_id,
+                Appointment.tenant_id == tenant_id,
+            )
+        )
+        if appointment_exists is None:
+            raise FinanceValidationError("Agendamento não encontrado")
     cash_session_id: UUID | None = None
     if body.status == FinancialEntryStatus.PAID:
         open_cash = await require_open_cash_session(
@@ -449,29 +485,26 @@ async def get_entry(
     return entry
 
 
+async def _lock_cash_session(
+    session: AsyncSession,
+    session_id: UUID,
+) -> CashRegisterSession | None:
+    return await session.scalar(
+        select(CashRegisterSession)
+        .where(CashRegisterSession.id == session_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+
+
 async def update_entry(
     session: AsyncSession,
     *,
     entry: FinancialEntry,
     changes: dict[str, object],
 ) -> FinancialEntryResponse:
-    if entry.cash_session_id is not None:
-        linked_session = await session.get(
-            CashRegisterSession,
-            entry.cash_session_id,
-        )
-        if (
-            linked_session is not None
-            and linked_session.status == CashSessionStatus.CLOSED
-        ):
-            raise CashRegisterConflictError(
-                "Lançamento de caixa fechado não pode ser alterado."
-            )
-    if "account_id" in changes:
-        account_id = changes["account_id"]
-        if not isinstance(account_id, UUID):
-            raise FinanceValidationError("account_id inválido")
-        await get_account(session, account_id)
+    if isinstance(changes.get("description"), str):
+        changes["description"] = str(changes["description"]).strip()
     if "category" in changes:
         category = changes["category"]
         allowed = (
@@ -481,6 +514,37 @@ async def update_entry(
         )
         if category not in allowed:
             raise FinanceValidationError("categoria incompatível com o tipo")
+
+    target_account: FinancialAccount | None = None
+    if "account_id" in changes:
+        account_id = changes["account_id"]
+        if not isinstance(account_id, UUID):
+            raise FinanceValidationError("account_id inválido")
+        target_account = await get_account(session, account_id, for_update=True)
+        _ensure_active_account(target_account)
+    elif (
+        "status" in changes
+        and changes["status"] == FinancialEntryStatus.PAID
+    ):
+        target_account = await get_account(
+            session,
+            entry.account_id,
+            for_update=True,
+        )
+        _ensure_active_account(target_account)
+
+    if entry.cash_session_id is not None:
+        linked_session = await _lock_cash_session(
+            session,
+            entry.cash_session_id,
+        )
+        if (
+            linked_session is not None
+            and linked_session.status == CashSessionStatus.CLOSED
+        ):
+            raise CashRegisterConflictError(
+                "Lançamento de caixa fechado não pode ser alterado."
+            )
 
     for attribute in (
         "account_id",
@@ -500,8 +564,14 @@ async def update_entry(
         raise FinanceValidationError("cash_date é obrigatório para lançamento pago")
 
     if "account_id" in changes or "status" in changes:
-        target_account = await get_account(session, entry.account_id)
         if entry.status == FinancialEntryStatus.PAID:
+            if target_account is None:
+                target_account = await get_account(
+                    session,
+                    entry.account_id,
+                    for_update=True,
+                )
+                _ensure_active_account(target_account)
             open_cash = await require_open_cash_session(
                 session,
                 tenant_id=entry.tenant_id,
@@ -521,8 +591,8 @@ async def delete_entry(
     entry: FinancialEntry,
 ) -> None:
     if entry.cash_session_id is not None:
-        linked_session = await session.get(
-            CashRegisterSession,
+        linked_session = await _lock_cash_session(
+            session,
             entry.cash_session_id,
         )
         if (
@@ -583,13 +653,12 @@ async def open_cash_session(
         raise CashRegisterConflictError(
             "Controle de abertura e fechamento de caixa está desativado."
         )
-    account = await get_account(session, body.account_id)
+    account = await get_account(session, body.account_id, for_update=True)
     if account.type != AccountType.CASH:
         raise FinanceValidationError(
             "Sessões de caixa só podem ser abertas para contas do tipo Caixa."
         )
-    if not account.is_active:
-        raise FinanceValidationError("Conta/caixa inativa.")
+    _ensure_active_account(account)
     existing = await _open_cash_session(session, account.id)
     if existing is not None:
         raise CashRegisterConflictError(

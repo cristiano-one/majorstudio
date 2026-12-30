@@ -7,8 +7,10 @@ só acontece quando a pessoa confirma na interface.
 
 from __future__ import annotations
 
+from collections.abc import Awaitable
 from datetime import UTC, datetime
 from enum import StrEnum
+from typing import cast
 from uuid import UUID, uuid4
 
 from app.core.redis import tenant_key
@@ -46,6 +48,17 @@ class StoredDraft(BaseModel):
     summary: str
     payload: dict[str, str] = Field(default_factory=dict)
     created_at: datetime
+
+
+_CONSUME_DRAFT_SCRIPT = """
+local value = redis.call('GET', KEYS[1])
+if not value then
+    return nil
+end
+local pttl = redis.call('PTTL', KEYS[1])
+redis.call('DEL', KEYS[1])
+return {value, pttl}
+"""
 
 
 def _draft_key(tenant_id: UUID, draft_id: UUID) -> str:
@@ -108,3 +121,60 @@ async def delete_draft(
 ) -> None:
     """Remove o rascunho após execução (ou cancelamento)."""
     await redis.delete(_draft_key(tenant_id, draft_id))
+
+
+async def consume_draft(
+    redis: Redis,
+    *,
+    tenant_id: UUID,
+    draft_id: UUID,
+) -> tuple[StoredDraft, str, int] | None:
+    """Consome atomicamente o rascunho (GETDEL) devolvendo-o para execução.
+
+    Retorna ``(draft, encrypted_raw, ttl_ms)`` ou ``None`` se o rascunho já
+    foi consumido/expirado. O chamador deve restaurá-lo com :func:`restore_draft`
+    se a mutação falhar antes do commit.
+    """
+    raw = await cast(
+        Awaitable[object],
+        redis.eval(
+            _CONSUME_DRAFT_SCRIPT,
+            1,
+            _draft_key(tenant_id, draft_id),
+        ),
+    )
+    if not raw:
+        return None
+    if not isinstance(raw, (list, tuple)) or len(raw) < 1:
+        return None
+    raw_value = raw[0]
+    pttl = int(raw[1]) if len(raw) > 1 and raw[1] is not None else 0
+    encrypted = (
+        raw_value.decode("utf-8")
+        if isinstance(raw_value, bytes)
+        else str(raw_value)
+    )
+    try:
+        decrypted = decrypt_text(encrypted)
+        draft = StoredDraft.model_validate_json(decrypted)
+    except Exception:
+        return None
+    if draft.tenant_id != tenant_id:
+        return None
+    return draft, encrypted, pttl
+
+
+async def restore_draft(
+    redis: Redis,
+    *,
+    tenant_id: UUID,
+    draft_id: UUID,
+    encrypted: str,
+    ttl_ms: int,
+) -> None:
+    """Restaura um rascunho consumido quando a execução falha antes do commit."""
+    key = _draft_key(tenant_id, draft_id)
+    if ttl_ms > 0:
+        await redis.set(key, encrypted, px=ttl_ms)
+    else:
+        await redis.set(key, encrypted, ex=DRAFT_TTL_SECONDS)

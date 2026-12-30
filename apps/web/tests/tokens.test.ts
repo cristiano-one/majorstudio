@@ -5,8 +5,10 @@ import {
   decodeJwtPayload,
   getAccessToken,
   getRefreshToken,
+  getSessionGeneration,
   isTokenExpired,
   saveTokens,
+  saveTokensIfGeneration,
 } from "../lib/tokens";
 
 const storage = new Map<string, string>();
@@ -70,5 +72,46 @@ describe("token helpers", () => {
 
     expect(isTokenExpired(makeToken({ exp: now + 3600 }))).toBe(false);
     expect(isTokenExpired(makeToken({ exp: now - 10 }))).toBe(true);
+  });
+
+  it("não re-persiste tokens quando o logout mudou a geração da sessão", () => {
+    saveTokens({
+      access_token: "access-1",
+      refresh_token: "refresh-1",
+      token_type: "bearer",
+      expires_in: 900,
+    });
+    const generation = getSessionGeneration();
+
+    // Logout (nesta ou em outra aba) incrementa a geração compartilhada.
+    clearTokens();
+    expect(getSessionGeneration()).not.toBe(generation);
+
+    const saved = saveTokensIfGeneration(
+      {
+        access_token: "access-2",
+        refresh_token: "refresh-2",
+        token_type: "bearer",
+        expires_in: 900,
+      },
+      generation,
+    );
+    expect(saved).toBe(false);
+    expect(getAccessToken()).toBeNull();
+    expect(getRefreshToken()).toBeNull();
+
+    const currentGeneration = getSessionGeneration();
+    expect(
+      saveTokensIfGeneration(
+        {
+          access_token: "access-3",
+          refresh_token: "refresh-3",
+          token_type: "bearer",
+          expires_in: 900,
+        },
+        currentGeneration,
+      ),
+    ).toBe(true);
+    expect(getAccessToken()).toBe("access-3");
   });
 });

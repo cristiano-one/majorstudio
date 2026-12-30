@@ -87,6 +87,151 @@ resolve_manifest_dump() {
   printf '%s\n' "$resolved"
 }
 
+# Verifica SHA-256 de um arquivo regular contra um hex de 64 caracteres.
+verify_file_sha256() {
+  local file="$1" expected="${2:-}" label="${3:-arquivo}" actual expected_lc
+  [ -f "$file" ] && [ ! -L "$file" ] || die "$label não é arquivo regular: $file"
+  expected_lc="$(printf '%s' "$expected" | tr '[:upper:]' '[:lower:]')"
+  [[ "$expected_lc" =~ ^[0-9a-f]{64}$ ]] || die "checksum SHA-256 inválido para $label."
+  actual="$(sha256sum "$file" | awk '{print $1}')"
+  [ "$actual" = "$expected_lc" ] \
+    || die "SHA-256 do $label diverge (esperado=$expected_lc, obtido=$actual)."
+}
+
+# Exige e verifica o checksum SHA-256 de um pacote .tar antes de extrair.
+# Aceita --sha256=<hex> explícito ou um arquivo <pacote>.sha256 confiável.
+verify_package_checksum() {
+  local archive="$1" expected="${2:-}" sidecar="${1}.sha256"
+  [ -f "$archive" ] && [ ! -L "$archive" ] || die "pacote não é arquivo regular: $archive"
+  if [ -z "$expected" ]; then
+    if [ -f "$sidecar" ] && [ ! -L "$sidecar" ]; then
+      read -r expected _ < "$sidecar" || true
+    else
+      die "checksum SHA-256 do pacote obrigatório: informe --sha256=<hex> ou forneça ${sidecar}."
+    fi
+  fi
+  verify_file_sha256 "$archive" "$expected" "pacote $archive"
+}
+
+# Valida membros de um pacote de backup ANTES de extrair (sem symlinks/hardlinks,
+# sem caminhos absolutos ou '..', apenas MANIFEST.txt, major-*.dump e
+# storage-snapshot/...).
+validate_backup_tar() {
+  local tar_file="$1" verbose names line type name rel part
+  [ -f "$tar_file" ] && [ ! -L "$tar_file" ] || die "pacote não é arquivo regular: $tar_file"
+  verbose="$(tar -tvf "$tar_file" 2>/dev/null)" || die "pacote tar inválido ou corrompido."
+  names="$(tar -tf "$tar_file" 2>/dev/null)" || die "pacote tar inválido ou corrompido."
+  [ -n "$names" ] || die "pacote tar vazio."
+
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    type="${line:0:1}"
+    case "$type" in
+      -|d) ;;
+      *) die "pacote contém membro não permitido (tipo '$type'): $line" ;;
+    esac
+  done <<< "$verbose"
+
+  while IFS= read -r name; do
+    [ -n "$name" ] || continue
+    rel="$name"
+    while [[ "$rel" == ./* ]]; do rel="${rel#./}"; done
+    if [ -z "$rel" ] || [ "$rel" = "." ]; then continue; fi
+    [[ "$rel" == /* ]] && die "caminho absoluto não permitido no pacote: $name"
+    local parts=()
+    IFS='/' read -r -a parts <<< "$rel"
+    for part in "${parts[@]}"; do
+      case "$part" in
+        ''|'.'|'..') die "caminho inválido no pacote: $name" ;;
+      esac
+    done
+    case "$rel" in
+      MANIFEST.txt|major-*.dump|storage-snapshot|storage-snapshot/*) ;;
+      *) die "entrada inesperada no pacote: $name" ;;
+    esac
+  done <<< "$names"
+}
+
+# Verifica integridade de um dump PostgreSQL solto (backup-postgres.sh):
+# usa --sha256=<hex>, <dump>.sha256 ou MANIFEST.txt do mesmo diretório.
+verify_dump_checksum() {
+  local dump="$1" expected="${2:-}" dir base sidecar manifest md mb
+  [ -f "$dump" ] && [ ! -L "$dump" ] || die "dump não é arquivo regular: $dump"
+  dir="$(cd "$(dirname "$dump")" && pwd)"
+  base="$(basename "$dump")"
+  sidecar="${dump}.sha256"
+  manifest="$dir/MANIFEST.txt"
+  if [ -z "$expected" ]; then
+    if [ -f "$sidecar" ] && [ ! -L "$sidecar" ]; then
+      read -r expected _ < "$sidecar" || true
+    elif [ -f "$manifest" ]; then
+      md="$(manifest_get "$manifest" dump_file)"
+      if [ "$md" = "$base" ]; then
+        resolve_manifest_dump "$manifest" >/dev/null
+        return 0
+      fi
+      die "checksum SHA-256 obrigatório para $base (MANIFEST.txt aponta para '$md'; forneça ${sidecar} ou --sha256=...)."
+    else
+      die "checksum SHA-256 obrigatório para $base (forneça ${sidecar} ou --sha256=...)."
+    fi
+  fi
+  verify_file_sha256 "$dump" "$expected" "dump $base"
+  if [ -f "$manifest" ]; then
+    md="$(manifest_get "$manifest" dump_file)"
+    if [ "$md" = "$base" ]; then
+      mb="$(manifest_get "$manifest" dump_bytes)"
+      [ "$(stat -c %s "$dump")" = "$mb" ] || die "tamanho do dump diverge do MANIFEST.txt."
+    fi
+  fi
+}
+
+# Reaplica grants/revokes após restore (pg_restore --no-privileges não restaura
+# ACLs): garante DML para app/system, audit_logs imutável e funções restritas.
+reapply_restore_privileges() {
+  log "Reaplicando ACLs pós-restore (app/system, audit_logs e funções)..."
+  compose exec -T postgres sh -c '
+    exec psql -v ON_ERROR_STOP=1 \
+      -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
+      -v owner_user="$POSTGRES_USER" \
+      -v db_name="$POSTGRES_DB" \
+      -v app_user="${POSTGRES_APP_USER:-major_app}" \
+      -v system_user="${POSTGRES_SYSTEM_USER:-major_system}"
+  ' <<'EOSQL'
+SELECT format('GRANT CONNECT ON DATABASE %I TO %I', :'db_name', :'app_user') \gexec
+SELECT format('GRANT CONNECT ON DATABASE %I TO %I', :'db_name', :'system_user') \gexec
+SELECT format('GRANT USAGE ON SCHEMA public TO %I', :'app_user') \gexec
+SELECT format('GRANT USAGE ON SCHEMA public TO %I', :'system_user') \gexec
+SELECT format('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO %I', :'app_user') \gexec
+SELECT format('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO %I', :'system_user') \gexec
+SELECT format('GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO %I', :'app_user') \gexec
+SELECT format('GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO %I', :'system_user') \gexec
+SELECT format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO %I', :'owner_user', :'app_user') \gexec
+SELECT format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO %I', :'owner_user', :'system_user') \gexec
+SELECT format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO %I', :'owner_user', :'app_user') \gexec
+SELECT format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO %I', :'owner_user', :'system_user') \gexec
+SELECT format('REVOKE UPDATE, DELETE ON TABLE public.audit_logs FROM %I', :'app_user')
+  WHERE to_regclass('public.audit_logs') IS NOT NULL \gexec
+SELECT format('REVOKE UPDATE, DELETE ON TABLE public.audit_logs FROM %I', :'system_user')
+  WHERE to_regclass('public.audit_logs') IS NOT NULL \gexec
+SELECT 'REVOKE ALL ON FUNCTION public.resolve_tenant_id_by_slug(text) FROM PUBLIC'
+  WHERE to_regprocedure('public.resolve_tenant_id_by_slug(text)') IS NOT NULL \gexec
+SELECT format('GRANT EXECUTE ON FUNCTION public.resolve_tenant_id_by_slug(text) TO %I', :'app_user')
+  WHERE to_regprocedure('public.resolve_tenant_id_by_slug(text)') IS NOT NULL \gexec
+SELECT 'REVOKE ALL ON FUNCTION public.resolve_tenant_id_by_whatsapp_phone(text) FROM PUBLIC'
+  WHERE to_regprocedure('public.resolve_tenant_id_by_whatsapp_phone(text)') IS NOT NULL \gexec
+SELECT format('GRANT EXECUTE ON FUNCTION public.resolve_tenant_id_by_whatsapp_phone(text) TO %I', :'app_user')
+  WHERE to_regprocedure('public.resolve_tenant_id_by_whatsapp_phone(text)') IS NOT NULL \gexec
+SELECT 'REVOKE ALL ON FUNCTION public.resolve_tenant_id_by_slug_for_auth(text) FROM PUBLIC'
+  WHERE to_regprocedure('public.resolve_tenant_id_by_slug_for_auth(text)') IS NOT NULL \gexec
+SELECT format('GRANT EXECUTE ON FUNCTION public.resolve_tenant_id_by_slug_for_auth(text) TO %I', :'app_user')
+  WHERE to_regprocedure('public.resolve_tenant_id_by_slug_for_auth(text)') IS NOT NULL \gexec
+SELECT 'REVOKE ALL ON FUNCTION public.waba_has_other_connected_whatsapp_account(text, uuid) FROM PUBLIC'
+  WHERE to_regprocedure('public.waba_has_other_connected_whatsapp_account(text, uuid)') IS NOT NULL \gexec
+SELECT format('GRANT EXECUTE ON FUNCTION public.waba_has_other_connected_whatsapp_account(text, uuid) TO %I', :'app_user')
+  WHERE to_regprocedure('public.waba_has_other_connected_whatsapp_account(text, uuid)') IS NOT NULL \gexec
+EOSQL
+}
+
 # Configura o remote rclone "src" a partir das variáveis STORAGE_* do .env.
 # Use com: rclone sync "src:${STORAGE_BUCKET}" <destino>. Valide antes que
 # STORAGE_PROVIDER=s3 e STORAGE_BUCKET não são vazios.

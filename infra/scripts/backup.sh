@@ -34,6 +34,7 @@ source "$SCRIPT_DIR/common.sh"
 RESTIC_ENV_FILE="${RESTIC_ENV_FILE:-/root/.restic-env}"
 
 require_root
+umask 077
 
 [ -f "$RESTIC_ENV_FILE" ] || die "arquivo $RESTIC_ENV_FILE não encontrado (veja infra/scripts/restic-env.example)."
 # shellcheck source=/dev/null

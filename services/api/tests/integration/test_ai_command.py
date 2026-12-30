@@ -401,10 +401,10 @@ async def test_agent_financial_scope_by_role(
     admin_text = await resumo_financeiro(
         _ctx(_deps(app_session, test_redis, _principal(admin))),
     )
-    assert "Fluxo de caixa" in admin_text
+    assert "restritos ao Dono/Gestor" in admin_text
+    assert "entradas" not in admin_text
     assert "lucro líquido" not in admin_text
     assert "Saldo em contas" not in admin_text
-    assert "\n\n" in admin_text
 
     owner_text = await resumo_financeiro(
         _ctx(_deps(app_session, test_redis, _principal(owner))),
@@ -544,8 +544,10 @@ async def test_agent_cash_flow_and_commission_ranking(
         data_inicio=DAY.isoformat(),
         data_fim=DAY.isoformat(),
     )
-    assert "entradas R$ 100,00" in admin_cash
-    assert "saídas R$ 20,00" in admin_cash
+    assert "Você não tem acesso ao caixa da clínica" in admin_cash
+    assert "restrito ao Dono/Gestor" in admin_cash
+    assert "entradas R$ 100,00" not in admin_cash
+    assert "saídas R$ 20,00" not in admin_cash
 
 
 async def test_agent_client_attendance_and_birthdays(

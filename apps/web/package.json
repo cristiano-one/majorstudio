@@ -2,6 +2,7 @@
   "name": "@major/web",
   "version": "0.1.0",
   "private": true,
+  "packageManager": "pnpm@9.15.9",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -24,5 +25,11 @@
     "jsdom": "^25.0.1",
     "typescript": "^5.7.0",
     "vitest": "^2.1.8"
+  },
+  "pnpm": {
+    "overrides": {
+      "minimatch@11.0.9": "11.0.10",
+      "postcss": "8.5.33"
+    }
   }
 }

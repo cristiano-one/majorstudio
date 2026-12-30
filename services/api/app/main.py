@@ -1,9 +1,11 @@
 """Ponto de entrada da aplicação FastAPI da Major Studio."""
 
+import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.api.routes.agenda import router as agenda_router
 from app.api.routes.ai import router as ai_router
@@ -31,6 +33,136 @@ from app.core.config import settings
 from app.core.logging import configure_logging
 from app.core.redis import create_redis
 
+_MULTIPART_OVERHEAD_BYTES = 64 * 1024
+
+
+async def _send_json_error(send: Send, status_code: int, detail: str) -> None:
+    payload = json.dumps({"detail": detail}).encode("utf-8")
+    await send(
+        {
+            "type": "http.response.start",
+            "status": status_code,
+            "headers": [
+                (b"content-type", b"application/json"),
+                (b"content-length", str(len(payload)).encode("ascii")),
+            ],
+        }
+    )
+    await send(
+        {
+            "type": "http.response.body",
+            "body": payload,
+            "more_body": False,
+        }
+    )
+
+
+class RequestBodyLimitMiddleware:
+    """Limita o corpo HTTP por Content-Length e por bytes realmente lidos.
+
+    Upload de anexos (storage) e transcrição de áudio têm limites próprios
+    maiores e são exceções explícitas; todo o restante usa o teto padrão.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    def _limit_for_path(self, path: str) -> int:
+        default_limit = max(1, int(settings.max_request_body_bytes))
+        prefix = settings.api_v1_prefix.rstrip("/")
+        upload_prefix = f"{prefix}/storage/upload/"
+        if path.startswith(upload_prefix):
+            return max(default_limit, int(settings.storage_max_attachment_bytes))
+        transcribe_path = f"{prefix}/ai/command/transcribe"
+        if path == transcribe_path or path.startswith(f"{transcribe_path}/"):
+            return max(
+                default_limit,
+                int(settings.groq_audio_max_bytes) + _MULTIPART_OVERHEAD_BYTES,
+            )
+        return default_limit
+
+    async def __call__(
+        self,
+        scope: Scope,
+        receive: Receive,
+        send: Send,
+    ) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        path = str(scope.get("path", ""))
+        limit = self._limit_for_path(path)
+        headers = {
+            key.decode("latin-1").lower(): value.decode("latin-1")
+            for key, value in scope.get("headers", [])
+        }
+        declared_length = headers.get("content-length")
+        if declared_length is not None:
+            try:
+                length = int(declared_length)
+            except ValueError:
+                await _send_json_error(
+                    send,
+                    400,
+                    "Content-Length inválido",
+                )
+                return
+            if length < 0:
+                await _send_json_error(
+                    send,
+                    400,
+                    "Content-Length inválido",
+                )
+                return
+            if length > limit:
+                await _send_json_error(
+                    send,
+                    413,
+                    "Corpo da requisição muito grande",
+                )
+                return
+
+        chunks: list[bytes] = []
+        total = 0
+        while True:
+            message: Message = await receive()
+            if message["type"] == "http.disconnect":
+                return
+            if message["type"] != "http.request":
+                continue
+            chunk = message.get("body", b"")
+            if not isinstance(chunk, bytes):
+                chunk = bytes(chunk)
+            total += len(chunk)
+            if total > limit:
+                await _send_json_error(
+                    send,
+                    413,
+                    "Corpo da requisição muito grande",
+                )
+                return
+            if chunk:
+                chunks.append(chunk)
+            if not message.get("more_body", False):
+                break
+
+        body = b"".join(chunks)
+        sent = False
+
+        async def replay_receive() -> Message:
+            nonlocal sent
+            if not sent:
+                sent = True
+                return {
+                    "type": "http.request",
+                    "body": body,
+                    "more_body": False,
+                }
+            return await receive()
+
+        await self.app(scope, replay_receive, send)
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -53,6 +185,7 @@ def create_app() -> FastAPI:
         debug=settings.app_debug,
         lifespan=lifespan,
     )
+    application.add_middleware(RequestBodyLimitMiddleware)
 
     # Health check fica na raiz (probes de orquestradores/edge).
     application.include_router(health_router)

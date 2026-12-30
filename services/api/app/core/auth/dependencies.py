@@ -83,7 +83,7 @@ async def get_current_principal(
         raise _unauthorized()
 
     revoked_at = results[1]
-    if revoked_at is not None and payload.issued_at_ms < int(revoked_at):
+    if revoked_at is not None and payload.issued_at_ms <= int(revoked_at):
         raise _unauthorized()
 
     raw_version = results[2]

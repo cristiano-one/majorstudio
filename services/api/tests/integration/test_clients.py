@@ -175,9 +175,17 @@ async def test_score_event_updates_score(auth_client, tenant_users) -> None:
     assert refreshed.json()["score"] == 90
 
 
-async def test_collaborator_can_add_score_event(auth_client, tenant_users) -> None:
+async def test_collaborator_cannot_add_score_event(
+    auth_client,
+    tenant_users,
+) -> None:
     owner_token = await _login(auth_client, tenant_users.users[UserRole.OWNER])
     client = await _create_client(auth_client, owner_token, uuid4().hex[:8])
+    await auth_client.patch(
+        f"{CLIENTS}/{client['id']}",
+        headers=_auth(owner_token),
+        json={"score": 40},
+    )
     collab_token = await _login(
         auth_client,
         tenant_users.users[UserRole.COLLABORATOR],
@@ -189,8 +197,43 @@ async def test_collaborator_can_add_score_event(auth_client, tenant_users) -> No
         json={"rating": "POSITIVE", "notes": "Cliente pontual"},
     )
 
-    assert response.status_code == 201
-    assert response.json()["score_after"] == 100
+    assert response.status_code == 403
+    refreshed = await auth_client.get(
+        f"{CLIENTS}/{client['id']}",
+        headers=_auth(owner_token),
+    )
+    assert refreshed.json()["score"] == 40
+
+
+async def test_consent_rejects_oversized_and_invalid_purposes(
+    auth_client,
+    tenant_users,
+) -> None:
+    owner_token = await _login(auth_client, tenant_users.users[UserRole.OWNER])
+    client = await _create_client(auth_client, owner_token, uuid4().hex[:8])
+
+    oversized = await auth_client.post(
+        f"{CLIENTS}/{client['id']}/consents",
+        headers=_auth(owner_token),
+        json={"terms_version": "v1", "purposes": ["a" * 65]},
+    )
+    too_many = await auth_client.post(
+        f"{CLIENTS}/{client['id']}/consents",
+        headers=_auth(owner_token),
+        json={
+            "terms_version": "v1",
+            "purposes": [f"purpose_{index}" for index in range(11)],
+        },
+    )
+    empty = await auth_client.post(
+        f"{CLIENTS}/{client['id']}/consents",
+        headers=_auth(owner_token),
+        json={"terms_version": "v1", "purposes": [""]},
+    )
+
+    assert oversized.status_code == 422
+    assert too_many.status_code == 422
+    assert empty.status_code == 422
 
 
 async def test_consent_is_recorded(auth_client, tenant_users) -> None:
