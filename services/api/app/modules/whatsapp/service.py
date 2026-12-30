@@ -5,7 +5,7 @@ import threading
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -50,6 +50,7 @@ class _TenantWhatsAppCredentials(WhatsAppCredentials):
     _tenant_id: UUID
     _token: str
     _version: int
+    _session: AsyncSession | None
 
     def __init__(
         self,
@@ -58,17 +59,51 @@ class _TenantWhatsAppCredentials(WhatsAppCredentials):
         phone_number_id: str,
         access_token: str,
         version: int,
+        session: AsyncSession | None = None,
     ) -> None:
         object.__setattr__(self, "phone_number_id", phone_number_id)
         object.__setattr__(self, "_tenant_id", tenant_id)
         object.__setattr__(self, "_token", access_token)
         object.__setattr__(self, "_version", version)
+        object.__setattr__(self, "_session", session)
 
     @property
     def access_token(self) -> str:
         if _current_credential_version(self._tenant_id) != self._version:
             return ""
         return self._token
+
+    async def validate(self) -> bool:
+        """Revalida no banco antes de cada envio (vale entre processos).
+
+        O endpoint de desconexão pode rodar em outro processo (API vs worker).
+        Por isso, além da versão em memória, conferimos o estado atual da
+        conta: precisa continuar CONNECTED, com o mesmo número e o mesmo token.
+        """
+        if _current_credential_version(self._tenant_id) != self._version:
+            return False
+        if self._session is None:
+            return True
+        try:
+            account = await self._session.scalar(
+                select(TenantWhatsAppAccount)
+                .where(TenantWhatsAppAccount.tenant_id == self._tenant_id)
+                .execution_options(populate_existing=True)
+            )
+        except Exception:
+            return False
+        if (
+            account is None
+            or account.status is not WhatsAppConnectionStatus.CONNECTED
+            or not account.phone_number_id
+            or not account.access_token_encrypted
+            or account.phone_number_id != self.phone_number_id
+        ):
+            return False
+        try:
+            return decrypt_text(account.access_token_encrypted) == self._token
+        except ValueError:
+            return False
 
 
 def _current_credential_version(tenant_id: UUID) -> int:
@@ -136,7 +171,11 @@ async def get_credentials_for_tenant(
     tenant_id: UUID,
 ) -> WhatsAppCredentials | None:
     """Decifra o token da clínica; falha fechada se a conexão for inválida."""
-    account = await session.get(TenantWhatsAppAccount, tenant_id)
+    account = await session.scalar(
+        select(TenantWhatsAppAccount)
+        .where(TenantWhatsAppAccount.tenant_id == tenant_id)
+        .execution_options(populate_existing=True)
+    )
     if (
         account is None
         or account.status is not WhatsAppConnectionStatus.CONNECTED
@@ -154,6 +193,7 @@ async def get_credentials_for_tenant(
         phone_number_id=account.phone_number_id,
         access_token=token,
         version=_current_credential_version(tenant_id),
+        session=session,
     )
 
 

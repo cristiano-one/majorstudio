@@ -247,6 +247,12 @@ async def seeded(migrated_database, database_urls) -> SeededData:
     return data
 
 
+@pytest.fixture(autouse=True)
+def _clear_system_database_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Mantém fixtures de integração no fallback local de migration_database_url."""
+    monkeypatch.setattr(settings, "system_database_url", "")
+
+
 @pytest.fixture
 async def auth_user(migrated_database, database_urls) -> AuthUser:
     """Cria um tenant e um OWNER com senha real (hash Argon2)."""
