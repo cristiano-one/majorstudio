@@ -10,8 +10,13 @@ from app.core.config import settings
 def verify_internal_token(
     x_internal_token: str = Header(default=""),
 ) -> None:
-    """Compara o token compartilhado em tempo constante."""
-    if not hmac.compare_digest(x_internal_token, settings.internal_api_token):
+    """Compara o token compartilhado em tempo constante (falha fechada)."""
+    expected = settings.internal_api_token
+    if (
+        not expected
+        or not x_internal_token
+        or not hmac.compare_digest(x_internal_token, expected)
+    ):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Não autorizado",

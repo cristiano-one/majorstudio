@@ -45,7 +45,8 @@ done
 
 [ -n "$TAR_FILE" ] || die "informe o arquivo .tar (gerado por backup-package.sh)."
 [ -f "$TAR_FILE" ] || die "arquivo não encontrado: $TAR_FILE"
-tar -tf "$TAR_FILE" 2>/dev/null | grep -q '\.dump$' || die "o pacote não contém um dump .dump."
+tar -tf "$TAR_FILE" 2>/dev/null | grep -qE '(^|/)MANIFEST\.txt$' \
+  || die "o pacote não contém MANIFEST.txt."
 
 DB_NAME="$(env_get POSTGRES_DB)"
 DB_USER="$(env_get POSTGRES_USER)"
@@ -74,8 +75,9 @@ trap on_exit EXIT
 
 log "== 1/7 Extraindo pacote =="
 tar -xf "$TAR_FILE" -C "$RESTORE_DIR"
-DUMP_FILE="$(find "$RESTORE_DIR" -type f -name '*.dump' | head -n1)"
-[ -n "$DUMP_FILE" ] || die "dump não encontrado dentro do pacote."
+MANIFEST_FILE="$RESTORE_DIR/MANIFEST.txt"
+[ -f "$MANIFEST_FILE" ] || die "MANIFEST.txt não encontrado dentro do pacote."
+DUMP_FILE="$(resolve_manifest_dump "$MANIFEST_FILE")"
 STORAGE_SRC="$(find "$RESTORE_DIR" -type d -name 'storage-snapshot' | head -n1)"
 
 if [ "$ASSUME_YES" -ne 1 ]; then
@@ -106,6 +108,8 @@ log "== 3/7 Parando serviços de aplicação (postgres/redis continuam) =="
 compose stop api web worker scheduler >/dev/null 2>&1 || true
 
 log "== 4/7 Recriando e restaurando a base =="
+compose exec -T postgres pg_restore --list < "$DUMP_FILE" >/dev/null \
+  || die "dump inválido (pg_restore --list falhou)."
 compose exec -T postgres psql -U "$DB_USER" -d postgres -v ON_ERROR_STOP=1 \
   -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '${DB_NAME}' AND pid <> pg_backend_pid();" \
   -c "DROP DATABASE IF EXISTS \"${DB_NAME}\";" \

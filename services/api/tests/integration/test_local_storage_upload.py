@@ -88,7 +88,7 @@ async def test_local_upload_download_and_delete(
 
     upload = await auth_client.put(
         data["upload_url"],
-        content=b"fake-jpeg-12",
+        content=b"\xff\xd8\xff\xe0fake-jpeg-12",
         headers={"Content-Type": "image/jpeg"},
     )
     assert upload.status_code == 204, upload.text
@@ -103,9 +103,10 @@ async def test_local_upload_download_and_delete(
 
     download = await auth_client.get(url.json()["url"])
     assert download.status_code == 200
-    assert download.content == b"fake-jpeg-12"
-    assert download.headers["content-type"].startswith("image/jpeg")
-    assert "inline" in download.headers["content-disposition"]
+    assert download.content == b"\xff\xd8\xff\xe0fake-jpeg-12"
+    assert download.headers["content-type"].startswith("application/octet-stream")
+    assert download.headers["content-disposition"].startswith("attachment;")
+    assert download.headers["x-content-type-options"] == "nosniff"
 
     deleted = await auth_client.delete(
         f"{CLIENTS}/{client['id']}/records/{record['id']}"
@@ -141,6 +142,33 @@ async def test_local_upload_rejects_wrong_content_type(
         presign.json()["upload_url"],
         content=b"%PDF-1.7",
         headers={"Content-Type": "application/pdf"},
+    )
+    assert upload.status_code == 422
+
+
+async def test_local_upload_rejects_html_disguised_as_image(
+    auth_client,
+    tenant_users,
+    local_storage: LocalStorage,
+) -> None:
+    token = await _login(auth_client, tenant_users.users[UserRole.OWNER])
+    client = await _create_client(auth_client, token)
+    record = await _create_record(auth_client, token, client["id"])
+    presign = await auth_client.post(
+        f"{CLIENTS}/{client['id']}/records/{record['id']}/attachments/presign",
+        headers=_auth(token),
+        json={
+            "filename": "ataque.html",
+            "content_type": "image/png",
+            "size_bytes": 32,
+        },
+    )
+    assert presign.status_code == 201, presign.text
+
+    upload = await auth_client.put(
+        presign.json()["upload_url"],
+        content=b"<html><script>alert(1)</script></html>",
+        headers={"Content-Type": "image/png"},
     )
     assert upload.status_code == 422
 

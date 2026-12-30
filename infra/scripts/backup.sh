@@ -83,7 +83,7 @@ trap notify_failure ERR
 healthcheck start
 
 log "== 1/4 Dump do PostgreSQL =="
-"$SCRIPT_DIR/backup-postgres.sh"
+BACKUP_DIR="$DUMP_DIR" "$SCRIPT_DIR/backup-postgres.sh"
 
 log "== 2/4 Snapshot do storage (S3/SeaweedFS) =="
 STORAGE_PROVIDER="$(env_get STORAGE_PROVIDER)"

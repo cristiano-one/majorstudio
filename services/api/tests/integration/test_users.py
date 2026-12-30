@@ -198,3 +198,27 @@ async def test_deactivate_user_revokes_sessions(auth_client, tenant_users) -> No
 
     me = await auth_client.get(ME, headers=_auth(collab_token))
     assert me.status_code == 401
+
+
+async def test_role_change_revokes_existing_admin_sessions(
+    auth_client,
+    tenant_users,
+) -> None:
+    admin = tenant_users.users[UserRole.ADMIN]
+    admin_token = await _login(auth_client, admin)
+    owner_token = await _login(auth_client, tenant_users.users[UserRole.OWNER])
+
+    changed = await auth_client.patch(
+        f"{USERS}/{admin.user_id}",
+        headers=_auth(owner_token),
+        json={"role": "COLLABORATOR"},
+    )
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["role"] == UserRole.COLLABORATOR.value
+
+    old_session = await auth_client.get(ME, headers=_auth(admin_token))
+    assert old_session.status_code == 401
+
+    new_token = await _login(auth_client, admin)
+    denied = await auth_client.get(USERS, headers=_auth(new_token))
+    assert denied.status_code == 403

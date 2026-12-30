@@ -15,3 +15,7 @@ def configure_logging() -> None:
         stream=sys.stdout,
         force=True,
     )
+    # URLs de requisições podem conter parâmetros sensíveis (tokens, secrets);
+    # não deixe o logging INFO padrão de httpx/httpcore gravá-las.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)

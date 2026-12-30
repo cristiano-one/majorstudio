@@ -97,7 +97,12 @@ class S3Storage:
         return str(
             self._presign_client.generate_presigned_url(
                 "get_object",
-                Params={"Bucket": self.bucket, "Key": key},
+                Params={
+                    "Bucket": self.bucket,
+                    "Key": key,
+                    "ResponseContentType": "application/octet-stream",
+                    "ResponseContentDisposition": "attachment",
+                },
                 ExpiresIn=expires_in,
             )
         )
