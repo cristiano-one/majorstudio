@@ -829,9 +829,11 @@ def test_restrict_system_role_privileges_migration(
         command.upgrade(config, "head")
         restricted = asyncio.run(privileges())
         assert restricted["tenants_sel"] is True
-        assert restricted["billing_upd"] is True
-        assert restricted["payments_ins"] is True
-        assert restricted["audit_ins"] is True
+        # 0057 remove todo DML da role de sistema (somente SELECT nas 3
+        # tabelas usadas pelas funções SECURITY DEFINER).
+        assert restricted["billing_upd"] is False
+        assert restricted["payments_ins"] is False
+        assert restricted["audit_ins"] is False
         assert restricted["audit_upd"] is False
         assert restricted["users_sel"] is False
         assert restricted["clients_sel"] is False
@@ -841,6 +843,554 @@ def test_restrict_system_role_privileges_migration(
         assert broad["users_sel"] is True
         assert broad["clients_sel"] is True
         assert broad["audit_upd"] is True
+    finally:
+        asyncio.run(_drop_database(owner_url))
+        asyncio.run(role_sql(f'DROP ROLE IF EXISTS "{role}"'))
+
+
+def test_system_functions_migration_restricts_role_and_serves_console(
+    database_urls,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    owner_url = database_urls["owner"]
+    role = "major_system_mig_0057"
+    function_names = [
+        "system_list_tenants",
+        "system_list_tenant_billing",
+        "system_list_tenant_payments",
+        "system_active_tenants_for_workers",
+        "system_billing_due_tenant_ids",
+    ]
+    monkeypatch.setenv("POSTGRES_SYSTEM_USER", role)
+    asyncio.run(_create_database(owner_url))
+    migration_url = make_url(owner_url).set(database=MIGRATION_DB_NAME)
+    config = Config(str(API_DIR / "alembic.ini"))
+    config.set_main_option("script_location", str(API_DIR / "migrations"))
+    config.set_main_option(
+        "sqlalchemy.url",
+        migration_url.render_as_string(hide_password=False),
+    )
+
+    async def role_sql(sql: str) -> None:
+        connection = await _connect(owner_url, database="postgres")
+        try:
+            await connection.execute(sql)
+        finally:
+            await connection.close()
+
+    suffix = uuid4().hex[:8]
+    tenant_active = uuid4()
+    tenant_past_due = uuid4()
+    tenant_no_billing = uuid4()
+    tenant_blocked = uuid4()
+    tenant_inactive = uuid4()
+    payment_a1 = uuid4()
+    payment_a2 = uuid4()
+    payment_b = uuid4()
+
+    async def seed() -> None:
+        connection = await _connect(owner_url, database=MIGRATION_DB_NAME)
+        try:
+            for values in (
+                (
+                    tenant_active,
+                    "Func Alpha",
+                    f"func-alpha-{suffix}",
+                    "MEI",
+                    "SALON",
+                    True,
+                ),
+                (
+                    tenant_past_due,
+                    "Func Beta",
+                    f"func-beta-{suffix}",
+                    "COMPLETE",
+                    "AESTHETICS",
+                    True,
+                ),
+                (
+                    tenant_no_billing,
+                    "Func Gamma",
+                    f"func-gamma-{suffix}",
+                    "COMPLETE",
+                    "GENERAL",
+                    True,
+                ),
+                (
+                    tenant_blocked,
+                    "Func Delta",
+                    f"func-delta-{suffix}",
+                    "COMPLETE",
+                    "GENERAL",
+                    True,
+                ),
+                (
+                    tenant_inactive,
+                    "Func Epsilon",
+                    f"func-epsilon-{suffix}",
+                    "COMPLETE",
+                    "GENERAL",
+                    False,
+                ),
+            ):
+                await connection.execute(
+                    "INSERT INTO tenants "
+                    "(id, name, slug, tax_regime, business_profile, is_active) "
+                    "VALUES ($1, $2, $3, $4::text::tax_regime, "
+                    "$5::text::business_profile, $6)",
+                    *values,
+                )
+            await connection.execute(
+                "INSERT INTO tenant_billing "
+                "(tenant_id, plan_name, monthly_price, due_day, grace_days, "
+                "paid_until, closing_day, access_override_until, "
+                "contract_started_on, contract_ends_on, status, "
+                "blocked_at, blocked_reason) "
+                "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, "
+                "$11::text::tenant_billing_status, $12, $13)",
+                tenant_active,
+                "Plano Alpha",
+                Decimal("199.90"),
+                10,
+                5,
+                date(2030, 1, 10),
+                15,
+                date(2030, 1, 20),
+                date(2025, 1, 1),
+                date(2030, 12, 31),
+                "ACTIVE",
+                None,
+                None,
+            )
+            await connection.execute(
+                "INSERT INTO tenant_billing "
+                "(tenant_id, plan_name, monthly_price, due_day, grace_days, "
+                "paid_until, status) "
+                "VALUES ($1, $2, $3, $4, $5, $6, "
+                "$7::text::tenant_billing_status)",
+                tenant_past_due,
+                "Plano Beta",
+                Decimal("0.00"),
+                5,
+                5,
+                None,
+                "PAST_DUE",
+            )
+            await connection.execute(
+                "INSERT INTO tenant_billing "
+                "(tenant_id, plan_name, monthly_price, due_day, grace_days, "
+                "paid_until, status) "
+                "VALUES ($1, $2, $3, $4, $5, $6, "
+                "$7::text::tenant_billing_status)",
+                tenant_blocked,
+                "Plano Delta",
+                Decimal("50.00"),
+                5,
+                5,
+                date(2020, 1, 1),
+                "BLOCKED",
+            )
+            await connection.execute(
+                "INSERT INTO tenant_billing "
+                "(tenant_id, plan_name, monthly_price, due_day, grace_days, "
+                "paid_until, status) "
+                "VALUES ($1, $2, $3, $4, $5, $6, "
+                "$7::text::tenant_billing_status)",
+                tenant_inactive,
+                "Plano Epsilon",
+                Decimal("80.00"),
+                5,
+                5,
+                date(2030, 1, 1),
+                "ACTIVE",
+            )
+            for values in (
+                (
+                    payment_a1,
+                    tenant_active,
+                    Decimal("199.90"),
+                    date(2030, 1, 10),
+                    "PIX",
+                    "ref-alpha",
+                    "mensalidade alpha",
+                    date(2030, 1, 10),
+                    date(2030, 2, 10),
+                    datetime(2030, 1, 10, 10, 0, tzinfo=UTC),
+                ),
+                (
+                    payment_a2,
+                    tenant_active,
+                    Decimal("100.00"),
+                    date(2029, 12, 10),
+                    "BOLETO",
+                    "ref-alpha-old",
+                    None,
+                    date(2029, 12, 10),
+                    date(2030, 1, 10),
+                    datetime(2029, 12, 10, 10, 0, tzinfo=UTC),
+                ),
+                (
+                    payment_b,
+                    tenant_past_due,
+                    Decimal("50.00"),
+                    date(2030, 1, 5),
+                    "CARD",
+                    "ref-beta",
+                    "mensalidade beta",
+                    date(2030, 1, 5),
+                    date(2030, 2, 5),
+                    datetime(2030, 1, 5, 10, 0, tzinfo=UTC),
+                ),
+            ):
+                await connection.execute(
+                    "INSERT INTO tenant_payments "
+                    "(id, tenant_id, amount, paid_at, method, reference, "
+                    "notes, period_start, period_end, created_at) "
+                    "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+                    *values,
+                )
+        finally:
+            await connection.close()
+
+    async def role_and_privileges() -> tuple[dict[str, object], dict[str, bool]]:
+        connection = await _connect(owner_url, database=MIGRATION_DB_NAME)
+        try:
+            role_row = await connection.fetchrow(
+                "SELECT rolcanlogin, rolpassword IS NULL AS password_null, "
+                "rolsuper, rolbypassrls, rolcreatedb, rolcreaterole, "
+                "rolinherit FROM pg_authid WHERE rolname = $1",
+                role,
+            )
+            assert role_row is not None
+            privileges = await connection.fetchrow(
+                """
+                SELECT
+                  has_table_privilege($1, 'public.tenants', 'SELECT')
+                    AS tenants_sel,
+                  has_table_privilege($1, 'public.tenants', 'UPDATE')
+                    AS tenants_upd,
+                  has_table_privilege($1, 'public.tenant_billing', 'SELECT')
+                    AS billing_sel,
+                  has_table_privilege($1, 'public.tenant_billing', 'INSERT')
+                    AS billing_ins,
+                  has_table_privilege($1, 'public.tenant_billing', 'UPDATE')
+                    AS billing_upd,
+                  has_table_privilege($1, 'public.tenant_billing', 'DELETE')
+                    AS billing_del,
+                  has_table_privilege($1, 'public.tenant_payments', 'SELECT')
+                    AS payments_sel,
+                  has_table_privilege($1, 'public.tenant_payments', 'INSERT')
+                    AS payments_ins,
+                  has_table_privilege($1, 'public.tenant_payments', 'UPDATE')
+                    AS payments_upd,
+                  has_table_privilege($1, 'public.tenant_payments', 'DELETE')
+                    AS payments_del,
+                  has_table_privilege($1, 'public.audit_logs', 'SELECT')
+                    AS audit_sel,
+                  has_table_privilege($1, 'public.audit_logs', 'INSERT')
+                    AS audit_ins,
+                  has_table_privilege($1, 'public.users', 'SELECT')
+                    AS users_sel,
+                  has_table_privilege($1, 'public.clients', 'SELECT')
+                    AS clients_sel
+                """,
+                role,
+            )
+            assert privileges is not None
+            return (
+                dict(role_row),
+                {str(key): bool(value) for key, value in privileges.items()},
+            )
+        finally:
+            await connection.close()
+
+    async def assert_after_upgrade() -> None:
+        role_row, privileges = await role_and_privileges()
+        assert role_row["rolcanlogin"] is False
+        assert role_row["password_null"] is True
+        assert role_row["rolsuper"] is False
+        assert role_row["rolbypassrls"] is True
+        assert role_row["rolcreatedb"] is False
+        assert role_row["rolcreaterole"] is False
+        assert role_row["rolinherit"] is False
+        assert privileges["tenants_sel"] is True
+        assert privileges["billing_sel"] is True
+        assert privileges["payments_sel"] is True
+        for key in (
+            "tenants_upd",
+            "billing_ins",
+            "billing_upd",
+            "billing_del",
+            "payments_ins",
+            "payments_upd",
+            "payments_del",
+            "audit_sel",
+            "audit_ins",
+            "users_sel",
+            "clients_sel",
+        ):
+            assert privileges[key] is False, key
+
+        owner_connection = await _connect(
+            owner_url,
+            database=MIGRATION_DB_NAME,
+        )
+        try:
+            functions = await owner_connection.fetch(
+                """
+                SELECT p.proname, r.rolname AS owner, p.prosecdef,
+                       p.proconfig
+                FROM pg_proc AS p
+                JOIN pg_roles AS r ON r.oid = p.proowner
+                WHERE p.pronamespace = 'public'::regnamespace
+                  AND p.proname = ANY($1::text[])
+                """,
+                function_names,
+            )
+            assert {str(row["proname"]) for row in functions} == set(
+                function_names
+            )
+            for row in functions:
+                assert row["owner"] == role
+                assert row["prosecdef"] is True
+                assert any(
+                    "search_path=pg_catalog, public" in str(item)
+                    for item in (row["proconfig"] or [])
+                )
+            public_exec = await owner_connection.fetch(
+                """
+                SELECT DISTINCT p.proname
+                FROM pg_proc AS p,
+                     aclexplode(
+                       COALESCE(p.proacl, acldefault('f', p.proowner))
+                     ) AS a
+                WHERE p.pronamespace = 'public'::regnamespace
+                  AND p.proname = ANY($1::text[])
+                  AND a.grantee = 0
+                  AND a.privilege_type = 'EXECUTE'
+                """,
+                function_names,
+            )
+            assert public_exec == []
+            app_exec = await owner_connection.fetchrow(
+                """
+                SELECT
+                  has_function_privilege(
+                    'major_app', 'public.system_list_tenants()', 'EXECUTE'
+                  ) AS list_tenants,
+                  has_function_privilege(
+                    'major_app', 'public.system_list_tenant_billing()',
+                    'EXECUTE'
+                  ) AS list_billing,
+                  has_function_privilege(
+                    'major_app', 'public.system_list_tenant_payments()',
+                    'EXECUTE'
+                  ) AS list_payments,
+                  has_function_privilege(
+                    'major_app',
+                    'public.system_active_tenants_for_workers()',
+                    'EXECUTE'
+                  ) AS active_workers,
+                  has_function_privilege(
+                    'major_app',
+                    'public.system_billing_due_tenant_ids()',
+                    'EXECUTE'
+                  ) AS billing_due
+                """
+            )
+            assert app_exec is not None
+            assert all(bool(value) for value in app_exec.values())
+        finally:
+            await owner_connection.close()
+
+        app_connection = await _connect(
+            database_urls["app"],
+            database=MIGRATION_DB_NAME,
+        )
+        try:
+            tenant_rows = await app_connection.fetch(
+                "SELECT * FROM public.system_list_tenants()"
+            )
+            assert set(tenant_rows[0].keys()) == {
+                "id",
+                "name",
+                "slug",
+                "tax_regime",
+                "business_profile",
+                "is_active",
+                "created_at",
+            }
+            assert [
+                (row["name"], row["id"]) for row in tenant_rows
+            ] == sorted((row["name"], row["id"]) for row in tenant_rows)
+            tenants_by_id = {row["id"]: dict(row) for row in tenant_rows}
+            active_tenant = tenants_by_id[tenant_active]
+            assert active_tenant["name"] == "Func Alpha"
+            assert active_tenant["slug"] == f"func-alpha-{suffix}"
+            assert active_tenant["tax_regime"] == "MEI"
+            assert active_tenant["business_profile"] == "SALON"
+            assert active_tenant["is_active"] is True
+            assert active_tenant["created_at"] is not None
+            assert tenants_by_id[tenant_inactive]["is_active"] is False
+
+            billing_rows = await app_connection.fetch(
+                "SELECT * FROM public.system_list_tenant_billing()"
+            )
+            assert set(billing_rows[0].keys()) == {
+                "tenant_id",
+                "plan_name",
+                "monthly_price",
+                "due_day",
+                "grace_days",
+                "paid_until",
+                "closing_day",
+                "access_override_until",
+                "contract_started_on",
+                "contract_ends_on",
+                "status",
+                "blocked_at",
+                "blocked_reason",
+                "created_at",
+                "updated_at",
+            }
+            assert [row["tenant_id"] for row in billing_rows] == sorted(
+                row["tenant_id"] for row in billing_rows
+            )
+            billing_by_tenant = {
+                row["tenant_id"]: dict(row) for row in billing_rows
+            }
+            active_billing = billing_by_tenant[tenant_active]
+            assert active_billing["plan_name"] == "Plano Alpha"
+            assert active_billing["monthly_price"] == Decimal("199.90")
+            assert active_billing["due_day"] == 10
+            assert active_billing["grace_days"] == 5
+            assert active_billing["paid_until"] == date(2030, 1, 10)
+            assert active_billing["closing_day"] == 15
+            assert active_billing["access_override_until"] == date(
+                2030,
+                1,
+                20,
+            )
+            assert active_billing["contract_started_on"] == date(2025, 1, 1)
+            assert active_billing["contract_ends_on"] == date(2030, 12, 31)
+            assert active_billing["status"] == "ACTIVE"
+            assert active_billing["blocked_at"] is None
+            assert active_billing["blocked_reason"] is None
+            assert active_billing["created_at"] is not None
+            assert active_billing["updated_at"] is not None
+
+            payment_rows = await app_connection.fetch(
+                "SELECT * FROM public.system_list_tenant_payments()"
+            )
+            assert set(payment_rows[0].keys()) == {
+                "id",
+                "tenant_id",
+                "amount",
+                "paid_at",
+                "method",
+                "reference",
+                "notes",
+                "period_start",
+                "period_end",
+                "created_at",
+            }
+            assert [
+                (
+                    row["tenant_id"],
+                    row["paid_at"],
+                    row["created_at"],
+                    row["id"],
+                )
+                for row in payment_rows
+            ] == sorted(
+                (
+                    row["tenant_id"],
+                    row["paid_at"],
+                    row["created_at"],
+                    row["id"],
+                )
+                for row in payment_rows
+            )
+            payment_a = {
+                row["id"]: dict(row) for row in payment_rows
+            }[payment_a1]
+            assert payment_a["tenant_id"] == tenant_active
+            assert payment_a["amount"] == Decimal("199.90")
+            assert payment_a["paid_at"] == date(2030, 1, 10)
+            assert payment_a["method"] == "PIX"
+            assert payment_a["reference"] == "ref-alpha"
+            assert payment_a["notes"] == "mensalidade alpha"
+            assert payment_a["period_start"] == date(2030, 1, 10)
+            assert payment_a["period_end"] == date(2030, 2, 10)
+            assert payment_a["created_at"] is not None
+
+            worker_rows = await app_connection.fetch(
+                "SELECT * FROM public.system_active_tenants_for_workers()"
+            )
+            assert set(worker_rows[0].keys()) == {"id", "slug"}
+            assert [row["slug"] for row in worker_rows] == sorted(
+                row["slug"] for row in worker_rows
+            )
+            assert {row["id"] for row in worker_rows} == {
+                tenant_active,
+                tenant_past_due,
+                tenant_no_billing,
+            }
+
+            due_rows = await app_connection.fetch(
+                "SELECT * FROM public.system_billing_due_tenant_ids()"
+            )
+            assert set(due_rows[0].keys()) == {"tenant_id"}
+            due_ids = [row["tenant_id"] for row in due_rows]
+            assert due_ids == sorted(due_ids)
+            assert set(due_ids) == {tenant_active, tenant_inactive}
+        finally:
+            await app_connection.close()
+
+        with pytest.raises(asyncpg.PostgresError):
+            await asyncpg.connect(
+                host=migration_url.host,
+                port=migration_url.port,
+                user=role,
+                password="senha-legada",
+                database=MIGRATION_DB_NAME,
+            )
+
+    async def assert_after_downgrade() -> None:
+        connection = await _connect(owner_url, database=MIGRATION_DB_NAME)
+        try:
+            function_count = await connection.fetchval(
+                """
+                SELECT count(*) FROM pg_proc
+                WHERE pronamespace = 'public'::regnamespace
+                  AND proname = ANY($1::text[])
+                """,
+                function_names,
+            )
+        finally:
+            await connection.close()
+        assert function_count == 0
+        _, privileges = await role_and_privileges()
+        assert privileges["tenants_sel"] is True
+        assert privileges["tenants_upd"] is True
+        assert privileges["billing_ins"] is True
+        assert privileges["billing_upd"] is True
+        assert privileges["billing_del"] is True
+        assert privileges["payments_ins"] is True
+        assert privileges["audit_ins"] is True
+        assert privileges["users_sel"] is False
+        assert privileges["clients_sel"] is False
+
+    try:
+        asyncio.run(role_sql(f'DROP ROLE IF EXISTS "{role}"'))
+        asyncio.run(role_sql(f'CREATE ROLE "{role}" LOGIN PASSWORD \'senha-legada\''))
+        command.upgrade(config, "head")
+        asyncio.run(seed())
+        asyncio.run(assert_after_upgrade())
+        command.downgrade(config, "0056_restrict_system_role")
+        asyncio.run(assert_after_downgrade())
+        command.upgrade(config, "head")
+        asyncio.run(assert_after_upgrade())
     finally:
         asyncio.run(_drop_database(owner_url))
         asyncio.run(role_sql(f'DROP ROLE IF EXISTS "{role}"'))

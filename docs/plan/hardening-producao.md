@@ -127,26 +127,42 @@ nmap -Pn -p- <IP_PUBLICO>          # executar de fora da VCN
 - [ ] Roles PostgreSQL separadas:
   - `POSTGRES_USER`/`major`: owner/superuser, usado **somente** no container
     PostgreSQL e no serviço one-off `migrate` (`MIGRATION_DATABASE_URL`);
-  - `major_app`: `NOSUPERUSER NOBYPASSRLS`, runtime da API (`DATABASE_URL`);
-  - `major_system`: `NOSUPERUSER`, sem DDL, `BYPASSRLS` apenas para console
-    master (`/sistema`) e workers enumerarem tenants; senha própria
-    (`SYSTEM_DATABASE_URL`), nunca igual às demais. A migration `0056`
-    restringe os grants dessa role às tabelas `tenants`, `tenant_billing`,
-    `tenant_payments` e `audit_logs` (sem DML amplo); o runtime não recebe
-    `MIGRATION_DATABASE_URL`/owner/DDL;
-  - `POSTGRES_APP_PASSWORD` e `POSTGRES_SYSTEM_PASSWORD` são obrigatórios no
-    compose e o init script aborta se ausentes/iguais ao owner.
-- [ ] Worker/scheduler/API **não** recebem `POSTGRES_USER`, `POSTGRES_PASSWORD`
-      nem a URL owner de migrations.
+  - `major_app`: `NOSUPERUSER NOBYPASSRLS`, **único role de login de runtime**
+    (API, worker e scheduler) via `DATABASE_URL`; recebe DML nas tabelas,
+    sem `UPDATE`/`DELETE` em `audit_logs`, e `EXECUTE` somente nas funções
+    `SECURITY DEFINER` autorizadas;
+  - `major_system`: `NOLOGIN BYPASSRLS`, **sem login/senha**, dono das funções
+    `SECURITY DEFINER` criadas pela migration `0057`; o console master e os
+    workers chamam essas funções usando a conexão `major_app` (`DATABASE_URL`).
+    Não existe role de login `major_system`, `SYSTEM_DATABASE_URL` nem
+    `POSTGRES_SYSTEM_PASSWORD`. A migration `0056` restringe os grants e a
+    `0057` converte a role para `NOLOGIN` e move as operações cross-tenant para
+    funções `SECURITY DEFINER`;
+  - `POSTGRES_APP_PASSWORD` é obrigatório no compose e o init script aborta se
+    ausente/igual ao owner (`POSTGRES_PASSWORD`); `POSTGRES_SYSTEM_USER` é
+    opcional (padrão `major_system`) e não recebe senha.
+- [ ] API/worker/scheduler recebem **somente** `DATABASE_URL` (`major_app`) e
+      **não** recebem `POSTGRES_USER`, `POSTGRES_PASSWORD`,
+      `MIGRATION_DATABASE_URL`, `SYSTEM_DATABASE_URL` nem credencial owner/DDL.
+      Apenas o serviço `api` recebe `SYSTEM_STEP_UP_SECRET`; workers, scheduler
+      e `migrate` não recebem esse segredo.
 - [ ] `PAYMENT_PROVIDER` obrigatório e diferente de `mock`/vazio em
       `APP_ENV=production`; bootstrap não grava `mock`.
 - [ ] Migrations sempre no serviço one-off:
       `docker compose --env-file .env -f infra/compose/docker-compose.prod.yml --profile migrations run --rm --no-deps migrate`.
-- [ ] Em ambiente já existente (volume `major_pgdata` criado antes do role
-      `major_system`): rodar o init script idempotente no container Postgres
-      após atualizar o compose/env:
+      A head de deploy inclui a migration `0057` (funções `SECURITY DEFINER` +
+      `major_system NOLOGIN BYPASSRLS`); confirme com `alembic current` que a
+      head aplicada corresponde à release.
+- [ ] Em ambiente já existente (volume `major_pgdata` anterior à migration
+      `0057` ou `.env` sem as variáveis novas): adicione
+      `SYSTEM_STEP_UP_SECRET` (64 chars alfanuméricos fortes), remova
+      `SYSTEM_DATABASE_URL`/`POSTGRES_SYSTEM_PASSWORD` (não existem mais),
+      atualize o compose/env e aplique as migrations `0056`/`0057` pelo serviço
+      one-off. Se necessário, rode o init script idempotente no container
+      Postgres após atualizar o compose/env:
       `docker compose --env-file .env -f infra/compose/docker-compose.prod.yml exec -T postgres bash /docker-entrypoint-initdb.d/01-init-rls-roles.sh`
-      (garante criação/rotação de `major_app` e `major_system`).
+      (garante criação/rotação de `major_app` e `major_system`
+      `NOLOGIN BYPASSRLS` sem senha).
 - [ ] Redis de produção com `maxmemory` limitado (compose usa `512mb`) e
       `maxmemory-policy noeviction`, além do teto atômico de fila por tenant;
       monitorar uso de memória e alertas de rejeição de escrita.
@@ -155,6 +171,95 @@ nmap -Pn -p- <IP_PUBLICO>          # executar de fora da VCN
       `storage-snapshot` é rejeitado); ACLs/revokes reaplicados após restore
       (`audit_logs` sem UPDATE/DELETE para runtime e funções `SECURITY
       DEFINER` sem EXECUTE para PUBLIC).
+
+### 5.1. Step-up token do console master (`/sistema`)
+
+O console master (`/api/v1/system/*`) exige dois fatores operacionais: a
+sessão master (`SYSTEM_ADMIN_PASSWORD` + `X-System-Token`, TTL de 30 min) e um
+**step-up token** de curta duração gerado no terminal do servidor para as
+mutações sensíveis. Mesmo com a sessão master válida, essas mutações exigem o
+header `X-System-Step-Up-Token`; ausência/token inválido/expirado/reutilizado
+retorna `403`, e segredo ausente/inválido na API retorna `503`. Leitura
+(listagem de tenants/pagamentos), dashboard e exportações continuam exigindo
+apenas a sessão master.
+
+- **Segredo:** `SYSTEM_STEP_UP_SECRET` (64 chars alfanuméricos gerados pelo
+  bootstrap; obrigatório em produção — a API valida no startup e falha rápido
+  com vazio/placeholder/default). Fica apenas no `.env` do servidor
+  (`/opt/major-studio/.env`, `chmod 600`, dono do usuário de deploy) e é
+  injetado **somente no serviço `api`**; workers, scheduler e `migrate` não
+  recebem essa variável (e instanciam `Settings` sem exigir o segredo). Fora
+  de development/test/local a API também retorna `503` se o segredo default do
+  repositório estiver em uso. Nunca versione, logue, envie por chat ou cole no
+  painel. Em caso de vazamento, rotacione.
+- **Geração:** o CLI `infra/scripts/system-step-up.sh`, executado no próprio
+  servidor, lê `SYSTEM_STEP_UP_SECRET` do `.env` e emite um token compacto
+  `base64url(payload).base64url(HMAC-SHA256)` contendo `v`, `action`,
+  `tenant_id`, nonce aleatório, `iat` e `exp`. Requer `python3` >= 3.10 no
+  host (o bootstrap instala o pacote `python3`). O segredo nunca sai do
+  servidor e não é aceito como argumento do CLI.
+- **Validade, vínculo e uso único:** o TTL padrão é **60 segundos** (o CLI
+  aceita `ttl_seconds` opcional entre 1 e 300; use o padrão de 60s). O token é
+  vinculado à **ação e ao `tenant_uuid`** informados e o nonce é consumido no
+  Redis na primeira validação (`system:step_up:{nonce}`, uso único). Token
+  expirado, reutilizado, de outra ação/tenant, com assinatura inválida ou
+  ausência de segredo falham fechado.
+- **Header:** `X-System-Step-Up-Token`, enviado junto de `X-System-Token` nas
+  requisições ao console master. O `POST /api/v1/system/login` continua sendo
+  autenticado apenas pela senha master (com rate limit).
+- **Ações cobertas:** mutações do console master nos endpoints
+  `/api/v1/system/tenants/{tenant_id}/...`:
+  - `tenant.profile` — `PATCH /tenants/{tenant_id}/profile`;
+  - `tenant.billing` — `PATCH /tenants/{tenant_id}/billing`;
+  - `tenant.payment` — `POST /tenants/{tenant_id}/billing/payments`;
+  - `tenant.block` — `POST /tenants/{tenant_id}/billing/block`;
+  - `tenant.unblock` — `POST /tenants/{tenant_id}/billing/unblock`;
+  - `tenant.cancel` — `POST /tenants/{tenant_id}/billing/cancel`;
+  - `tenant.reactivate` — `POST /tenants/{tenant_id}/billing/reactivate`.
+- **Fluxo operacional:**
+  1. Acesse o servidor por SSH e rode, no diretório de deploy, informando a
+     ação e o UUID do tenant alvo:
+     ```bash
+     cd /opt/major-studio
+     sudo -u major ./infra/scripts/system-step-up.sh tenant.block \
+       11111111-1111-1111-1111-111111111111
+     # opcional: TTL em segundos (padrão 60, máximo 300)
+     # sudo -u major ./infra/scripts/system-step-up.sh tenant.block \
+     #   11111111-1111-1111-1111-111111111111 60
+     ```
+  2. Copie o token exibido no terminal (não salve em arquivo, log ou histórico
+     de shell compartilhado).
+  3. Abra o painel `/sistema`, faça login com a senha master e cole o token no
+     campo de step-up da ação correspondente do tenant. O token vale por 60s,
+     é de uso único e só funciona para aquela ação e aquele tenant.
+  4. Se expirar, já tiver sido consumido ou for de outra ação/tenant, gere um
+     novo token.
+- **Exemplo de API (diagnóstico; não registre os headers em logs):**
+  ```bash
+  TENANT_ID="11111111-1111-1111-1111-111111111111"
+  STEP_UP_TOKEN="$(sudo -u major /opt/major-studio/infra/scripts/system-step-up.sh \
+    tenant.unblock "$TENANT_ID")"
+  curl -fsS -X POST \
+    -H "X-System-Token: ${SYSTEM_TOKEN}" \
+    -H "X-System-Step-Up-Token: ${STEP_UP_TOKEN}" \
+    "https://api.<dominio>/api/v1/system/tenants/${TENANT_ID}/billing/unblock"
+  ```
+  Use apenas na sessão do operador; evite exportar tokens em histórico de
+  shell, CI ou logs de proxy.
+- **O que protege / não protege:** protege contra o uso de uma sessão master
+  roubada, replay de requisições do console e credencial estática de longa
+  duração no navegador; não substitui TLS, rate limit nem a proteção do host.
+  Quem tiver root/acesso ao usuário de deploy ou ao `.env` pode ler o segredo e
+  gerar tokens — proteja o servidor e o `.env`; um token copiado para
+  clipboard/chat pode ser usado dentro da janela de 60s. Não altera a
+  autenticação/RBAC dos tenants (JWT + RLS) nem o webhook Meta.
+- **Rotação do segredo:** gere um novo valor forte (por exemplo
+  `openssl rand -base64 48 | tr -dc 'A-Za-z0-9' | head -c 64`), atualize
+  `SYSTEM_STEP_UP_SECRET` no `.env` do servidor (e nas variáveis da Stack do
+  Portainer, se aplicável), recrie o serviço `api` e confirme que tokens
+  antigos são rejeitados. Em caso de suspeita de comprometimento, rotacione
+  também `SYSTEM_ADMIN_PASSWORD` (invalida sessões master) e revise a
+  auditoria. Não reutilize segredos de JWT/`APP_SECRET_KEY`/`ENCRYPTION_KEY`.
 
 ---
 
@@ -173,7 +278,10 @@ abrir para clientes reais, executar e arquivar evidências:
 - [ ] **Zero-Leak multi-tenant**: criar 2 tenants de teste, tentar leitura/
       escrita cruzada por IDs diretos (esperado `404`), RBAC de 3 níveis
       (COLLABORATOR/ADMIN/OWNER), JWT revogado (`401`), console master sem
-      `X-System-Token` (`401/403`).
+      `X-System-Token` (`401/403`), mutação sem `X-System-Step-Up-Token`
+      (`403`), com token expirado/reutilizado/de outra ação ou tenant (`403`),
+      com segredo ausente/placeholder (`503`) e com token válido gerado pelo
+      CLI (`2xx`).
 - [ ] **Body limit / DoS**: POST grande em `/api/v1/auth/login` e webhook
       (esperado `413` no Traefik/API), upload próximo ao limite permitido,
       verificar memória/CPU estáveis.
@@ -260,13 +368,15 @@ permanecem e devem ser consideradas no planejamento:
 - **Relatório/auditoria:** o `FINAL-REPORT.md` da execução original mantém uma
   lacuna de citação de caminho de dependência (`X-addebd3656`) que não altera
   o achado principal; o relatório é um artefato histórico da auditoria.
-- **Papéis de banco:** o runtime não recebe mais `MIGRATION_DATABASE_URL`
-  (owner/DDL existe só no serviço one-off `migrate`). A role `major_system`
-  (`NOSUPERUSER`, sem DDL, com `BYPASSRLS`) é usada pelo console master e
-  workers para operações cross-tenant e teve os grants restringidos pela
-  migration `0056` às tabelas `tenants`, `tenant_billing`, `tenant_payments` e
-  `audit_logs`. Reduzir ainda mais o `BYPASSRLS` exigiria migrar essas
-  operações para funções `SECURITY DEFINER` ou serviço separado.
+- **Papéis de banco:** o runtime (API, worker, scheduler) usa somente
+  `DATABASE_URL` com `major_app` (`NOSUPERUSER NOBYPASSRLS`) e não recebe
+  `MIGRATION_DATABASE_URL` (owner/DDL existe só no serviço one-off `migrate`).
+  A role `major_system` passou a ser `NOLOGIN BYPASSRLS` (sem login/senha),
+  dona das funções `SECURITY DEFINER` da migration `0057`; o console master e
+  os workers chamam essas funções usando a conexão `major_app`, sem
+  `SYSTEM_DATABASE_URL` nem `POSTGRES_SYSTEM_PASSWORD`. O step-up token do
+  console (`SYSTEM_STEP_UP_SECRET`, TTL 60s, uso único) permanece restrito ao
+  serviço `api`.
 - **WhatsApp multi-processo:** cada envio revalida no banco se a conta segue
   `CONNECTED` com o mesmo número/token antes da chamada HTTP; desconexão em
   outro processo invalida o envio e o token é revogado na Meta. Permanece

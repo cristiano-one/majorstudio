@@ -18,6 +18,8 @@ from app.models import (
 )
 from openpyxl import load_workbook
 
+from tests.integration.system_step_up_helpers import system_step_up_header
+
 pytestmark = [pytest.mark.security, pytest.mark.integration]
 
 SYSTEM_LOGIN = "/api/v1/system/login"
@@ -30,17 +32,24 @@ def _system(token: str) -> dict[str, str]:
     return {"X-System-Token": token}
 
 
+def _mutation(
+    token: str,
+    action: str,
+    tenant_id: UUID,
+) -> dict[str, str]:
+    return {
+        **_system(token),
+        **system_step_up_header(action, tenant_id),
+    }
+
+
 async def _configure_system(
     auth_client,
     database_urls,
     monkeypatch,
 ) -> str:
+    _ = database_urls
     monkeypatch.setattr(settings, "system_admin_password", "master-test-123")
-    monkeypatch.setattr(
-        settings,
-        "migration_database_url",
-        database_urls["owner"],
-    )
     response = await auth_client.post(
         SYSTEM_LOGIN,
         json={"password": "master-test-123"},
@@ -897,7 +906,6 @@ async def test_update_billing_contract_fields_preserves_and_validates(
     monkeypatch,
 ) -> None:
     token = await _configure_system(auth_client, database_urls, monkeypatch)
-    headers = _system(token)
     tenant_id = tenant_users.tenant_id
     base_url = f"{TENANTS}/{tenant_id}/billing"
     today = _today()
@@ -914,7 +922,7 @@ async def test_update_billing_contract_fields_preserves_and_validates(
 
     created = await auth_client.patch(
         base_url,
-        headers=headers,
+        headers=_mutation(token, "tenant.billing", tenant_id),
         json={
             **base_payload,
             "closing_day": 15,
@@ -943,7 +951,7 @@ async def test_update_billing_contract_fields_preserves_and_validates(
     # Campos omitidos preservam o valor existente.
     preserved = await auth_client.patch(
         base_url,
-        headers=headers,
+        headers=_mutation(token, "tenant.billing", tenant_id),
         json={**base_payload, "plan_name": "Plano Contrato 2"},
     )
     assert preserved.status_code == 200, preserved.text
@@ -956,7 +964,7 @@ async def test_update_billing_contract_fields_preserves_and_validates(
     # Atualização parcial preservada e null explícito limpa o campo.
     partial = await auth_client.patch(
         base_url,
-        headers=headers,
+        headers=_mutation(token, "tenant.billing", tenant_id),
         json={
             **base_payload,
             "closing_day": None,
@@ -971,7 +979,7 @@ async def test_update_billing_contract_fields_preserves_and_validates(
 
     cleared = await auth_client.patch(
         base_url,
-        headers=headers,
+        headers=_mutation(token, "tenant.billing", tenant_id),
         json={**base_payload, "contract_started_on": None},
     )
     assert cleared.status_code == 200, cleared.text
@@ -981,7 +989,7 @@ async def test_update_billing_contract_fields_preserves_and_validates(
     # Limites aceitos.
     edge = await auth_client.patch(
         base_url,
-        headers=headers,
+        headers=_mutation(token, "tenant.billing", tenant_id),
         json={
             **base_payload,
             "closing_day": 31,
@@ -997,13 +1005,13 @@ async def test_update_billing_contract_fields_preserves_and_validates(
     for invalid_closing in (0, 32):
         invalid = await auth_client.patch(
             base_url,
-            headers=headers,
+            headers=_mutation(token, "tenant.billing", tenant_id),
             json={**base_payload, "closing_day": invalid_closing},
         )
         assert invalid.status_code == 422
     invalid_dates = await auth_client.patch(
         base_url,
-        headers=headers,
+        headers=_mutation(token, "tenant.billing", tenant_id),
         json={
             **base_payload,
             "contract_started_on": start.isoformat(),
@@ -1015,7 +1023,7 @@ async def test_update_billing_contract_fields_preserves_and_validates(
 
     invalid_partial_end = await auth_client.patch(
         base_url,
-        headers=headers,
+        headers=_mutation(token, "tenant.billing", tenant_id),
         json={
             **base_payload,
             "contract_ends_on": (start - timedelta(days=1)).isoformat(),

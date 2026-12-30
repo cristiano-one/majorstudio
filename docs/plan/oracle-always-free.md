@@ -82,10 +82,14 @@ sudo ./infra/scripts/bootstrap-server.sh \
 ```
 
 O bootstrap instala Docker/Compose, UFW/fail2ban, swap, `restic`/`rclone`,
-clona o repo em `/opt/major-studio`, gera segredos (`POSTGRES_*`, `REDIS_*`, `JWT_*`,
+clona o repo em `/opt/major-studio`, gera segredos (`POSTGRES_PASSWORD`,
+`POSTGRES_APP_PASSWORD`, `SYSTEM_STEP_UP_SECRET`, `REDIS_*`, `JWT_*`,
 `ENCRYPTION_KEY`, `INTERNAL_API_TOKEN`, `STORAGE_*`, `WHATSAPP_VERIFY_TOKEN`),
 cria o template `/root/.restic-env` e instala os crons de **backup diário
-(03:15)** e **teste de restore mensal**.
+(03:15)** e **teste de restore mensal**. O runtime (API/worker/scheduler) usa
+somente `DATABASE_URL` (`major_app`, `NOBYPASSRLS`); `major_system` é
+`NOLOGIN BYPASSRLS` (sem senha/login), dono das funções `SECURITY DEFINER` da
+migration `0057`.
 
 Depois preencha manualmente em `/opt/major-studio/.env` (nunca no Git):
 - `WHATSAPP_APP_ID`, `WHATSAPP_APP_SECRET`, `WHATSAPP_CONFIG_ID` (e confira
@@ -93,13 +97,21 @@ Depois preencha manualmente em `/opt/major-studio/.env` (nunca no Git):
   `WHATSAPP_VERIFY_TOKEN`).
 - `SMTP_HOST`, `SMTP_USER`, `SMTP_PASSWORD` (`EMAIL_PROVIDER=smtp` já vem
   ativo; a Oracle bloqueia saída na porta 25 — use 587/465 do provedor).
-- `SYSTEM_ADMIN_PASSWORD` se for usar o console `/sistema` (senão fica 503).
+- `SYSTEM_ADMIN_PASSWORD` se for usar o console `/sistema` (senão fica 503);
+  o step-up token do console é gerado no servidor com
+  `sudo -u major ./infra/scripts/system-step-up.sh <action> <tenant_uuid>`
+  (padrão 60s, uso único, vinculado à ação/tenant) e colado no painel —
+  `SYSTEM_STEP_UP_SECRET` já vem gerado pelo bootstrap e nunca deve ir para
+  log/git.
 - Opcional: `SENTRY_DSN`, `BACKUP_WEBHOOK_ALERT_URL`,
   `BACKUP_HEALTHCHECK_URL`, `STORAGE_BACKUP_ENDPOINT`.
 
 Se o `.env` já existir, o bootstrap **não o sobrescreve**. Em uma instância já
-provisionada, acrescente as variáveis novas obrigatórias (ver
-`infra/.env.prod.example`).
+provisionada, acrescente as variáveis novas obrigatórias (incluindo
+`SYSTEM_STEP_UP_SECRET` forte com 64 chars alfanuméricos, `POSTGRES_APP_PASSWORD`
+distinto e `POSTGRES_SYSTEM_USER=major_system` sem senha; remova
+`POSTGRES_SYSTEM_PASSWORD`/`SYSTEM_DATABASE_URL`) e aplique a migration `0057`
+(ver `infra/.env.prod.example` e `docs/plan/hardening-producao.md` §5).
 
 ### GHCR privado
 
@@ -123,7 +135,11 @@ Ou via Portainer (acesso só por túnel SSH/loopback), com a Stack apontando par
 `.env`, e **Pull and redeploy**. Em produção as migrations rodam no serviço
 one-off `migrate` (única service com `MIGRATION_DATABASE_URL` owner):
 `docker compose --env-file .env -f infra/compose/docker-compose.prod.yml --profile migrations run --rm --no-deps migrate`;
-confirme `alembic heads` igual à head atual aplicada.
+confirme `alembic heads` igual à head atual aplicada (inclui a `0057` com
+funções `SECURITY DEFINER` e `major_system NOLOGIN BYPASSRLS`). As mutações
+sensíveis do console master `/sistema` exigem step-up token gerado no servidor
+via `infra/scripts/system-step-up.sh <action> <tenant_uuid>` (TTL padrão 60s,
+uso único, vinculado à ação/tenant).
 
 Valide:
 
@@ -227,7 +243,13 @@ Checklist completo: [`whatsapp-tech-provider.md`](whatsapp-tech-provider.md)
 - [ ] Alertas: orçamento/limites na Oracle, healthchecks do backup, monitorar
       disco (`df -h`), logs (`docker compose logs`) e qualidade do número
       WhatsApp.
-- [ ] `PAYMENT_PROVIDER` real configurado (mock é proibido em produção); roles
-      `major_app`/`major_system` com senhas distintas e URL owner só no `migrate`.
+- [ ] `PAYMENT_PROVIDER` real configurado (mock é proibido em produção); role
+      `major_app` (`NOBYPASSRLS`) como único login de runtime, `major_system`
+      `NOLOGIN BYPASSRLS` (sem senha/login; dono das funções `SECURITY DEFINER`
+      da migration `0057`) e URL owner só no `migrate`.
+- [ ] `SYSTEM_STEP_UP_SECRET` gerado (somente no serviço `api` e no `.env`
+      `chmod 600`); step-up do console `/sistema` validado com
+      `infra/scripts/system-step-up.sh` (60s, uso único); migration `0057`
+      aplicada.
 - [ ] Testar restore/migração pelo menos uma vez em ambiente de homologação
       ([`migracao-servidor.md`](migracao-servidor.md)).

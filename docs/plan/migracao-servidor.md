@@ -78,11 +78,16 @@ sudo -i /opt/major-studio/infra/scripts/test-restore.sh
    - copie `/root/.restic-env` para `/root/.restic-env` (`chmod 600`).
    - ajuste `API_IMAGE`/`WEB_IMAGE` se o owner do GHCR mudou.
    - atualize o `.env` antigo com as variáveis de hardening:
-     `POSTGRES_SYSTEM_USER=major_system`, `POSTGRES_SYSTEM_PASSWORD` e
-     `SYSTEM_DATABASE_URL` (senha distinta), `POSTGRES_APP_PASSWORD` distinto
-     de `POSTGRES_PASSWORD` e `PAYMENT_PROVIDER` real (mock proibido em
-     produção). Em volume PostgreSQL existente, rode o init idempotente para
-     criar o role `major_system` (ver [`hardening-producao.md`](hardening-producao.md)).
+     `SYSTEM_STEP_UP_SECRET` forte (64 chars alfanuméricos; obrigatório e só
+     no serviço `api`), `POSTGRES_APP_PASSWORD` distinto de
+     `POSTGRES_PASSWORD`, `POSTGRES_SYSTEM_USER=major_system` (role
+     `NOLOGIN BYPASSRLS`, sem senha/login) e `PAYMENT_PROVIDER` real (mock
+     proibido em produção). Remova as variáveis obsoletas
+     `POSTGRES_SYSTEM_PASSWORD` e `SYSTEM_DATABASE_URL` (não existe mais role
+     de login `major_system`). Em volume PostgreSQL existente, rode o init
+     idempotente e aplique as migrations (inclui a `0057`, funções
+     `SECURITY DEFINER` + `major_system NOLOGIN BYPASSRLS`; ver
+     [`hardening-producao.md`](hardening-producao.md) §5).
 4. **Congelar escrita no servidor antigo** para não haver split-brain:
    ```bash
    cd /opt/major-studio
@@ -103,7 +108,8 @@ sudo -i /opt/major-studio/infra/scripts/test-restore.sh
      dump, reaplica ACLs/revokes e sincroniza o `storage-snapshot` de volta para
      o SeaweedFS/bucket.
    - Se o snapshot for mais antigo que a release atual, rode as migrations no
-     serviço one-off (única service com URL owner/DDL):
+     serviço one-off (única service com URL owner/DDL; a head inclui a `0057`
+     com as funções `SECURITY DEFINER` e `major_system NOLOGIN BYPASSRLS`):
      ```bash
      cd /opt/major-studio
      docker compose --env-file .env -f infra/compose/docker-compose.prod.yml \
@@ -124,6 +130,10 @@ sudo -i /opt/major-studio/infra/scripts/test-restore.sh
    - abrir um prontuário com anexo (valida storage/presigned URL);
    - conferir fila/worker/scheduler e logs;
    - testar um webhook/ mensagem WhatsApp se aplicável;
+   - testar o console master `/sistema` com step-up: gerar token no servidor
+     com `sudo -u major ./infra/scripts/system-step-up.sh <action> <tenant_uuid>`
+     e colar no painel (padrão 60s, uso único, vinculado à ação/tenant;
+     `SYSTEM_STEP_UP_SECRET` presente no `.env`);
    - rodar `sudo -i /opt/major-studio/infra/scripts/test-restore.sh` no novo servidor
      (com `RESTORE_TAG` do host novo após o primeiro backup novo).
 9. Manter o servidor antigo **parado com volumes intactos** por alguns dias
@@ -192,8 +202,9 @@ sudo -i /opt/major-studio/infra/scripts/test-restore.sh
 - [ ] Backup offsite + `test-restore.sh` verdes antes de começar.
 - [ ] TTL do DNS reduzido; IP reservado definido.
 - [ ] Servidor antigo congelado; snapshot final anotado.
-- [ ] Novo servidor com bootstrap, `.env` antigo e `/root/.restic-env` copiados.
-- [ ] Stack nova saudável; restore do DB + storage concluído; migrations na head.
+- [ ] Novo servidor com bootstrap, `.env` antigo (com `SYSTEM_STEP_UP_SECRET` e sem `SYSTEM_DATABASE_URL`/`POSTGRES_SYSTEM_PASSWORD`) e `/root/.restic-env` copiados.
+- [ ] Stack nova saudável; restore do DB + storage concluído; migrations na head (inclui `0057` — `major_system NOLOGIN BYPASSRLS` + funções `SECURITY DEFINER`).
+- [ ] Step-up do console master validado via `infra/scripts/system-step-up.sh` (60s, uso único).
 - [ ] DNS alternado; certificado novo emitido; HTTPS/health/login/anexo OK.
 - [ ] Webhook Meta/ SMTP/ links públicos validados (atualizar Meta se domínio mudou).
 - [ ] Servidor antigo mantido como rollback por alguns dias; depois descartado com segurança.

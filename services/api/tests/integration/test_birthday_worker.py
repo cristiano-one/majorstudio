@@ -67,11 +67,6 @@ async def test_worker_creates_credits_for_all_tenants(
 
     monkeypatch.setattr(
         settings,
-        "migration_database_url",
-        database_urls["owner"],
-    )
-    monkeypatch.setattr(
-        settings,
         "database_url",
         database_urls["app"],
     )

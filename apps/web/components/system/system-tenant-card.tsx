@@ -10,6 +10,7 @@ import {
 } from "react";
 
 import { useI18n } from "@/components/i18n-provider";
+import { SystemStepUpDialog } from "@/components/system/step-up-dialog";
 import {
   formatDateOnly,
   formatIsoDate,
@@ -21,6 +22,7 @@ import {
   type BusinessProfile,
 } from "@/lib/profiles";
 import {
+  SYSTEM_STEP_UP_ACTIONS,
   blockSystemTenant,
   cancelSystemTenant,
   getSystemPayments,
@@ -30,8 +32,11 @@ import {
   updateSystemBilling,
   updateSystemProfile,
   type SystemBillingEffectiveStatus,
+  type SystemBillingUpdateInput,
   type SystemPayment,
+  type SystemPaymentInput,
   type SystemPaymentMethod,
+  type SystemStepUpAction,
   type SystemTenant,
 } from "@/lib/system-api";
 import {
@@ -69,6 +74,11 @@ type PendingAction =
   | "reactivate"
   | null;
 
+type StepUpIntent = {
+  action: SystemStepUpAction;
+  run: (stepUpToken: string) => Promise<void>;
+};
+
 function formatDateValue(value: string): string {
   try {
     return /^\d{4}-\d{2}-\d{2}$/.test(value)
@@ -92,6 +102,7 @@ export function SystemTenantCard({
   const status = effectiveStatus ?? billing.status;
 
   const [pending, setPending] = useState<PendingAction>(null);
+  const [stepUpIntent, setStepUpIntent] = useState<StepUpIntent | null>(null);
   const [profileDraft, setProfileDraft] = useState<BusinessProfile>(
     tenant.business_profile,
   );
@@ -211,38 +222,64 @@ export function SystemTenantCard({
     }
   }
 
-  async function handleSaveProfile() {
-    if (busy || profileDraft === tenant.business_profile) return;
-    setPending("profile");
-    onError(null);
-    onNotice(null);
-    try {
-      const updated = await updateSystemProfile(tenant.id, profileDraft);
-      onTenantUpdated(updated);
-      const option = profileOption(profileDraft);
-      onNotice(
-        t("system.profileUpdated", {
-          name: tenant.name,
-          profile: t(
-            `signup.profile.${option.value}.label`,
-            undefined,
-            option.label,
-          ),
-        }),
-      );
-    } catch (err) {
-      onError(err instanceof Error ? err.message : t("system.saveError"));
-    } finally {
-      setPending(null);
-    }
+  function requestStepUp(
+    action: SystemStepUpAction,
+    run: (stepUpToken: string) => Promise<void>,
+  ) {
+    if (busy) return;
+    setStepUpIntent((current) => current ?? { action, run });
   }
 
-  async function handleBillingSubmit(event: FormEvent<HTMLFormElement>) {
+  function handleStepUpCancel() {
+    setStepUpIntent(null);
+  }
+
+  function handleStepUpConfirm(stepUpToken: string) {
+    const intent = stepUpIntent;
+    if (!intent) return;
+    setStepUpIntent(null);
+    void intent.run(stepUpToken);
+  }
+
+  function handleSaveProfile() {
+    if (busy || profileDraft === tenant.business_profile) return;
+    const nextProfile = profileDraft;
+    requestStepUp(SYSTEM_STEP_UP_ACTIONS.updateProfile, async (stepUpToken) => {
+      setPending("profile");
+      onError(null);
+      onNotice(null);
+      try {
+        const updated = await updateSystemProfile(
+          tenant.id,
+          nextProfile,
+          stepUpToken,
+        );
+        onTenantUpdated(updated);
+        const option = profileOption(nextProfile);
+        onNotice(
+          t("system.profileUpdated", {
+            name: tenant.name,
+            profile: t(
+              `signup.profile.${option.value}.label`,
+              undefined,
+              option.label,
+            ),
+          }),
+        );
+      } catch (err) {
+        onError(
+          err instanceof Error ? err.message : t("system.saveError"),
+        );
+      } finally {
+        setPending(null);
+      }
+    });
+  }
+
+  function handleBillingSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
-    setPending("billing");
-    onError(null);
-    onNotice(null);
+    let billingInput: SystemBillingUpdateInput;
     try {
       const trimmedPlanName = planName.trim();
       const normalizedPrice = parseMoneyInput(monthlyPrice);
@@ -293,7 +330,7 @@ export function SystemTenantCard({
         throw new Error(t("system.billing.invalidContractRange"));
       }
 
-      const updated = await updateSystemBilling(tenant.id, {
+      billingInput = {
         plan_name: trimmedPlanName,
         monthly_price: normalizedPrice,
         due_day: parsedDueDay,
@@ -302,42 +339,59 @@ export function SystemTenantCard({
         closing_day: normalizedClosingDay,
         contract_started_on: normalizedContractStartedOn,
         contract_ends_on: normalizedContractEndsOn,
-      });
-      onTenantUpdated(updated);
-      setPlanName(updated.billing.plan_name);
-      setMonthlyPrice(moneyToDecimalInput(updated.billing.monthly_price));
-      setDueDay(String(updated.billing.due_day));
-      setClosingDay(
-        updated.billing.closing_day
-          ? String(updated.billing.closing_day)
-          : "",
-      );
-      setGraceDays(String(updated.billing.grace_days));
-      setPaidUntil(updated.billing.paid_until ?? "");
-      setContractStartedOn(updated.billing.contract_started_on ?? "");
-      setContractEndsOn(updated.billing.contract_ends_on ?? "");
-      onNotice(
-        t("system.billing.billingUpdated", { name: tenant.name }),
-      );
+      };
     } catch (err) {
+      onNotice(null);
       onError(
         err instanceof Error
           ? err.message
           : t("system.billing.billingSaveError"),
       );
-    } finally {
-      setPending(null);
+      return;
     }
+
+    requestStepUp(SYSTEM_STEP_UP_ACTIONS.updateBilling, async (stepUpToken) => {
+      setPending("billing");
+      onError(null);
+      onNotice(null);
+      try {
+        const updated = await updateSystemBilling(
+          tenant.id,
+          billingInput,
+          stepUpToken,
+        );
+        onTenantUpdated(updated);
+        setPlanName(updated.billing.plan_name);
+        setMonthlyPrice(moneyToDecimalInput(updated.billing.monthly_price));
+        setDueDay(String(updated.billing.due_day));
+        setClosingDay(
+          updated.billing.closing_day
+            ? String(updated.billing.closing_day)
+            : "",
+        );
+        setGraceDays(String(updated.billing.grace_days));
+        setPaidUntil(updated.billing.paid_until ?? "");
+        setContractStartedOn(updated.billing.contract_started_on ?? "");
+        setContractEndsOn(updated.billing.contract_ends_on ?? "");
+        onNotice(
+          t("system.billing.billingUpdated", { name: tenant.name }),
+        );
+      } catch (err) {
+        onError(
+          err instanceof Error
+            ? err.message
+            : t("system.billing.billingSaveError"),
+        );
+      } finally {
+        setPending(null);
+      }
+    });
   }
 
-  async function handlePaymentSubmit(event: FormEvent<HTMLFormElement>) {
+  function handlePaymentSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
-    setPending("payment");
-    onError(null);
-    onNotice(null);
-
-    let payment: SystemPayment;
+    let paymentInput: SystemPaymentInput;
     try {
       const normalizedAmount = parsePositiveMoneyInput(paymentAmount);
       if (normalizedAmount === null) {
@@ -348,72 +402,106 @@ export function SystemTenantCard({
       if (!normalizedPaidAt || !normalizedPaidUntil) {
         throw new Error(t("system.billing.requiredDates"));
       }
-      payment = await recordSystemPayment(tenant.id, {
+      paymentInput = {
         amount: normalizedAmount,
         paid_at: normalizedPaidAt,
         paid_until: normalizedPaidUntil,
         method: paymentMethod,
         reference: paymentReference.trim() || null,
         notes: paymentNotes.trim() || null,
-      });
+      };
     } catch (err) {
+      onNotice(null);
       onError(
         err instanceof Error ? err.message : t("system.billing.paymentError"),
       );
-      setPending(null);
       return;
     }
 
-    onNotice(
-      t("system.billing.paymentSuccess", {
-        name: tenant.name,
-        amount: formatBrl(payment.amount),
-      }),
-    );
-    setPaymentAmount("");
-    setPaymentReference("");
-    setPaymentNotes("");
-    setPaymentPaidUntil("");
-    setPaymentDate(todayInTenant());
+    requestStepUp(
+      SYSTEM_STEP_UP_ACTIONS.recordPayment,
+      async (stepUpToken) => {
+        setPending("payment");
+        onError(null);
+        onNotice(null);
 
-    try {
-      try {
-        await onReloadTenants();
-      } catch (err) {
-        onError(
-          err instanceof Error ? err.message : t("system.billing.reloadError"),
+        let payment: SystemPayment;
+        try {
+          payment = await recordSystemPayment(
+            tenant.id,
+            paymentInput,
+            stepUpToken,
+          );
+        } catch (err) {
+          onError(
+            err instanceof Error
+              ? err.message
+              : t("system.billing.paymentError"),
+          );
+          setPending(null);
+          return;
+        }
+
+        onNotice(
+          t("system.billing.paymentSuccess", {
+            name: tenant.name,
+            amount: formatBrl(payment.amount),
+          }),
         );
-      }
-      await loadPayments(true);
-    } finally {
-      setPending(null);
-    }
+        setPaymentAmount("");
+        setPaymentReference("");
+        setPaymentNotes("");
+        setPaymentPaidUntil("");
+        setPaymentDate(todayInTenant());
+
+        try {
+          try {
+            await onReloadTenants();
+          } catch (err) {
+            onError(
+              err instanceof Error
+                ? err.message
+                : t("system.billing.reloadError"),
+            );
+          }
+          await loadPayments(true);
+        } finally {
+          setPending(null);
+        }
+      },
+    );
   }
 
-  async function handleBlock(event: FormEvent<HTMLFormElement>) {
+  function handleBlock(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
-    setPending("block");
-    onError(null);
-    onNotice(null);
     const reason = blockReason.trim();
     if (!reason) {
+      onNotice(null);
       onError(t("system.billing.blockReasonRequired"));
-      setPending(null);
       return;
     }
-    try {
-      const updated = await blockSystemTenant(tenant.id, reason);
-      onTenantUpdated(updated);
-      setBlockReason("");
-      onNotice(t("system.billing.blockedNotice", { name: tenant.name }));
-    } catch (err) {
-      onError(
-        err instanceof Error ? err.message : t("system.billing.actionError"),
-      );
-    } finally {
-      setPending(null);
-    }
+    requestStepUp(SYSTEM_STEP_UP_ACTIONS.blockTenant, async (stepUpToken) => {
+      setPending("block");
+      onError(null);
+      onNotice(null);
+      try {
+        const updated = await blockSystemTenant(
+          tenant.id,
+          reason,
+          stepUpToken,
+        );
+        onTenantUpdated(updated);
+        setBlockReason("");
+        onNotice(t("system.billing.blockedNotice", { name: tenant.name }));
+      } catch (err) {
+        onError(
+          err instanceof Error ? err.message : t("system.billing.actionError"),
+        );
+      } finally {
+        setPending(null);
+      }
+    });
   }
 
   function parseOverrideUntil(): string | null {
@@ -426,65 +514,102 @@ export function SystemTenantCard({
     return parsed;
   }
 
-  async function handleUnblock() {
+  function handleUnblock() {
     if (busy) return;
-    setPending("unblock");
-    onError(null);
-    onNotice(null);
+    let overrideUntil: string | null;
     try {
-      const overrideUntil = parseOverrideUntil();
-      const updated = await unblockSystemTenant(tenant.id, overrideUntil);
-      onTenantUpdated(updated);
-      onNotice(t("system.billing.unblockedNotice", { name: tenant.name }));
+      overrideUntil = parseOverrideUntil();
     } catch (err) {
+      onNotice(null);
       onError(
         err instanceof Error ? err.message : t("system.billing.actionError"),
       );
-    } finally {
-      setPending(null);
+      return;
     }
+    requestStepUp(SYSTEM_STEP_UP_ACTIONS.unblockTenant, async (stepUpToken) => {
+      setPending("unblock");
+      onError(null);
+      onNotice(null);
+      try {
+        const updated = await unblockSystemTenant(
+          tenant.id,
+          overrideUntil,
+          stepUpToken,
+        );
+        onTenantUpdated(updated);
+        onNotice(t("system.billing.unblockedNotice", { name: tenant.name }));
+      } catch (err) {
+        onError(
+          err instanceof Error ? err.message : t("system.billing.actionError"),
+        );
+      } finally {
+        setPending(null);
+      }
+    });
   }
 
-  async function handleCancel(event: FormEvent<HTMLFormElement>) {
+  function handleCancel(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
-    setPending("cancel");
-    onError(null);
-    onNotice(null);
-    try {
-      const updated = await cancelSystemTenant(
-        tenant.id,
-        cancelReason.trim() || undefined,
-      );
-      onTenantUpdated(updated);
-      setCancelReason("");
-      onNotice(t("system.billing.canceledNotice", { name: tenant.name }));
-    } catch (err) {
-      onError(
-        err instanceof Error ? err.message : t("system.billing.actionError"),
-      );
-    } finally {
-      setPending(null);
-    }
+    const reason = cancelReason.trim() || undefined;
+    requestStepUp(SYSTEM_STEP_UP_ACTIONS.cancelTenant, async (stepUpToken) => {
+      setPending("cancel");
+      onError(null);
+      onNotice(null);
+      try {
+        const updated = await cancelSystemTenant(
+          tenant.id,
+          reason,
+          stepUpToken,
+        );
+        onTenantUpdated(updated);
+        setCancelReason("");
+        onNotice(t("system.billing.canceledNotice", { name: tenant.name }));
+      } catch (err) {
+        onError(
+          err instanceof Error ? err.message : t("system.billing.actionError"),
+        );
+      } finally {
+        setPending(null);
+      }
+    });
   }
 
-  async function handleReactivate() {
+  function handleReactivate() {
     if (busy) return;
-    setPending("reactivate");
-    onError(null);
-    onNotice(null);
+    let overrideUntil: string | null;
     try {
-      const overrideUntil = parseOverrideUntil();
-      const updated = await reactivateSystemTenant(tenant.id, overrideUntil);
-      onTenantUpdated(updated);
-      onNotice(t("system.billing.reactivatedNotice", { name: tenant.name }));
+      overrideUntil = parseOverrideUntil();
     } catch (err) {
+      onNotice(null);
       onError(
         err instanceof Error ? err.message : t("system.billing.actionError"),
       );
-    } finally {
-      setPending(null);
+      return;
     }
+    requestStepUp(
+      SYSTEM_STEP_UP_ACTIONS.reactivateTenant,
+      async (stepUpToken) => {
+        setPending("reactivate");
+        onError(null);
+        onNotice(null);
+        try {
+          const updated = await reactivateSystemTenant(
+            tenant.id,
+            overrideUntil,
+            stepUpToken,
+          );
+          onTenantUpdated(updated);
+          onNotice(t("system.billing.reactivatedNotice", { name: tenant.name }));
+        } catch (err) {
+          onError(
+            err instanceof Error ? err.message : t("system.billing.actionError"),
+          );
+        } finally {
+          setPending(null);
+        }
+      },
+    );
   }
 
   return (
@@ -1081,6 +1206,15 @@ export function SystemTenantCard({
           ) : null}
         </details>
       </div>
+
+      <SystemStepUpDialog
+        open={stepUpIntent !== null}
+        action={stepUpIntent?.action ?? null}
+        tenantId={tenant.id}
+        tenantName={tenant.name}
+        onCancel={handleStepUpCancel}
+        onConfirm={handleStepUpConfirm}
+      />
     </article>
   );
 }

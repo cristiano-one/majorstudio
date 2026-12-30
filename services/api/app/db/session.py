@@ -32,19 +32,10 @@ async def get_session() -> AsyncIterator[AsyncSession]:
         yield session
 
 
-async def get_system_session() -> AsyncIterator[AsyncSession]:
-    """Sessão cross-tenant exclusiva do console master/workers.
-
-    O console do provedor precisa listar todos os tenants e os workers
-    precisam descobrir quais tenants processar. A credencial de runtime
-    (`major_app`) continua sujeita à RLS; esta sessão usa a role dedicada
-    `major_system` (sem DDL/superuser, com BYPASSRLS e grants restritos às
-    tabelas de billing/tenants/audit) e só é exposta atrás da senha master.
-    """
-    system_engine = create_engine(settings.runtime_system_database_url)
-    system_factory = create_session_factory(system_engine)
-    try:
-        async with system_factory() as session:
-            yield session
-    finally:
-        await system_engine.dispose()
+# O console master/workers não usam mais credencial cross-tenant: a role de
+# sistema é NOLOGIN/sem senha (migration 0057). As leituras globais passam por
+# funções SECURITY DEFINER estreitas (app.modules.billing.system_queries)
+# executadas na mesma sessão major_app (NOBYPASSRLS). O alias mantém o
+# `Depends(get_system_session)` das rotas do console e faz o override de
+# `get_session` nos testes cobri-las automaticamente.
+get_system_session = get_session

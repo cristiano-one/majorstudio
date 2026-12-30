@@ -43,6 +43,7 @@ feature/* ──PR──> develop ──PR──> main
 | Bootstrap do servidor | `infra/scripts/bootstrap-server.sh` |
 | Deploy (dev/CLI) | `infra/scripts/deploy.sh` |
 | Troca de domínio (DNS + rollback) | `infra/scripts/change-domain.sh` |
+| Step-up do console master (`/sistema`) | `infra/scripts/system-step-up.sh` |
 | Backup / Restore | `infra/scripts/backup.sh`, `restore.sh`, `test-restore.sh`, `backup-postgres.sh` |
 | Runbook Oracle Always Free | [`docs/plan/oracle-always-free.md`](../docs/plan/oracle-always-free.md) |
 | Runbook de migração de servidor/DNS | [`docs/plan/migracao-servidor.md`](../docs/plan/migracao-servidor.md) |
@@ -103,7 +104,7 @@ Sobe Traefik + PostgreSQL 16 (com init do role RLS `major_app`) + Redis 7 + stor
 - Painel Web: `http://app.major.localhost:8000`
 - Link Público (Slug ou Subdomínio): `http://major.localhost:8000/{clinica}` ou `http://{clinica}.major.localhost:8000`
 - Dashboard Traefik: `http://localhost:8081`
-- PostgreSQL: `127.0.0.1:5433` (`major` p/ migrations DDL | `major_app` com `NOBYPASSRLS` p/ API)
+- PostgreSQL: `127.0.0.1:5433` (`major` owner p/ migrations DDL | `major_app` com `NOBYPASSRLS` p/ API/workers | `major_system` `NOLOGIN BYPASSRLS` dono das funções `SECURITY DEFINER`)
 - Redis: `127.0.0.1:6380`
 - Storage S3 local (Prontuários / Pre-signed URLs): endpoint e console definidos no `infra/compose/docker-compose.dev.yml`
 
@@ -162,10 +163,11 @@ O script é **idempotente** e executa:
    obrigatório liberar TCP 22/80/443 no Security List/NSG da VCN.
 5. Clona o repositório em `/opt/major-studio`.
 6. **Gera `/opt/major-studio/.env` com senhas alfanuméricas** (CSPRNG) para:
-   - `POSTGRES_PASSWORD` (owner DDL — 48 chars), `POSTGRES_APP_PASSWORD` (role `major_app` com `NOBYPASSRLS`, distinto do owner — 48 chars) e `POSTGRES_SYSTEM_PASSWORD` (role `major_system`, sem DDL, `BYPASSRLS` para console/workers — 48 chars)
+   - `POSTGRES_PASSWORD` (owner DDL — 48 chars) e `POSTGRES_APP_PASSWORD` (role `major_app` com `NOBYPASSRLS`, distinto do owner — 48 chars); `POSTGRES_SYSTEM_USER=major_system` é apenas referência para a role `NOLOGIN BYPASSRLS` (sem senha/login) dona das funções `SECURITY DEFINER` da migration `0057`
    - `REDIS_PASSWORD` (48 chars)
    - `JWT_SECRET_KEY`, `APP_SECRET_KEY` e `ENCRYPTION_KEY` (64 chars cada)
    - `INTERNAL_API_TOKEN` (48 chars — obrigatório; sem ele a API usaria um default de dev)
+   - `SYSTEM_STEP_UP_SECRET` (64 chars — obrigatório para o step-up token do console master; injetado somente no serviço `api`)
    - `STORAGE_ACCESS_KEY_ID=major_storage` e `STORAGE_SECRET_ACCESS_KEY` (48 chars — credenciais S3 do SeaweedFS interno)
    - `PAYMENT_WEBHOOK_SECRET` (48 chars) e `WHATSAPP_VERIFY_TOKEN` (32 chars)
    - Os valores **não são exibidos** no terminal e o arquivo fica com `chmod 600`.
@@ -180,9 +182,13 @@ O script é **idempotente** e executa:
    - `SYSTEM_ADMIN_PASSWORD=` vazio (preencha manualmente para habilitar o console
      master `/sistema`; vazio faz a rota responder `503` — o bootstrap **não** gera
      essa senha para não escondê-la do operador).
-   - `SYSTEM_DATABASE_URL` com o role `major_system` (usada pelo console
-     master/workers; a URL owner/`MIGRATION_DATABASE_URL` fica só no serviço
-     one-off `migrate`).
+   - `SYSTEM_STEP_UP_SECRET` gerado (obrigatório; a API rejeita placeholder em
+     produção). O token de step-up é gerado sob demanda no servidor com
+     `infra/scripts/system-step-up.sh` (TTL 60s, uso único) e colado no painel
+     `/sistema`; o segredo fica só no `.env` (`chmod 600`), nunca em log/git.
+   - Runtime com conexão única `DATABASE_URL` (`major_app`, `NOBYPASSRLS`); não
+     existe role de login `major_system` nem `SYSTEM_DATABASE_URL`. A URL
+     owner/`MIGRATION_DATABASE_URL` fica só no serviço one-off `migrate`.
    - `PAYMENT_PROVIDER=` **vazio**: preencha manualmente com o provedor real;
      `mock` é proibido em produção (o compose e a API falham fechado).
    - `AI_PROVIDER`/`AI_MODEL`/`AI_API_KEY`/`WHISPER_*` vazios: as chaves de IA são
@@ -192,15 +198,18 @@ O script é **idempotente** e executa:
    `BACKUP_WEBHOOK_ALERT_URL`.
 
 > Em `.env` gerado por versões anteriores, adicione manualmente (com valores fortes)
-> `POSTGRES_SYSTEM_USER=major_system`, `POSTGRES_SYSTEM_PASSWORD`,
-> `SYSTEM_DATABASE_URL=postgresql+asyncpg://major_system:<senha>@postgres:5432/major`,
-> `POSTGRES_APP_PASSWORD` distinto de `POSTGRES_PASSWORD`, `PAYMENT_PROVIDER` real,
-> `INTERNAL_API_TOKEN`, `STORAGE_ACCESS_KEY_ID` (ex.: `major_storage`), `STORAGE_SECRET_ACCESS_KEY` e
-> ajuste `STORAGE_BUCKET=major-private`, `STORAGE_REGION=us-east-1`,
+> `SYSTEM_STEP_UP_SECRET` (64 chars alfanuméricos), `POSTGRES_APP_PASSWORD`
+> distinto de `POSTGRES_PASSWORD`, `POSTGRES_SYSTEM_USER=major_system`,
+> `PAYMENT_PROVIDER` real, `INTERNAL_API_TOKEN`, `STORAGE_ACCESS_KEY_ID`
+> (ex.: `major_storage`), `STORAGE_SECRET_ACCESS_KEY` e ajuste
+> `STORAGE_BUCKET=major-private`, `STORAGE_REGION=us-east-1`,
 > `STORAGE_ENDPOINT=http://seaweedfs:8333`, `EMAIL_PROVIDER=smtp`, os campos
 > `WHATSAPP_*` atuais e, se for usar o console master, `SYSTEM_ADMIN_PASSWORD`.
-> Depois rode o init idempotente no container Postgres para criar o role
-> `major_system` (ver `docs/plan/hardening-producao.md` §5).
+> Remova as variáveis obsoletas `POSTGRES_SYSTEM_PASSWORD` e
+> `SYSTEM_DATABASE_URL` (não existe mais login `major_system`). Depois rode o
+> init idempotente no container Postgres e aplique as migrations (inclui a
+> `0057`, que cria as funções `SECURITY DEFINER` e ajusta `major_system` para
+> `NOLOGIN BYPASSRLS`; ver `docs/plan/hardening-producao.md` §5).
 
 > O `.env` existente **nunca é sobrescrito**. Para rotacionar segredos, faça manualmente e reinicie os serviços.
 
@@ -285,7 +294,7 @@ A produção **não** é atualizada pelo GitHub Actions. O deploy é manual:
 | Compose path | `infra/compose/docker-compose.prod.yml` |
 | Environment variables | copiar de `/opt/major-studio/.env` |
 
-Variáveis obrigatórias na stack: `DOMAIN_BASE`, `ACME_EMAIL`, `API_IMAGE`, `WEB_IMAGE`, `IMAGE_TAG=<tag imutável da release, ex.: v1.2.3; nunca latest>`, `POSTGRES_*` (owner, app e system — app/system com senhas distintas), `DATABASE_URL`, `SYSTEM_DATABASE_URL`, `MIGRATION_DATABASE_URL` (owner, usada só pelo `migrate`), `REDIS_PASSWORD`, `REDIS_URL`, `APP_SECRET_KEY`, `JWT_SECRET_KEY`, `ENCRYPTION_KEY`, `INTERNAL_API_TOKEN`, `PAYMENT_PROVIDER` (real; mock proibido), `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY`.
+Variáveis obrigatórias na stack: `DOMAIN_BASE`, `ACME_EMAIL`, `API_IMAGE`, `WEB_IMAGE`, `IMAGE_TAG=<tag imutável da release, ex.: v1.2.3; nunca latest>`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_APP_USER`, `POSTGRES_APP_PASSWORD` (distinta do owner), `POSTGRES_SYSTEM_USER` (`NOLOGIN`, sem senha), `DATABASE_URL` (`major_app`), `MIGRATION_DATABASE_URL` (owner, usada só pelo `migrate`), `SYSTEM_STEP_UP_SECRET` (só API), `REDIS_PASSWORD`, `REDIS_URL`, `APP_SECRET_KEY`, `JWT_SECRET_KEY`, `ENCRYPTION_KEY`, `INTERNAL_API_TOKEN`, `PAYMENT_PROVIDER` (real; mock proibido), `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY`.
 
 | Variável | Default / origem | Observação |
 | :--- | :--- | :--- |
@@ -294,6 +303,7 @@ Variáveis obrigatórias na stack: `DOMAIN_BASE`, `ACME_EMAIL`, `API_IMAGE`, `WE
 | `PUBLIC_SIGNUP_ENABLED` | Compose: `${PUBLIC_SIGNUP_ENABLED:-false}` | Em produção fica `false` (cadastro público fechado). Para criar clínica controladamente use `POST /api/v1/tenants` com `X-Internal-Token` ou ligue temporariamente. |
 | `EMAIL_PROVIDER` | Compose: `${EMAIL_PROVIDER:-smtp}` | `.env`/bootstrap usam `smtp`; preencha `SMTP_HOST`/`SMTP_USER`/`SMTP_PASSWORD` para envio real. `EMAIL_FROM` default `noreply@${DOMAIN_BASE}`. |
 | `SYSTEM_ADMIN_PASSWORD` | Opcional (vazio) | Preencha manualmente para habilitar o console master `/sistema`; vazio = `503`. Não é gerada. |
+| `SYSTEM_STEP_UP_SECRET` | Obrigatório; bootstrap gera 64 chars | Segredo HMAC do step-up token do console master (`X-System-Step-Up-Token`, TTL 60s, uso único). Injetado **somente** no serviço `api`; a API rejeita placeholder em produção. Nunca logue/comite. |
 | `WHATSAPP_*` | `ENABLED=true`, `PROVIDER=meta`, `GRAPH_VERSION=v27.0` | Preencha `WHATSAPP_APP_ID`, `WHATSAPP_APP_SECRET`, `WHATSAPP_CONFIG_ID`; `WHATSAPP_VERIFY_TOKEN` é gerado. `WHATSAPP_TEST_NUMBER_ENABLED` não é habilitado em produção. |
 | `STORAGE_PROVIDER` | `s3` | SeaweedFS interno na rede `major_internal`; bucket criado no startup. |
 | `STORAGE_BUCKET` | `major-private` | Pode sobrescrever; o SeaweedFS cria o bucket indicado no startup. |
@@ -303,16 +313,51 @@ Variáveis obrigatórias na stack: `DOMAIN_BASE`, `ACME_EMAIL`, `API_IMAGE`, `WE
 | `STORAGE_ACCESS_KEY_ID` / `STORAGE_SECRET_ACCESS_KEY` | Obrigatórios; bootstrap `major_storage` + secret 48 chars | Também configuram as credenciais S3 do SeaweedFS interno. |
 | `STORAGE_BACKUP_ENDPOINT` | Opcional (vazio) | Endpoint usado pelos scripts de backup no host; vazio reescreve `http://seaweedfs:8333` → `http://127.0.0.1:8333`. |
 | `PAYMENT_PROVIDER` | Obrigatório (sem default) | Provedor real de pagamentos; `mock` é rejeitado pelo compose e pela API em produção. |
-| `POSTGRES_APP_PASSWORD` / `POSTGRES_SYSTEM_PASSWORD` | Obrigatórios, distintos | Senhas próprias de `major_app` (`NOBYPASSRLS`) e `major_system` (sem DDL, `BYPASSRLS` p/ console/workers); o init aborta se ausentes/iguais ao owner. |
-| `SYSTEM_DATABASE_URL` | Obrigatório (bootstrap gera `major_system`) | Usada pelo console master/workers (`major_system`, sem DDL). A URL owner só existe no serviço `migrate`. |
+| `POSTGRES_APP_PASSWORD` | Obrigatório, distinto do owner | Senha do role de runtime `major_app` (`NOSUPERUSER + NOBYPASSRLS`); o init aborta se ausente/igual ao owner. |
+| `POSTGRES_SYSTEM_USER` | `major_system` | Role `NOLOGIN BYPASSRLS` (sem senha/login), dona das funções `SECURITY DEFINER` da migration `0057`; usada pelo console master e workers via `major_app`/`DATABASE_URL`. Não existe `SYSTEM_DATABASE_URL` nem senha de sistema. |
 | `AI_*` / `WHISPER_*` | Vazios | Chaves de IA são configuradas por tenant na UI; não são geradas. |
 
 > O compose de produção usa **variáveis de ambiente explícitas** (sem `env_file`), justamente para funcionar com o editor de variáveis do Portainer.
 > O serviço `web` recebe `INTERNAL_API_URL=http://api:8000` e `API_PROXY_TARGET=http://api:8000` para o proxy SSR/Route Handlers na rede Docker.
 > O `worker` (fila Redis, incluindo o webhook `whatsapp.inbound`) e o
-> `scheduler` (aniversários/automações) usam a mesma imagem da API e sobem junto
-> com a stack. O checklist de deploy de produção + liberação Meta está em
+> `scheduler` (aniversários/automações) usam a mesma imagem da API, conectam
+> somente via `DATABASE_URL` (`major_app`) e sobem junto com a stack. O
+> checklist de deploy de produção + liberação Meta está em
 > [`docs/plan/whatsapp-tech-provider.md`](../docs/plan/whatsapp-tech-provider.md).
+
+### Console master `/sistema` — step-up token
+
+O console master (`/api/v1/system/*`) exige, além da sessão master
+(`SYSTEM_ADMIN_PASSWORD` + `X-System-Token`), um **step-up token** gerado no
+terminal do servidor (HMAC-SHA256 com `SYSTEM_STEP_UP_SECRET`, expira em 60s,
+uso único via nonce no Redis, header `X-System-Step-Up-Token`):
+
+```bash
+cd /opt/major-studio
+sudo -u major ./infra/scripts/system-step-up.sh <action> <tenant_uuid> [ttl_seconds]
+# Ex.: bloquear um tenant por 60s:
+# sudo -u major ./infra/scripts/system-step-up.sh tenant.block <tenant_uuid>
+# copie o token exibido e cole no campo de step-up do painel /sistema
+```
+
+Ações permitidas: `tenant.profile`, `tenant.billing`, `tenant.payment`,
+`tenant.block`, `tenant.unblock`, `tenant.cancel` e `tenant.reactivate`. O
+token é vinculado à ação e ao `tenant_uuid` informados; TTL padrão de 60s
+(máximo 300s) e uso único. O CLI requer `python3` >= 3.10 no host (instalado
+pelo bootstrap).
+
+- O segredo `SYSTEM_STEP_UP_SECRET` fica somente no `.env` do servidor
+  (`chmod 600`) e é injetado apenas no serviço `api`; workers, scheduler e
+  `migrate` não recebem. A API valida o segredo no startup e falha rápido em
+  produção com valor vazio/placeholder/default. Nunca logue, comite ou
+  compartilhe o segredo/token.
+- O token vale por 60s e só pode ser usado uma vez; se expirar ou já tiver sido
+  usado, gere outro. Para rotacionar o segredo, troque no `.env` (e na Stack do
+  Portainer) e recrie o serviço `api`.
+- Em ambiente existente sem `SYSTEM_STEP_UP_SECRET`, adicione um valor forte
+  (64 chars alfanuméricos) ao `.env`, remova as variáveis obsoletas e aplique a
+  migration `0057`. Detalhes e escopo de proteção em
+  [`docs/plan/hardening-producao.md`](../docs/plan/hardening-producao.md) §5.1.
 
 ### TLS wildcard no Portainer
 
@@ -571,6 +616,7 @@ docker compose --env-file .env -f infra/compose/docker-compose.prod.yml config -
 | Upload/anexo falha | DNS `storage.<domínio>` aponta para o servidor? Certificado em `https://storage.<domínio>` válido? Bucket `STORAGE_BUCKET` criado no startup do `seaweedfs`? `STORAGE_ENDPOINT` interno e `STORAGE_PUBLIC_ENDPOINT` público corretos? O Traefik precisa preservar o header `Host` (padrão) para a assinatura SigV4. |
 | E-mails de convite/redefinição não chegam | `EMAIL_PROVIDER=smtp`, `SMTP_HOST`/`SMTP_USER`/`SMTP_PASSWORD` preenchidos e `EMAIL_FROM` válido? |
 | Console `/sistema` retorna 503 | `SYSTEM_ADMIN_PASSWORD` está vazio? Preencha manualmente no `.env` e recrie a API. |
+| Console `/sistema` retorna 401/403 no step-up | Token expirado (>60s), já consumido (uso único), de outra ação/tenant ou ausente. Gere novo com `sudo -u major ./infra/scripts/system-step-up.sh <action> <tenant_uuid>`; confirme `SYSTEM_STEP_UP_SECRET` no `.env` da API e o header `X-System-Step-Up-Token`. |
 
 ---
 
@@ -586,7 +632,8 @@ Checklist completo, com comandos e evidências: [`docs/plan/hardening-producao.m
 - [ ] Limites de corpo no Traefik (`api-body-limit` 1 MiB / upload 12 MiB) e rate limits ativos.
 - [ ] Branches `main`/`develop` protegidas (PR, review, checks), tag protection em `v*.*.*` e Actions fixadas por SHA completo.
 - [ ] `DEV_DEPLOY_KNOWN_HOSTS` configurado (sem TOFU).
-- [ ] Roles separadas (`major` owner só em `migrate`, `major_app` `NOBYPASSRLS`, `major_system` sem DDL) e `PAYMENT_PROVIDER` real (mock proibido).
+- [ ] Roles separadas (`major` owner só em `migrate`, `major_app` `NOBYPASSRLS` único login de runtime, `major_system` `NOLOGIN BYPASSRLS` dono das funções `SECURITY DEFINER` da migration `0057`, sem senha/login) e `PAYMENT_PROVIDER` real (mock proibido).
+- [ ] `SYSTEM_STEP_UP_SECRET` gerado (64 chars), somente no serviço `api` e no `.env` `chmod 600`; console master exige `X-System-Step-Up-Token` válido (60s, uso único) gerado no servidor via `infra/scripts/system-step-up.sh`.
 - [ ] Backup diário ativo, integridade por SHA-256, backup offsite testado/restaurado, `--neutralize` somente com pacote `--db-only` e credenciais do restic/bucket guardadas em cofre externo.
 - [ ] Em Oracle Cloud, TCP 22 (restrito), 80 e 443 liberados na VCN Security List/NSG e no firewall da instância.
 - [ ] Imagens com tag imutável (não usar `latest` em rollback).
