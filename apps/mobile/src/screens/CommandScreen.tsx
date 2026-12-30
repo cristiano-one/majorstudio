@@ -35,7 +35,7 @@ import {
   type Me,
 } from "../api";
 import { VoiceConversationModal } from "../components/VoiceConversationModal";
-import { formatIsoDate, formatTime } from "../format";
+import { formatIsoDate, formatPrice, formatTime } from "../format";
 import { useI18n } from "../I18nProvider";
 import { interpolate } from "../i18n";
 import { roleLabel, type ThemeColors } from "../theme";
@@ -75,6 +75,11 @@ type CommandScreenProps = {
   setMessages: Dispatch<SetStateAction<ChatMessage[]>>;
   conversationId: string | null;
   setConversationId: Dispatch<SetStateAction<string | null>>;
+  drafts: AiDraft[];
+  setDrafts: Dispatch<SetStateAction<AiDraft[]>>;
+  confirmation: AiCommandConfirmation | null;
+  setConfirmation: Dispatch<SetStateAction<AiCommandConfirmation | null>>;
+  onClose?: () => void;
 };
 
 export function CommandScreen({
@@ -83,6 +88,11 @@ export function CommandScreen({
   setMessages,
   conversationId,
   setConversationId,
+  drafts,
+  setDrafts,
+  confirmation,
+  setConfirmation,
+  onClose,
 }: CommandScreenProps) {
   const { colors } = useTheme();
   const { t, locale } = useI18n();
@@ -91,9 +101,6 @@ export function CommandScreen({
   const [busy, setBusy] = useState(false);
   const [recording, setRecording] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
-  const [drafts, setDrafts] = useState<AiDraft[]>([]);
-  const [confirmation, setConfirmation] =
-    useState<AiCommandConfirmation | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [voiceOpen, setVoiceOpen] = useState(false);
   const recorder = useAudioRecorder(DICTATION_OPTIONS);
@@ -303,6 +310,10 @@ export function CommandScreen({
 
   const voiceBusy = busy || recording || transcribing;
   const canSend = Boolean(text.trim()) && !busy && !transcribing;
+  const exampleKeys =
+    me.role === "COLLABORATOR"
+      ? EXAMPLE_KEYS.filter((item) => item.key !== "command.exampleFinance")
+      : EXAMPLE_KEYS;
 
   return (
     <KeyboardAvoidingView
@@ -356,6 +367,16 @@ export function CommandScreen({
           >
             <Text style={styles.newChatIcon}>＋</Text>
           </Pressable>
+          {onClose ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t("assistant.close", "Fechar assistente")}
+              onPress={onClose}
+              style={styles.closeButton}
+            >
+              <Text style={styles.closeButtonText}>✕</Text>
+            </Pressable>
+          ) : null}
         </View>
       </View>
 
@@ -383,7 +404,7 @@ export function CommandScreen({
               )}
             </Text>
             <View style={styles.suggestions}>
-              {EXAMPLE_KEYS.map(({ key, fallback }) => {
+              {exampleKeys.map(({ key, fallback }) => {
                 const example = t(key, fallback);
                 return (
                   <Pressable
@@ -478,19 +499,43 @@ export function CommandScreen({
               {confirmation.status === "CANCELLED" ? "✕ " : "✓ "}
               {confirmation.message}
             </Text>
-            <Text style={styles.confirmationDetail}>
-              {confirmation.service_name} · {confirmation.client_name} ·{" "}
-              {confirmation.collaborator_name}
-            </Text>
-            <Text style={styles.confirmationDetail}>
-              {interpolate(
-                t("command.confirmationAt", "{date} às {time}"),
-                {
-                  date: formatIsoDate(confirmation.starts_at),
-                  time: formatTime(confirmation.starts_at),
-                },
-              )}
-            </Text>
+            {confirmation.kind === "expense" || !confirmation.starts_at ? (
+              <>
+                {confirmation.expense_description ? (
+                  <Text style={styles.confirmationDetail}>
+                    {confirmation.expense_description}
+                  </Text>
+                ) : null}
+                <Text style={styles.confirmationDetail}>
+                  {[
+                    confirmation.expense_category,
+                    confirmation.expense_amount !== undefined &&
+                    confirmation.expense_amount !== null
+                      ? formatPrice(String(confirmation.expense_amount))
+                      : null,
+                    confirmation.expense_status,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </Text>
+              </>
+            ) : (
+              <>
+                <Text style={styles.confirmationDetail}>
+                  {confirmation.service_name} · {confirmation.client_name} ·{" "}
+                  {confirmation.collaborator_name}
+                </Text>
+                <Text style={styles.confirmationDetail}>
+                  {interpolate(
+                    t("command.confirmationAt", "{date} às {time}"),
+                    {
+                      date: formatIsoDate(confirmation.starts_at),
+                      time: formatTime(confirmation.starts_at),
+                    },
+                  )}
+                </Text>
+              </>
+            )}
           </View>
         ) : null}
       </ScrollView>
@@ -707,6 +752,19 @@ function createStyles(colors: ThemeColors) {
     fontSize: 19,
     fontWeight: "500",
     marginTop: -1,
+  },
+  closeButton: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.neutralSoft,
+  },
+  closeButtonText: {
+    color: colors.text,
+    fontSize: 13,
+    fontWeight: "800",
   },
   chat: {
     flex: 1,

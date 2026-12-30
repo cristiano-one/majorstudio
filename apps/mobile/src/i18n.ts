@@ -222,6 +222,8 @@ const ptBR: Record<string, string> = {
   "command.sendCommand": "Enviar comando",
   "command.footerHint":
     "Microfone = ditar e enviar. Use Cancelar para descartar o áudio. 🎧 Voz = conversa em tempo real.",
+  "assistant.floatingLabel": "Abrir assistente MAJOR IA",
+  "assistant.close": "Fechar assistente",
   "comanda.title": "Comanda digital",
   "comanda.restricted":
     "A comanda é restrita a gestores (OWNER/ADMIN).",
@@ -778,6 +780,8 @@ const enUS: Record<string, string> = {
   "command.sendCommand": "Send command",
   "command.footerHint":
     "Microphone = dictate and send. Use Cancel to discard the audio. 🎧 Voice = real-time conversation.",
+  "assistant.floatingLabel": "Open MAJOR AI assistant",
+  "assistant.close": "Close assistant",
   "comanda.title": "Digital sales slip",
   "comanda.restricted":
     "Sales slips are restricted to managers (OWNER/ADMIN).",
@@ -1334,6 +1338,8 @@ const esES: Record<string, string> = {
   "command.sendCommand": "Enviar comando",
   "command.footerHint":
     "Micrófono = dictar y enviar. Use Cancelar para descartar el audio. 🎧 Voz = conversación en tiempo real.",
+  "assistant.floatingLabel": "Abrir asistente MAJOR IA",
+  "assistant.close": "Cerrar asistente",
   "comanda.title": "Comanda digital",
   "comanda.restricted":
     "La comanda está restringida a gestores (OWNER/ADMIN).",

@@ -18,6 +18,8 @@ import {
   ApiError,
   getMe,
   logout,
+  type AiCommandConfirmation,
+  type AiDraft,
   type Appointment,
   type Me,
 } from "./src/api";
@@ -29,6 +31,7 @@ import {
   shouldLockSessionWithBiometrics,
 } from "./src/biometrics";
 import { shouldLockOnAppStateChange } from "./src/biometric-rules";
+import { AssistantFloatingWidget } from "./src/components/AssistantFloatingWidget";
 import { AgendaScreen } from "./src/screens/AgendaScreen";
 import { AutomationsScreen } from "./src/screens/AutomationsScreen";
 import { BiometricLockScreen } from "./src/screens/BiometricLockScreen";
@@ -111,6 +114,9 @@ function AppContent() {
   const [commandConversationId, setCommandConversationId] = useState<
     string | null
   >(null);
+  const [commandDrafts, setCommandDrafts] = useState<AiDraft[]>([]);
+  const [commandConfirmation, setCommandConfirmation] =
+    useState<AiCommandConfirmation | null>(null);
 
   const activeTabColor = colors.success;
   const statusBarStyle = isDark ? "light" : "dark";
@@ -257,6 +263,8 @@ function AppContent() {
     setComandaAppointmentId(null);
     setCommandMessages([]);
     setCommandConversationId(null);
+    setCommandDrafts([]);
+    setCommandConfirmation(null);
     void applyTenantTheme(user);
     void offerBiometricsAfterLogin();
   }
@@ -270,6 +278,8 @@ function AppContent() {
     setComandaAppointmentId(null);
     setCommandMessages([]);
     setCommandConversationId(null);
+    setCommandDrafts([]);
+    setCommandConfirmation(null);
     void applyTenantTheme(null);
   }
 
@@ -314,6 +324,8 @@ function AppContent() {
       setComandaAppointmentId(null);
       setCommandMessages([]);
       setCommandConversationId(null);
+      setCommandDrafts([]);
+      setCommandConfirmation(null);
       void applyTenantTheme(null);
     }
   }, [applyTenantTheme]);
@@ -411,6 +423,10 @@ function AppContent() {
             setMessages={setCommandMessages}
             conversationId={commandConversationId}
             setConversationId={setCommandConversationId}
+            drafts={commandDrafts}
+            setDrafts={setCommandDrafts}
+            confirmation={commandConfirmation}
+            setConfirmation={setCommandConfirmation}
           />
         ) : null}
         {tab === "inbox" ? <InboxScreen me={me} /> : null}
@@ -482,6 +498,20 @@ function AppContent() {
           })}
         </ScrollView>
       </View>
+
+      <AssistantFloatingWidget
+        me={me}
+        visible={tab !== "command"}
+        messages={commandMessages}
+        setMessages={setCommandMessages}
+        conversationId={commandConversationId}
+        setConversationId={setCommandConversationId}
+        drafts={commandDrafts}
+        setDrafts={setCommandDrafts}
+        confirmation={commandConfirmation}
+        setConfirmation={setCommandConfirmation}
+        topInset={topInset}
+      />
     </SafeAreaView>
   );
 }

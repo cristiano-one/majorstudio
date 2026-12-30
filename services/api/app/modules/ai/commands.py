@@ -898,13 +898,45 @@ def _requires_agent_reasoning(normalized: str) -> bool:
     return any(marker in normalized for marker in _REASONING_MARKERS)
 
 
+_USAGE_QUESTION_MARKERS = (
+    "o que e ",
+    "o que significa",
+    "como funciona",
+    "como usar",
+    "como faco",
+    "como configurar",
+    "como acessar",
+    "como fechar",
+    "como cadastrar",
+    "como abrir",
+    "como emitir",
+    "como cancelar",
+    "como ver",
+    "como consultar",
+    "como lancar",
+    "como marcar",
+    "como agendar",
+    "onde fica",
+    "onde encontro",
+    "para que serve",
+    "quem pode",
+    "quais modulos",
+    "como comecar",
+)
+
+
+def _is_usage_question(normalized: str) -> bool:
+    """Perguntas de uso do sistema devem passar pelo guia do agente."""
+    return any(marker in normalized for marker in _USAGE_QUESTION_MARKERS)
+
+
 async def _try_fast_command(
     deps: AgentDeps,
     text: str,
 ) -> str | None:
     """Responde perguntas básicas sem chamar o LLM (baixa latência)."""
     normalized = _normalize_text(text)
-    if _requires_agent_reasoning(normalized):
+    if _requires_agent_reasoning(normalized) or _is_usage_question(normalized):
         return None
     day = _extract_day(deps, normalized) or deps.today.isoformat()
     ctx = cast(Any, SimpleNamespace(deps=deps))
@@ -1147,6 +1179,17 @@ async def _run_command_impl(
             "Cadastre a chave do provedor de IA para usar os comandos da MAJOR IA."
         )
 
+    current_user = await session.get(User, principal.user_id)
+    can_manage_ai_inbox = (
+        principal.role in (UserRole.OWNER, UserRole.ADMIN)
+        or bool(
+            current_user is not None
+            and current_user.is_active
+            and current_user.tenant_id == principal.tenant_id
+            and current_user.can_manage_ai_inbox
+        )
+    )
+
     conversation_id = conversation_id or uuid4()
     vault: PiiVault | None = None
     if settings.ai_privacy_enabled:
@@ -1171,10 +1214,10 @@ async def _run_command_impl(
                 "(tenant_id=%s)",
                 principal.tenant_id,
             )
-        if not any(user.id == principal.user_id for user in users):
-            current_user = await session.get(User, principal.user_id)
-            if current_user is not None:
-                users.append(current_user)
+        if current_user is not None and not any(
+            user.id == principal.user_id for user in users
+        ):
+            users.append(current_user)
         for user in users:
             register_user_entities(
                 vault,
@@ -1190,6 +1233,7 @@ async def _run_command_impl(
         tenant_settings=tenant_settings,
         today=datetime.now(ZoneInfo(settings.default_tenant_timezone)).date(),
         pii_vault=vault,
+        can_manage_ai_inbox=can_manage_ai_inbox,
     )
     if vault is not None:
         # Texto do usuário é fronteira não confiável: nenhum marcador
