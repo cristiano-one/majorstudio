@@ -119,6 +119,7 @@ export default function SystemConsolePage() {
           <span className="badge">{t("system.providerConsole")}</span>
           <h1>{t("system.profilesTitle")}</h1>
           <p className="muted-small">{t("system.profilesSubtitle")}</p>
+          <p className="muted-small">{t("system.stepUp.pageHint")}</p>
         </div>
         <div className="system-header-actions">
           <Link href="/gestao" className="button button-ghost button-small">

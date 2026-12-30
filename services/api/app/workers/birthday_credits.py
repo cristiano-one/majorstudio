@@ -8,9 +8,8 @@ from app.core.audit import record_audit
 from app.core.config import settings
 from app.db.rls import set_tenant_context
 from app.db.session import create_engine, create_session_factory
-from app.models import Tenant, TenantBilling, TenantBillingStatus
 from app.modules.ai.service import create_birthday_credits
-from sqlalchemy import or_, select
+from app.modules.billing.system_queries import list_active_worker_tenants
 
 logger = logging.getLogger(__name__)
 
@@ -24,38 +23,15 @@ class BirthdayRunResult:
 
 async def run_all() -> BirthdayRunResult:
     """Percorre tenants ativos e gera créditos idempotentes do ano."""
-    system_engine = create_engine(settings.runtime_system_database_url)
     app_engine = create_engine(settings.database_url)
-    system_factory = create_session_factory(system_engine)
     app_factory = create_session_factory(app_engine)
     created = 0
     errors = 0
     tenants_count = 0
     try:
-        async with system_factory() as system_session:
-            tenants = (
-                await system_session.scalars(
-                    select(Tenant)
-                    .outerjoin(
-                        TenantBilling,
-                        TenantBilling.tenant_id == Tenant.id,
-                    )
-                    .where(
-                        Tenant.is_active.is_(True),
-                        or_(
-                            TenantBilling.tenant_id.is_(None),
-                            TenantBilling.status.in_(
-                                (
-                                    TenantBillingStatus.ACTIVE,
-                                    TenantBillingStatus.PAST_DUE,
-                                )
-                            ),
-                        ),
-                    )
-                    .order_by(Tenant.slug)
-                )
-            ).all()
-            tenants_count = len(tenants)
+        async with app_factory() as enum_session:
+            tenants = await list_active_worker_tenants(enum_session)
+        tenants_count = len(tenants)
 
         async with app_factory() as session:
             for tenant in tenants:
@@ -97,7 +73,6 @@ async def run_all() -> BirthdayRunResult:
                         tenant.slug,
                     )
     finally:
-        await system_engine.dispose()
         await app_engine.dispose()
     return BirthdayRunResult(
         tenants=tenants_count,

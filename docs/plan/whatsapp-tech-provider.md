@@ -250,18 +250,25 @@ gera todos os segredos aleatórios):
       `WEB_IMAGE`, `IMAGE_TAG`.
 - [ ] Banco/Redis: `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`,
       `POSTGRES_APP_USER`, `POSTGRES_APP_PASSWORD` (distinto do owner),
-      `POSTGRES_SYSTEM_USER`, `POSTGRES_SYSTEM_PASSWORD` (distinto),
-      `DATABASE_URL` (role `major_app`, sem bypass RLS),
-      `SYSTEM_DATABASE_URL` (role `major_system`, sem DDL) e
-      `MIGRATION_DATABASE_URL` (owner `major`, usada só no serviço one-off
-      `migrate`), `REDIS_PASSWORD`, `REDIS_URL`.
+      `POSTGRES_SYSTEM_USER` (`major_system`, role `NOLOGIN BYPASSRLS` sem
+      senha/login, dona das funções `SECURITY DEFINER` da migration `0057`),
+      `DATABASE_URL` (role `major_app`, sem bypass RLS; usada por API, worker e
+      scheduler) e `MIGRATION_DATABASE_URL` (owner `major`, usada só no serviço
+      one-off `migrate`), `REDIS_PASSWORD`, `REDIS_URL`. Não existe role de
+      login `major_system`, `SYSTEM_DATABASE_URL` nem
+      `POSTGRES_SYSTEM_PASSWORD`.
 - [ ] App/segurança: `APP_ENV=production`, `APP_SECRET_KEY`, `ENCRYPTION_KEY`,
       `JWT_SECRET_KEY`, `INTERNAL_API_TOKEN` (obrigatório; bootstrap gera 48
       chars), `WEB_BASE_URL` (compose define `https://app.${DOMAIN_BASE}`;
       sobrescreva se o painel tiver outro domínio),
       `PUBLIC_BOOKING_BASE_URL` (compose define `https://${DOMAIN_BASE}`).
 - [ ] `SYSTEM_ADMIN_PASSWORD` (opcional; vazio mantém o console `/sistema` em
-      `503`; preencha manualmente se for usar).
+      `503`; preencha manualmente se for usar) e `SYSTEM_STEP_UP_SECRET`
+      (obrigatório; bootstrap gera 64 chars; injetado somente no serviço
+      `api`; a API rejeita placeholder em produção). O step-up token é gerado
+      no servidor com `infra/scripts/system-step-up.sh <action> <tenant_uuid>`
+      e colado no painel `/sistema` (padrão 60s, uso único, vinculado à
+      ação/tenant, header `X-System-Step-Up-Token`).
 - [ ] WhatsApp/Meta: `WHATSAPP_ENABLED=true`, `WHATSAPP_PROVIDER=meta`,
       `WHATSAPP_GRAPH_VERSION=v27.0`, `WHATSAPP_APP_ID`,
       `WHATSAPP_APP_SECRET`, `WHATSAPP_CONFIG_ID`,
@@ -289,7 +296,9 @@ gera todos os segredos aleatórios):
       (gera `/opt/major-studio/.env`, SeaweedFS, cron de backup).
 - [ ] Preencher manualmente no `.env` do servidor: `WHATSAPP_APP_ID`,
       `WHATSAPP_APP_SECRET`, `WHATSAPP_CONFIG_ID`, credenciais SMTP e, se
-      aplicável, `SYSTEM_ADMIN_PASSWORD`.
+      aplicável, `SYSTEM_ADMIN_PASSWORD` (o `SYSTEM_STEP_UP_SECRET` já é gerado
+      pelo bootstrap; o token de step-up é gerado sob demanda via
+      `sudo -u major ./infra/scripts/system-step-up.sh <action> <tenant_uuid>`).
 - [ ] Validar compose: `docker compose --env-file .env -f infra/compose/docker-compose.prod.yml config -q`.
 - [ ] Produção via Portainer: stack com compose path
       `infra/compose/docker-compose.prod.yml` (ou adicionar
@@ -299,8 +308,10 @@ gera todos os segredos aleatórios):
       (`docker compose --env-file .env -f infra/compose/docker-compose.prod.yml
       --profile migrations run --rm --no-deps migrate`; no deploy CLI o
       `deploy.sh` executa automaticamente). Confirmar a head atual do Alembic
-      aplicada (inclui `0047_whatsapp_window_templates` e
-      `0048_whatsapp_consent_optout`).
+      aplicada (inclui `0047_whatsapp_window_templates`,
+      `0048_whatsapp_consent_optout` e `0057` — funções `SECURITY DEFINER` e
+      `major_system NOLOGIN BYPASSRLS`). Em volume existente, rodar também o
+      init idempotente do Postgres.
 - [ ] Subir/confirmar `traefik`, `api`, `web`, `worker`, `scheduler`,
       `postgres`, `redis`, `seaweedfs` (volume `major_seaweedfsdata`); bucket
       criado no startup do `seaweedfs`.

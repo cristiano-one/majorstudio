@@ -121,8 +121,9 @@ if [ "$RUN_MIGRATIONS" = "1" ]; then
       wait_services_healthy 90 postgres redis || die "PostgreSQL/Redis não ficaram saudáveis a tempo."
 
       log "Executando migrations do banco (Alembic + políticas RLS, owner only)..."
-      # O serviço one-off `migrate` é o único com a URL owner/DDL; a API em
-      # runtime usa apenas major_app (RLS) e o console/workers major_system.
+      # O serviço one-off `migrate` é o único com a URL owner/DDL; API/worker/
+      # scheduler usam apenas major_app (RLS) e funções SECURITY DEFINER
+      # restritas (migration 0057) para o console/workers.
       compose --profile migrations run --rm --no-deps migrate
       ;;
   esac

@@ -6,6 +6,8 @@ from pathlib import Path
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.core.system_step_up import is_strong_runtime_secret
+
 DEFAULT_JWT_SECRET_KEY = "change-me-in-production-at-least-32-bytes"
 DEFAULT_ENCRYPTION_KEY = "change-me-encryption-key"
 DEFAULT_INTERNAL_API_TOKEN = "dev-internal-token"
@@ -15,12 +17,15 @@ DEFAULT_DATABASE_URL = (
 DEFAULT_MIGRATION_DATABASE_URL = (
     "postgresql+asyncpg://major:major_dev_only@127.0.0.1:5433/major"
 )
-DEFAULT_SYSTEM_DATABASE_URL = ""
+DEFAULT_SYSTEM_STEP_UP_SECRET = (
+    "major-system-step-up-dev-secret-4f8a2c9d1e7b6a30"
+)
 DEFAULT_REDIS_URL = "redis://:major_dev_only@127.0.0.1:6380/0"
 DEFAULT_STORAGE_ACCESS_KEY_ID = "major_minio"
 DEFAULT_STORAGE_SECRET_ACCESS_KEY = "major_minio_dev_only"
 DEFAULT_PAYMENT_PROVIDER = "mock"
 _PRODUCTION_ENVS = frozenset({"production", "prod"})
+_SAFE_DEV_ENVS = frozenset({"development", "dev", "test", "testing", "local"})
 _PLACEHOLDER_MARKERS = ("CHANGE_ME", "CHANGEME", "CHANGE-ME")
 _DEV_CREDENTIAL_MARKERS = ("DEV_ONLY",)
 
@@ -110,21 +115,7 @@ class Settings(BaseSettings):
     # Infraestrutura (portas do HOST do compose de dev; ver .env.example)
     database_url: str = DEFAULT_DATABASE_URL
     migration_database_url: str = DEFAULT_MIGRATION_DATABASE_URL
-    # Role de sistema (major_system) para console master/workers. Em dev/test
-    # pode ficar vazia e herdar migration_database_url (owner local).
-    system_database_url: str = DEFAULT_SYSTEM_DATABASE_URL
     redis_url: str = DEFAULT_REDIS_URL
-
-    @property
-    def runtime_system_database_url(self) -> str:
-        """URL cross-tenant usada pelo console master/workers.
-
-        Em produção o compose injeta SYSTEM_DATABASE_URL (role major_system,
-        sem DDL). Em dev/test sem essa variável, mantém o fallback local para
-        não quebrar fixtures que apontam migration_database_url ao banco de
-        teste.
-        """
-        return self.system_database_url.strip() or self.migration_database_url
 
     # Segurança / Autenticação
     jwt_secret_key: str = DEFAULT_JWT_SECRET_KEY
@@ -135,6 +126,8 @@ class Settings(BaseSettings):
     jwt_issuer: str = "major-api"
     jwt_audience: str = "major-clients"
     system_admin_password: str = ""
+    # Segredo HMAC dos tokens step-up de uso único (mutações do console master).
+    system_step_up_secret: str = DEFAULT_SYSTEM_STEP_UP_SECRET
     # Limites de autenticação (força bruta / abuso de endpoints públicos)
     auth_rate_limit_window_seconds: int = 15 * 60
     auth_login_max_attempts: int = 10
@@ -248,16 +241,11 @@ class Settings(BaseSettings):
             default=DEFAULT_INTERNAL_API_TOKEN,
         ):
             invalid.append("INTERNAL_API_TOKEN")
+        # SYSTEM_STEP_UP_SECRET é validado apenas no startup da API (não aqui):
+        # worker, scheduler e o one-off `migrate` instanciam Settings em
+        # produção sem receber esse segredo.
         if _insecure_url(self.database_url, default=DEFAULT_DATABASE_URL):
             invalid.append("DATABASE_URL")
-        if (
-            _insecure_url(
-                self.system_database_url,
-                default=DEFAULT_SYSTEM_DATABASE_URL,
-            )
-            or self.system_database_url.strip() == self.database_url.strip()
-        ):
-            invalid.append("SYSTEM_DATABASE_URL")
         if _insecure_url(self.redis_url, default=DEFAULT_REDIS_URL):
             invalid.append("REDIS_URL")
         if self.storage_provider.strip().lower() != "local":
@@ -279,6 +267,46 @@ class Settings(BaseSettings):
                 + ", ".join(invalid)
             )
         return self
+
+
+def is_system_step_up_secret_acceptable(
+    *,
+    secret: str,
+    app_env: str,
+) -> bool:
+    """Valida o segredo HMAC do step-up sem expor o valor.
+
+    O valor default do repositório só é aceito em development/test/local; em
+    produção, homologação ou staging exige segredo próprio forte.
+    """
+    if not is_strong_runtime_secret(secret):
+        return False
+    if app_env.strip().lower() in _SAFE_DEV_ENVS:
+        return True
+    return secret.strip() != DEFAULT_SYSTEM_STEP_UP_SECRET
+
+
+def validate_api_production_step_up_secret(
+    *,
+    secret: str,
+    app_env: str,
+) -> None:
+    """Fail-fast da API em produção para o segredo do step-up.
+
+    Fica fora de ``Settings`` porque worker, scheduler e o serviço one-off
+    ``migrate`` também instanciam ``Settings`` e, por desenho, não recebem
+    ``SYSTEM_STEP_UP_SECRET``.
+    """
+    if app_env.strip().lower() not in _PRODUCTION_ENVS:
+        return
+    if not is_system_step_up_secret_acceptable(
+        secret=secret,
+        app_env=app_env,
+    ):
+        raise ValueError(
+            "Configuração insegura em produção; defina valor forte para: "
+            "SYSTEM_STEP_UP_SECRET"
+        )
 
 
 @lru_cache

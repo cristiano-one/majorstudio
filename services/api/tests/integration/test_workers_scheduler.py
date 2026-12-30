@@ -96,11 +96,6 @@ async def test_scheduler_runs_jobs_idempotently_and_isolates_tenants(
 ) -> None:
     monkeypatch.setattr(settings, "whatsapp_provider", "mock")
     monkeypatch.setattr(settings, "database_url", database_urls["app"])
-    monkeypatch.setattr(
-        settings,
-        "migration_database_url",
-        database_urls["owner"],
-    )
 
     token_a = await _login(
         auth_client,

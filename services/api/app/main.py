@@ -29,7 +29,10 @@ from app.api.routes.system_billing import router as system_billing_router
 from app.api.routes.tenants import router as tenants_router
 from app.api.routes.users import router as users_router
 from app.api.routes.whatsapp import router as whatsapp_router
-from app.core.config import settings
+from app.core.config import (
+    settings,
+    validate_api_production_step_up_secret,
+)
 from app.core.logging import configure_logging
 from app.core.redis import create_redis
 
@@ -166,7 +169,13 @@ class RequestBodyLimitMiddleware:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """Cria e encerra o cliente Redis junto com a aplicação."""
+    """Valida segredos exclusivos da API e gerencia o cliente Redis."""
+    # Somente a API recebe SYSTEM_STEP_UP_SECRET; workers/scheduler/migrate
+    # não rodam este lifespan e não devem falhar por ausência do segredo.
+    validate_api_production_step_up_secret(
+        secret=settings.system_step_up_secret,
+        app_env=settings.app_env,
+    )
     redis = create_redis(settings.redis_url)
     app.state.redis = redis
     try:

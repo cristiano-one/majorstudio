@@ -185,8 +185,9 @@ verify_dump_checksum() {
   fi
 }
 
-# Reaplica grants/revokes após restore (pg_restore --no-privileges não restaura
-# ACLs): garante DML para app/system, audit_logs imutável e funções restritas.
+# Reaplica grants/revokes após restore (pg_restore --no-owner redefine ACLs e
+# owners): garante DML para app, audit_logs imutável, funções restritas e role
+# de sistema NOLOGIN/sem senha apenas como owner/leitura das 3 tabelas.
 reapply_restore_privileges() {
   log "Reaplicando ACLs pós-restore (app/system, audit_logs e funções)..."
   compose exec -T postgres sh -c '
@@ -198,21 +199,27 @@ reapply_restore_privileges() {
       -v system_user="${POSTGRES_SYSTEM_USER:-major_system}"
   ' <<'EOSQL'
 SELECT format('GRANT CONNECT ON DATABASE %I TO %I', :'db_name', :'app_user') \gexec
-SELECT format('GRANT CONNECT ON DATABASE %I TO %I', :'db_name', :'system_user') \gexec
 SELECT format('GRANT USAGE ON SCHEMA public TO %I', :'app_user') \gexec
-SELECT format('GRANT USAGE ON SCHEMA public TO %I', :'system_user') \gexec
 SELECT format('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO %I', :'app_user') \gexec
 SELECT format('GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO %I', :'app_user') \gexec
 SELECT format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO %I', :'owner_user', :'app_user') \gexec
 SELECT format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO %I', :'owner_user', :'app_user') \gexec
-SELECT format('GRANT SELECT, UPDATE ON TABLE public.tenants TO %I', :'system_user')
+-- Role de sistema: sem login/senha, sem privilégios amplos/defaults.
+SELECT format('ALTER ROLE %I WITH NOLOGIN PASSWORD NULL NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT BYPASSRLS', :'system_user') \gexec
+SELECT format('REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM %I', :'system_user') \gexec
+SELECT format('REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public FROM %I', :'system_user') \gexec
+SELECT format('REVOKE ALL PRIVILEGES ON ALL ROUTINES IN SCHEMA public FROM %I', :'system_user') \gexec
+SELECT format('ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM %I', :'system_user') \gexec
+SELECT format('ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM %I', :'system_user') \gexec
+SELECT format('ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON FUNCTIONS FROM %I', :'system_user') \gexec
+SELECT format('REVOKE ALL ON SCHEMA public FROM %I', :'system_user') \gexec
+SELECT format('GRANT USAGE ON SCHEMA public TO %I', :'system_user') \gexec
+SELECT format('GRANT SELECT ON TABLE public.tenants TO %I', :'system_user')
   WHERE to_regclass('public.tenants') IS NOT NULL \gexec
-SELECT format('GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.tenant_billing TO %I', :'system_user')
+SELECT format('GRANT SELECT ON TABLE public.tenant_billing TO %I', :'system_user')
   WHERE to_regclass('public.tenant_billing') IS NOT NULL \gexec
-SELECT format('GRANT SELECT, INSERT ON TABLE public.tenant_payments TO %I', :'system_user')
+SELECT format('GRANT SELECT ON TABLE public.tenant_payments TO %I', :'system_user')
   WHERE to_regclass('public.tenant_payments') IS NOT NULL \gexec
-SELECT format('GRANT SELECT, INSERT ON TABLE public.audit_logs TO %I', :'system_user')
-  WHERE to_regclass('public.audit_logs') IS NOT NULL \gexec
 SELECT format('REVOKE UPDATE, DELETE ON TABLE public.audit_logs FROM %I', :'app_user')
   WHERE to_regclass('public.audit_logs') IS NOT NULL \gexec
 SELECT format('REVOKE UPDATE, DELETE ON TABLE public.audit_logs FROM %I', :'system_user')
@@ -233,6 +240,36 @@ SELECT 'REVOKE ALL ON FUNCTION public.waba_has_other_connected_whatsapp_account(
   WHERE to_regprocedure('public.waba_has_other_connected_whatsapp_account(text, uuid)') IS NOT NULL \gexec
 SELECT format('GRANT EXECUTE ON FUNCTION public.waba_has_other_connected_whatsapp_account(text, uuid) TO %I', :'app_user')
   WHERE to_regprocedure('public.waba_has_other_connected_whatsapp_account(text, uuid)') IS NOT NULL \gexec
+SELECT format('ALTER FUNCTION public.system_list_tenants() OWNER TO %I', :'system_user')
+  WHERE to_regprocedure('public.system_list_tenants()') IS NOT NULL \gexec
+SELECT 'REVOKE ALL ON FUNCTION public.system_list_tenants() FROM PUBLIC'
+  WHERE to_regprocedure('public.system_list_tenants()') IS NOT NULL \gexec
+SELECT format('GRANT EXECUTE ON FUNCTION public.system_list_tenants() TO %I', :'app_user')
+  WHERE to_regprocedure('public.system_list_tenants()') IS NOT NULL \gexec
+SELECT format('ALTER FUNCTION public.system_list_tenant_billing() OWNER TO %I', :'system_user')
+  WHERE to_regprocedure('public.system_list_tenant_billing()') IS NOT NULL \gexec
+SELECT 'REVOKE ALL ON FUNCTION public.system_list_tenant_billing() FROM PUBLIC'
+  WHERE to_regprocedure('public.system_list_tenant_billing()') IS NOT NULL \gexec
+SELECT format('GRANT EXECUTE ON FUNCTION public.system_list_tenant_billing() TO %I', :'app_user')
+  WHERE to_regprocedure('public.system_list_tenant_billing()') IS NOT NULL \gexec
+SELECT format('ALTER FUNCTION public.system_list_tenant_payments() OWNER TO %I', :'system_user')
+  WHERE to_regprocedure('public.system_list_tenant_payments()') IS NOT NULL \gexec
+SELECT 'REVOKE ALL ON FUNCTION public.system_list_tenant_payments() FROM PUBLIC'
+  WHERE to_regprocedure('public.system_list_tenant_payments()') IS NOT NULL \gexec
+SELECT format('GRANT EXECUTE ON FUNCTION public.system_list_tenant_payments() TO %I', :'app_user')
+  WHERE to_regprocedure('public.system_list_tenant_payments()') IS NOT NULL \gexec
+SELECT format('ALTER FUNCTION public.system_active_tenants_for_workers() OWNER TO %I', :'system_user')
+  WHERE to_regprocedure('public.system_active_tenants_for_workers()') IS NOT NULL \gexec
+SELECT 'REVOKE ALL ON FUNCTION public.system_active_tenants_for_workers() FROM PUBLIC'
+  WHERE to_regprocedure('public.system_active_tenants_for_workers()') IS NOT NULL \gexec
+SELECT format('GRANT EXECUTE ON FUNCTION public.system_active_tenants_for_workers() TO %I', :'app_user')
+  WHERE to_regprocedure('public.system_active_tenants_for_workers()') IS NOT NULL \gexec
+SELECT format('ALTER FUNCTION public.system_billing_due_tenant_ids() OWNER TO %I', :'system_user')
+  WHERE to_regprocedure('public.system_billing_due_tenant_ids()') IS NOT NULL \gexec
+SELECT 'REVOKE ALL ON FUNCTION public.system_billing_due_tenant_ids() FROM PUBLIC'
+  WHERE to_regprocedure('public.system_billing_due_tenant_ids()') IS NOT NULL \gexec
+SELECT format('GRANT EXECUTE ON FUNCTION public.system_billing_due_tenant_ids() TO %I', :'app_user')
+  WHERE to_regprocedure('public.system_billing_due_tenant_ids()') IS NOT NULL \gexec
 EOSQL
 }
 

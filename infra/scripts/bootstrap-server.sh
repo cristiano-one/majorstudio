@@ -89,7 +89,7 @@ log "Instalando pacotes básicos..."
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -y
 apt-get install -y --no-install-recommends \
-  adduser ca-certificates curl gnupg git openssl sudo ufw fail2ban unattended-upgrades \
+  adduser ca-certificates curl gnupg git openssl python3 sudo ufw fail2ban unattended-upgrades \
   rclone bzip2
 
 # ------------------------------------------------------------------------------
@@ -282,7 +282,6 @@ else
   log "Gerando $ENV_PATH com senhas alfanuméricas fortes..."
   PG_PASS="$(gen_alnum 48)"
   PG_APP_PASS="$(gen_alnum 48)"
-  PG_SYSTEM_PASS="$(gen_alnum 48)"
   REDIS_PASS="$(gen_alnum 48)"
   JWT_SECRET="$(gen_alnum 64)"
   APP_SECRET="$(gen_alnum 64)"
@@ -290,6 +289,7 @@ else
   WEBHOOK_SECRET="$(gen_alnum 48)"
   VERIFY_TOKEN="$(gen_alnum 32)"
   INTERNAL_TOKEN="$(gen_alnum 48)"
+  STEP_UP_SECRET="$(gen_alnum 64)"
   STORAGE_KEY="major_storage"
   STORAGE_SECRET="$(gen_alnum 48)"
   PG_USER="major"
@@ -318,12 +318,11 @@ POSTGRES_USER=$PG_USER
 POSTGRES_PASSWORD=$PG_PASS
 POSTGRES_APP_USER=$PG_APP_USER
 POSTGRES_APP_PASSWORD=$PG_APP_PASS
+# Role NOLOGIN + BYPASSRLS, sem senha/login: dona das funções SECURITY DEFINER
+# (migration 0057) usadas pelo console master/workers.
 POSTGRES_SYSTEM_USER=$PG_SYSTEM_USER
-POSTGRES_SYSTEM_PASSWORD=$PG_SYSTEM_PASS
-# Conexão runtime do FastAPI: usa role major_app (NOSUPERUSER + NOBYPASSRLS)
+# Conexão runtime única (API/worker/scheduler): usa role major_app (NOSUPERUSER + NOBYPASSRLS)
 DATABASE_URL=postgresql+asyncpg://$PG_APP_USER:$PG_APP_PASS@postgres:5432/$PG_DB
-# Console master/workers (role major_system, sem DDL, BYPASSRLS p/ cross-tenant)
-SYSTEM_DATABASE_URL=postgresql+asyncpg://$PG_SYSTEM_USER:$PG_SYSTEM_PASS@postgres:5432/$PG_DB
 # Conexão de migrations (Alembic DDL): usa owner major — NUNCA exposta ao runtime
 MIGRATION_DATABASE_URL=postgresql+asyncpg://$PG_USER:$PG_PASS@postgres:5432/$PG_DB
 
@@ -351,6 +350,11 @@ PUBLIC_SIGNUP_ENABLED=false
 # Console master /sistema: vazio por padrão (rota responde 503).
 # Preencha manualmente se quiser habilitar; o bootstrap não gera essa senha.
 SYSTEM_ADMIN_PASSWORD=
+# Segredo HMAC do step-up token do console master /sistema (obrigatório).
+# Gere o token no servidor para a ação/tenant:
+#   sudo -u major ./infra/scripts/system-step-up.sh <action> <tenant_uuid> [ttl_seconds]
+# Copie o token e cole no painel /sistema (expira em 60s por padrão, uso único).
+SYSTEM_STEP_UP_SECRET=$STEP_UP_SECRET
 
 # WhatsApp Embedded Signup / Tech Provider (Meta).
 # Preencha APP_ID/APP_SECRET/CONFIG_ID após criar o app na Meta.
@@ -402,7 +406,7 @@ EOF
 
   install -m 600 -o "$DEPLOY_USER" -g "$DEPLOY_USER" "$ENV_TMP" "$ENV_PATH"
   rm -f "$ENV_TMP"
-  unset PG_PASS PG_APP_PASS PG_SYSTEM_PASS REDIS_PASS JWT_SECRET APP_SECRET ENC_KEY WEBHOOK_SECRET VERIFY_TOKEN INTERNAL_TOKEN STORAGE_KEY STORAGE_SECRET
+  unset PG_PASS PG_APP_PASS REDIS_PASS JWT_SECRET APP_SECRET ENC_KEY WEBHOOK_SECRET VERIFY_TOKEN INTERNAL_TOKEN STEP_UP_SECRET STORAGE_KEY STORAGE_SECRET
   log "Segredos gravados em $ENV_PATH (chmod 600). Valores não exibidos."
 fi
 
@@ -458,6 +462,19 @@ cat <<EOF
       WHATSAPP_APP_ID/WHATSAPP_APP_SECRET/WHATSAPP_CONFIG_ID
       SYSTEM_ADMIN_PASSWORD (opcional; necessário p/ console master /sistema)
       STORAGE_* aponta para o SeaweedFS interno (bucket major-private criado no startup)
+
+     Console master /sistema (step-up):
+      O bootstrap já gerou SYSTEM_STEP_UP_SECRET no .env (chmod 600; nunca
+      logue nem comite). Para cada mutação sensível, gere um token curto
+      (padrão 60s, uso único) vinculado à ação e ao tenant e cole no painel
+      /sistema:
+        sudo -u $DEPLOY_USER $DEPLOY_PATH/infra/scripts/system-step-up.sh <action> <tenant_uuid> [ttl_seconds]
+      Ações: tenant.profile, tenant.billing, tenant.payment, tenant.block,
+      tenant.unblock, tenant.cancel, tenant.reactivate.
+      Em ambientes existentes sem SYSTEM_STEP_UP_SECRET, adicione a variável
+      com 64 chars alfanuméricos fortes ao .env e recrie a API; aplique a
+      migration 0057 pelo serviço one-off `migrate` (funções SECURITY DEFINER
+      com owner major_system NOLOGIN/BYPASSRLS).
 
  3. GHCR (se os pacotes forem privados):
       crie um PAT com read:packages e salve em $DEPLOY_PATH/.ghcr-token

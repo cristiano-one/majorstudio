@@ -11,6 +11,8 @@ from app.modules.tenants.presets import (
     get_business_profile_preset,
 )
 
+from tests.integration.system_step_up_helpers import system_step_up_header
+
 pytestmark = [pytest.mark.security, pytest.mark.integration]
 
 TENANTS = "/api/v1/tenants"
@@ -306,15 +308,9 @@ async def test_owner_cannot_change_own_business_profile(
 async def test_system_profile_change_updates_me_without_overwriting_settings(
     auth_client,
     tenant_users,
-    database_urls,
     monkeypatch,
 ) -> None:
     monkeypatch.setattr(settings, "system_admin_password", "master-test-123")
-    monkeypatch.setattr(
-        settings,
-        "migration_database_url",
-        database_urls["owner"],
-    )
     owner = tenant_users.users[UserRole.OWNER]
     token = await _tenant_login(auth_client, owner)
     headers = _auth(token)
@@ -345,7 +341,13 @@ async def test_system_profile_change_updates_me_without_overwriting_settings(
 
     changed = await auth_client.patch(
         f"{SYSTEM_TENANTS}/{tenant_users.tenant_id}/profile",
-        headers=system_headers,
+        headers={
+            **system_headers,
+            **system_step_up_header(
+                "tenant.profile",
+                tenant_users.tenant_id,
+            ),
+        },
         json={"business_profile": "SALON"},
     )
     assert changed.status_code == 200, changed.text

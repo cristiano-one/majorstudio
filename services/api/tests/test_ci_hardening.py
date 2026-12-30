@@ -14,9 +14,13 @@ pytestmark = pytest.mark.security
 REPO_ROOT = Path(__file__).resolve().parents[3]
 PIPELINE = REPO_ROOT / ".github" / "workflows" / "pipeline.yml"
 COMPOSE = REPO_ROOT / "infra" / "compose" / "docker-compose.prod.yml"
+DEV_COMPOSE = REPO_ROOT / "infra" / "compose" / "docker-compose.dev.yml"
 ENV_EXAMPLE = REPO_ROOT / "infra" / ".env.prod.example"
+DEV_ENV_EXAMPLE = REPO_ROOT / ".env.example"
 BOOTSTRAP = REPO_ROOT / "infra" / "scripts" / "bootstrap-server.sh"
 DEPLOY = REPO_ROOT / "infra" / "scripts" / "deploy.sh"
+STEP_UP_CLI = REPO_ROOT / "infra" / "scripts" / "system-step-up.sh"
+HARDENING_DOC = REPO_ROOT / "docs" / "plan" / "hardening-producao.md"
 
 
 def _preflight_script() -> str:
@@ -301,9 +305,14 @@ def test_prod_compose_has_no_insecure_defaults_and_isolates_owner_credentials() 
     assert "POSTGRES_APP_PASSWORD: ${POSTGRES_PASSWORD}" not in raw
     postgres_env = services["postgres"]["environment"]
     assert "POSTGRES_APP_PASSWORD" in postgres_env
-    assert "POSTGRES_SYSTEM_PASSWORD" in postgres_env
+    assert "POSTGRES_SYSTEM_PASSWORD" not in postgres_env
+    assert "POSTGRES_SYSTEM_PASSWORD" not in raw
+    assert "SYSTEM_DATABASE_URL" not in raw
 
-    # Runtime (api/worker/scheduler) não recebe owner/DDL nem senhas do banco.
+    # Runtime (api/worker/scheduler) recebe apenas DATABASE_URL (major_app);
+    # nunca owner/DDL, SYSTEM_DATABASE_URL ou credenciais do banco.
+    api_env_anchor = data["x-api-env"]
+    assert "SYSTEM_STEP_UP_SECRET" not in api_env_anchor
     for name in ("api", "worker", "scheduler"):
         env = services[name]["environment"]
         for forbidden in (
@@ -311,16 +320,27 @@ def test_prod_compose_has_no_insecure_defaults_and_isolates_owner_credentials() 
             "POSTGRES_PASSWORD",
             "POSTGRES_APP_PASSWORD",
             "POSTGRES_SYSTEM_PASSWORD",
+            "MIGRATION_DATABASE_URL",
+            "SYSTEM_DATABASE_URL",
         ):
             assert forbidden not in env, (name, forbidden)
-        assert "SYSTEM_DATABASE_URL" in env
-        assert "MIGRATION_DATABASE_URL" not in env
-        assert "${SYSTEM_DATABASE_URL:?" in str(env["SYSTEM_DATABASE_URL"])
+        assert "${DATABASE_URL:?" in str(env["DATABASE_URL"])
         assert str(env["PAYMENT_PROVIDER"]).startswith("${PAYMENT_PROVIDER:?")
+        if name == "api":
+            assert "${SYSTEM_STEP_UP_SECRET:?" in str(env["SYSTEM_STEP_UP_SECRET"])
+        else:
+            assert "SYSTEM_STEP_UP_SECRET" not in env, name
 
     migrate_env = services["migrate"]["environment"]
     assert "migrations" in services["migrate"]["profiles"]
     assert "${MIGRATION_DATABASE_URL:?" in str(migrate_env["MIGRATION_DATABASE_URL"])
+    assert "${POSTGRES_APP_USER:-major_app}" in str(
+        migrate_env["POSTGRES_APP_USER"]
+    )
+    assert "${POSTGRES_SYSTEM_USER:-major_system}" in str(
+        migrate_env["POSTGRES_SYSTEM_USER"]
+    )
+    assert "SYSTEM_STEP_UP_SECRET" not in migrate_env
 
     # Traefik: limite de body no edge + rota de upload com teto maior.
     api_labels = services["api"]["labels"]
@@ -340,14 +360,31 @@ def test_prod_compose_has_no_insecure_defaults_and_isolates_owner_credentials() 
     assert default_limit < upload_limit <= 12 * 1024 * 1024
 
 
-def test_init_script_requires_distinct_app_and_system_roles() -> None:
+def test_dev_compose_runtime_uses_only_app_database_url() -> None:
+    raw = DEV_COMPOSE.read_text(encoding="utf-8")
+    data = yaml.safe_load(raw)
+    services = data["services"]
+    assert "POSTGRES_SYSTEM_PASSWORD" not in raw
+    assert "SYSTEM_DATABASE_URL" not in raw
+    postgres_env = services["postgres"]["environment"]
+    assert "POSTGRES_SYSTEM_PASSWORD" not in postgres_env
+    for name in ("worker", "scheduler"):
+        env = services[name]["environment"]
+        assert "MIGRATION_DATABASE_URL" not in env, name
+        assert "SYSTEM_DATABASE_URL" not in env, name
+        assert "SYSTEM_STEP_UP_SECRET" not in env, name
+        assert "${POSTGRES_APP_USER:-major_app}" in str(env["DATABASE_URL"])
+
+
+def test_init_script_requires_distinct_app_role_and_nologin_system_role() -> None:
     text = (REPO_ROOT / "infra" / "postgres" / "init" / "01-init-rls-roles.sh").read_text()
     assert "POSTGRES_APP_PASSWORD:-${POSTGRES_PASSWORD" not in text
     assert 'APP_PASSWORD="${POSTGRES_APP_PASSWORD:-}"' in text
     assert 'APP_PASSWORD" = "$POSTGRES_PASSWORD' in text
-    assert "POSTGRES_SYSTEM_PASSWORD" in text
+    assert "POSTGRES_SYSTEM_PASSWORD" not in text
     assert "BYPASSRLS" in text
     assert "NOBYPASSRLS" in text
+    assert "NOLOGIN" in text
 
 
 def test_bootstrap_verifies_downloads_uses_private_tmp_and_no_mock_default() -> None:
@@ -359,14 +396,56 @@ def test_bootstrap_verifies_downloads_uses_private_tmp_and_no_mock_default() -> 
     assert "9DC858229FC7DD38854AE2D88D81803C0EBFCD88" in text
     assert "gpg --show-keys" in text
     assert "PAYMENT_PROVIDER=mock" not in text
-    assert "SYSTEM_DATABASE_URL=" in text
-    assert "POSTGRES_SYSTEM_PASSWORD" in text
+    assert "SYSTEM_DATABASE_URL" not in text
+    assert "POSTGRES_SYSTEM_PASSWORD" not in text
+    assert "PG_SYSTEM_PASS" not in text
+    assert 'STEP_UP_SECRET="$(gen_alnum 64)"' in text
+    assert "SYSTEM_STEP_UP_SECRET=$STEP_UP_SECRET" in text
+    assert "python3" in text
+    assert "system-step-up.sh" in text
+    assert "0057" in text
 
 
 def test_env_prod_example_has_distinct_placeholders_and_required_payment() -> None:
     text = ENV_EXAMPLE.read_text(encoding="utf-8")
     assert "POSTGRES_APP_PASSWORD=CHANGE_ME_APP" in text
-    assert "POSTGRES_SYSTEM_PASSWORD=CHANGE_ME_SYSTEM" in text
-    assert "SYSTEM_DATABASE_URL=" in text
+    assert "POSTGRES_SYSTEM_PASSWORD" not in text
+    assert "SYSTEM_DATABASE_URL" not in text
+    assert "POSTGRES_SYSTEM_USER=major_system" in text
+    assert "SYSTEM_STEP_UP_SECRET=CHANGE_ME_STEP_UP" in text
     assert "PAYMENT_PROVIDER=mock" not in text
     assert "PAYMENT_PROVIDER=CHANGE_ME" in text
+
+
+def test_dev_env_example_has_strong_step_up_secret_and_no_system_login() -> None:
+    text = DEV_ENV_EXAMPLE.read_text(encoding="utf-8")
+    assert "POSTGRES_SYSTEM_PASSWORD" not in text
+    assert "SYSTEM_DATABASE_URL" not in text
+    match = re.search(r"^SYSTEM_STEP_UP_SECRET=(\S+)$", text, re.MULTILINE)
+    assert match is not None
+    assert len(match.group(1)) >= 32
+
+
+def test_system_step_up_cli_docs_and_migration_0057() -> None:
+    assert STEP_UP_CLI.is_file(), "infra/scripts/system-step-up.sh ausente"
+    assert os.access(STEP_UP_CLI, os.X_OK), "system-step-up.sh deve ser executável"
+    cli_text = STEP_UP_CLI.read_text(encoding="utf-8")
+    assert "SYSTEM_STEP_UP_SECRET" in cli_text
+    assert "python3" in cli_text
+
+    hardening = HARDENING_DOC.read_text(encoding="utf-8")
+    for required in (
+        "SYSTEM_STEP_UP_SECRET",
+        "X-System-Step-Up-Token",
+        "system-step-up.sh",
+        "0057",
+        "NOLOGIN",
+        "60",
+    ):
+        assert required in hardening, required
+
+    migrations = sorted(
+        (REPO_ROOT / "services" / "api" / "migrations" / "versions").glob("0057_*.py")
+    )
+    assert migrations, "migration 0057 ausente"
+    assert "SECURITY DEFINER" in migrations[0].read_text(encoding="utf-8").upper()
