@@ -44,6 +44,9 @@ RLS_TABLES = {
     "commission_rules",
     "tenant_billing",
     "tenant_payments",
+    "tenant_payment_accounts",
+    "payment_preapprovals",
+    "platform_payment_charges",
 }
 
 

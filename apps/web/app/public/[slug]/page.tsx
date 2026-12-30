@@ -25,6 +25,8 @@ import {
   getPublicAvailability,
   getPublicBenefits,
   getPublicContext,
+  getPublicPayment,
+  getPublicPaymentOptions,
   reschedulePublicOwnAppointment,
   type PublicAppointment,
   type PublicBenefits,
@@ -77,6 +79,7 @@ export default function PublicBookingPage() {
   const tRef = useRef(t);
   const [token, setToken] = useState<string | null>(null);
   const [context, setContext] = useState<PublicContext | null>(null);
+  const [recurringEnabled, setRecurringEnabled] = useState(false);
   const [appointments, setAppointments] = useState<PublicSelfAppointment[]>([]);
   const [benefits, setBenefits] = useState<PublicBenefits | null>(null);
   const [appointmentActionId, setAppointmentActionId] = useState<string | null>(
@@ -97,6 +100,7 @@ export default function PublicBookingPage() {
   const [slots, setSlots] = useState<string[]>([]);
   const [selectedSlot, setSelectedSlot] = useState("");
   const [fullName, setFullName] = useState("");
+  const [email, setEmail] = useState("");
   const [consent, setConsent] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadingSlots, setLoadingSlots] = useState(false);
@@ -140,13 +144,15 @@ export default function PublicBookingPage() {
       getPublicContext(slug, magic),
       getPublicAppointments(slug, magic),
       getPublicBenefits(slug, magic),
+      getPublicPaymentOptions(slug, magic),
     ])
-      .then(([data, appointmentData, benefitsData]) => {
+      .then(([data, appointmentData, benefitsData, paymentOptions]) => {
         if (!active) return;
         setContext(data);
         setLocale(normalizeLocale(data.locale));
         setAppointments(appointmentData);
         setBenefits(benefitsData);
+        setRecurringEnabled(paymentOptions.recurring_payments_enabled);
         setFullName(data.client_name ?? "");
         if (data.services.length > 0) {
           setServiceId(data.services[0].id);
@@ -498,7 +504,10 @@ export default function PublicBookingPage() {
     }
   }
 
-  async function handleSubscribe(plan: PublicPlan) {
+  async function handleSubscribe(
+    plan: PublicPlan,
+    paymentMode: "pix" | "recurring" = "pix",
+  ) {
     setError(null);
     setNotice(null);
     if (!slug || !token) return;
@@ -513,7 +522,13 @@ export default function PublicBookingPage() {
         token,
         plan_id: plan.id,
         full_name: fullName.trim(),
+        payment_mode: paymentMode,
+        email: email.trim() || undefined,
       });
+      if (subscription.checkout_url) {
+        window.location.href = subscription.checkout_url;
+        return;
+      }
       if (subscription.payment) {
         openPayment({
           payment: subscription.payment,
@@ -540,6 +555,67 @@ export default function PublicBookingPage() {
       setSubscribingPlanId(null);
     }
   }
+
+  useEffect(() => {
+    if (
+      !pendingPayment ||
+      pendingPayment.payment.provider === "mock" ||
+      pendingPayment.payment.status !== "PENDING" ||
+      !slug ||
+      !token
+    ) {
+      return;
+    }
+    let cancelled = false;
+    const paymentId = pendingPayment.payment.id;
+    const { kind, appointment, plan } = pendingPayment;
+    const poll = async () => {
+      try {
+        const result = await getPublicPayment(slug, token, paymentId);
+        if (cancelled) return;
+        if (result.status === "PAID") {
+          if (kind === "appointment" && appointment) {
+            setConfirmation({
+              ...appointment,
+              status: result.appointment_status ?? appointment.status,
+              payment: result,
+            });
+            setPendingPayment(null);
+            return;
+          }
+          setPendingPayment(null);
+          setNotice(t("public.planActivated", { plan: plan?.name ?? "" }));
+          try {
+            const [nextAppointments, nextBenefits] = await Promise.all([
+              getPublicAppointments(slug, token),
+              getPublicBenefits(slug, token),
+            ]);
+            if (!cancelled) {
+              setAppointments(nextAppointments);
+              setBenefits(nextBenefits);
+            }
+          } catch {
+            // Mantém os dados atuais; o próximo carregamento atualiza.
+          }
+        } else if (
+          result.status === "EXPIRED" ||
+          result.status === "CANCELLED"
+        ) {
+          setPendingPayment(null);
+          setError(t("public.paymentExpired"));
+        }
+      } catch {
+        // Erro transitório de polling; tenta no próximo ciclo.
+      }
+    };
+    const timer = window.setInterval(() => {
+      void poll();
+    }, 4000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [pendingPayment, slug, t, token]);
 
   async function handlePaymentConfirm() {
     if (!pendingPayment || !slug || !token) return;
@@ -740,14 +816,18 @@ export default function PublicBookingPage() {
             })}
           </p>
 
-          <button
-            className="button"
-            type="button"
-            onClick={handlePaymentConfirm}
-            disabled={paymentBusy}
-          >
-            {paymentBusy ? t("public.confirming") : t("public.simulatePix")}
-          </button>
+          {pendingPayment.payment.provider === "mock" ? (
+            <button
+              className="button"
+              type="button"
+              onClick={handlePaymentConfirm}
+              disabled={paymentBusy}
+            >
+              {paymentBusy ? t("public.confirming") : t("public.simulatePix")}
+            </button>
+          ) : (
+            <p className="public-note">{t("public.mpWaiting")}</p>
+          )}
           <button
             className="button button-ghost"
             type="button"
@@ -1236,6 +1316,22 @@ export default function PublicBookingPage() {
                   required
                 />
               </div>
+              {recurringEnabled ? (
+                <div className="field">
+                  <label htmlFor="public-email">
+                    {t("public.emailLabel")}
+                  </label>
+                  <input
+                    id="public-email"
+                    type="email"
+                    value={email}
+                    onChange={(event) => setEmail(event.target.value)}
+                    placeholder={t("public.emailPlaceholder")}
+                    maxLength={255}
+                    autoComplete="email"
+                  />
+                </div>
+              ) : null}
             </section>
 
             {context.plans.length > 0 ||
@@ -1294,16 +1390,32 @@ export default function PublicBookingPage() {
                             ))}
                           </ul>
                         </div>
-                        <button
-                          className="button button-ghost button-small"
-                          type="button"
-                          onClick={() => handleSubscribe(plan)}
-                          disabled={subscribingPlanId !== null}
-                        >
-                          {subscribingPlanId === plan.id
-                            ? t("public.subscribing")
-                            : t("public.subscribe")}
-                        </button>
+                        <div className="public-plan-actions">
+                          <button
+                            className="button button-ghost button-small"
+                            type="button"
+                            onClick={() => void handleSubscribe(plan, "pix")}
+                            disabled={subscribingPlanId !== null}
+                          >
+                            {subscribingPlanId === plan.id
+                              ? t("public.subscribing")
+                              : t("public.subscribe")}
+                          </button>
+                          {recurringEnabled ? (
+                            <button
+                              className="button button-small"
+                              type="button"
+                              onClick={() =>
+                                void handleSubscribe(plan, "recurring")
+                              }
+                              disabled={subscribingPlanId !== null}
+                            >
+                              {subscribingPlanId === plan.id
+                                ? t("public.subscribing")
+                                : t("public.subscribeRecurring")}
+                            </button>
+                          ) : null}
+                        </div>
                       </article>
                     ))}
                   </div>

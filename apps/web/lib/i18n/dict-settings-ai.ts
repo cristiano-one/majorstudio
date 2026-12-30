@@ -458,6 +458,10 @@ export const ptBR: Record<string, string> = {
   "public.rescheduleSuccess": "Agendamento reagendado.",
   "public.rescheduleError": "Não foi possível reagendar o agendamento.",
   "public.nameBeforePlan": "Informe seu nome antes de assinar o plano.",
+  "public.subscribeRecurring": "Cartão ou Pix automático",
+  "public.emailLabel": "E-mail para a assinatura",
+  "public.emailPlaceholder": "voce@email.com",
+  "public.mpWaiting": "Aguardando a confirmação do Mercado Pago…",
   "public.planActivated": "Plano {plan} ativado!",
   "public.planActivatedGeneric": "Plano ativado!",
   "public.planError":
@@ -941,6 +945,10 @@ export const enUS: Record<string, string> = {
   "public.rescheduleSuccess": "Appointment rescheduled.",
   "public.rescheduleError": "Could not reschedule the appointment.",
   "public.nameBeforePlan": "Enter your name before subscribing to the plan.",
+  "public.subscribeRecurring": "Card or automatic Pix",
+  "public.emailLabel": "Email for the subscription",
+  "public.emailPlaceholder": "you@email.com",
+  "public.mpWaiting": "Waiting for Mercado Pago confirmation…",
   "public.planActivated": "Plan {plan} activated!",
   "public.planActivatedGeneric": "Plan activated!",
   "public.planError":
@@ -1425,6 +1433,10 @@ export const esES: Record<string, string> = {
   "public.rescheduleSuccess": "Cita reprogramada.",
   "public.rescheduleError": "No se pudo reprogramar la cita.",
   "public.nameBeforePlan": "Ingrese su nombre antes de suscribirse al plan.",
+  "public.subscribeRecurring": "Tarjeta o Pix automático",
+  "public.emailLabel": "Correo para la suscripción",
+  "public.emailPlaceholder": "usted@email.com",
+  "public.mpWaiting": "Esperando la confirmación de Mercado Pago…",
   "public.planActivated": "¡Plan {plan} activado!",
   "public.planActivatedGeneric": "¡Plan activado!",
   "public.planError":

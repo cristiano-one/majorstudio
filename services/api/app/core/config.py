@@ -73,6 +73,17 @@ class Settings(BaseSettings):
     payment_merchant_name: str = "MAJOR STUDIO"
     payment_merchant_city: str = "SAO PAULO"
     payment_subscription_ttl_minutes: int = 30
+    # Mercado Pago: credenciais da aplicação (OAuth das clínicas e webhooks)
+    # e token da conta do provedor (cobrança recorrente das mensalidades SaaS).
+    mercado_pago_api_base_url: str = "https://api.mercadopago.com"
+    mercado_pago_auth_base_url: str = "https://auth.mercadopago.com.br/authorization"
+    mercado_pago_client_id: str = ""
+    mercado_pago_client_secret: str = ""
+    mercado_pago_webhook_secret: str = ""
+    mercado_pago_platform_access_token: str = ""
+    mercado_pago_redirect_uri: str = ""
+    mercado_pago_timeout_seconds: float = 15.0
+    mercado_pago_token_refresh_margin_seconds: int = 300
     # Feature flag do WhatsApp Tech Provider / Embedded Signup. Quando "false",
     # a aba de conexão Meta some do painel (usar até a aprovação da Meta).
     whatsapp_enabled: bool = True
@@ -261,6 +272,18 @@ class Settings(BaseSettings):
                 invalid.append("STORAGE_SECRET_ACCESS_KEY")
         if self.payment_provider.strip().lower() in {"", "mock"}:
             invalid.append("PAYMENT_PROVIDER")
+        if self.payment_provider.strip().lower() == "mercadopago":
+            for name, value in (
+                ("MERCADO_PAGO_CLIENT_ID", self.mercado_pago_client_id),
+                ("MERCADO_PAGO_CLIENT_SECRET", self.mercado_pago_client_secret),
+                ("MERCADO_PAGO_WEBHOOK_SECRET", self.mercado_pago_webhook_secret),
+                (
+                    "MERCADO_PAGO_PLATFORM_ACCESS_TOKEN",
+                    self.mercado_pago_platform_access_token,
+                ),
+            ):
+                if _insecure_credential(value, default=""):
+                    invalid.append(name)
         if invalid:
             raise ValueError(
                 "Configuração insegura em produção; defina valores fortes para: "

@@ -83,6 +83,7 @@ class PaymentIntent(Base):
         default="mock",
         server_default=text("'mock'"),
     )
+    external_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     pix_payload: Mapped[str] = mapped_column(Text, nullable=False)
     expires_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

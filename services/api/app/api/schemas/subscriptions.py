@@ -2,9 +2,10 @@
 
 from datetime import datetime
 from decimal import Decimal
+from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, EmailStr, Field
 
 from app.api.schemas.payments import PublicPaymentResponse
 from app.models import BillingCycle, ClientSubscriptionStatus
@@ -74,6 +75,7 @@ class PublicSubscriptionResponse(BaseModel):
     current_period_end: datetime
     quotas: list[SubscriptionQuotaResponse]
     payment: PublicPaymentResponse | None = None
+    checkout_url: str | None = None
 
 
 class PublicSubscriptionCreateRequest(BaseModel):
@@ -81,3 +83,5 @@ class PublicSubscriptionCreateRequest(BaseModel):
 
     plan_id: UUID
     full_name: str | None = Field(default=None, min_length=2, max_length=255)
+    payment_mode: Literal["pix", "recurring"] = "pix"
+    email: EmailStr | None = None

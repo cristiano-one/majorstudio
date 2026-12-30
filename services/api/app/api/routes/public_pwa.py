@@ -34,6 +34,7 @@ from app.modules.agenda.service import (
     InvalidAppointmentError,
     SlotUnavailableError,
 )
+from app.modules.payments.providers import PaymentProviderError
 from app.modules.public_pwa.service import (
     PublicChatClosedError,
     PublicChatSessionError,
@@ -63,6 +64,7 @@ _PUBLIC_PWA_ERRORS = (
     SlotUnavailableError,
     PublicBookingError,
     InvalidAppointmentError,
+    PaymentProviderError,
 )
 
 
@@ -102,6 +104,11 @@ def _map_error(exc: Exception) -> HTTPException:
         return HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Horário indisponível",
+        )
+    if isinstance(exc, PaymentProviderError):
+        return HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Não foi possível gerar a cobrança Pix no momento.",
         )
     if isinstance(exc, (PublicBookingError, InvalidAppointmentError)):
         return HTTPException(

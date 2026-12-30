@@ -33,6 +33,7 @@ from app.core.config import settings
 from app.core.rate_limit import enforce_rate_limit
 from app.core.redis import tenant_key
 from app.db.rls import set_tenant_context
+from app.integrations.mercadopago import MercadoPagoError
 from app.models import (
     AiConversation,
     AiMessage,
@@ -89,12 +90,14 @@ from app.modules.ai.service import (
 )
 from app.modules.ai.whatsapp_agent import run_whatsapp_agent
 from app.modules.billing.access import is_tenant_access_blocked
+from app.modules.payments.providers import PaymentProviderError
 from app.modules.payments.service import (
     confirm_payment,
     expire_payment,
     get_payment,
     get_payment_for_appointment,
     payment_response,
+    sync_payment_with_provider,
 )
 from app.modules.tenants.settings import (
     DEFAULT_LOCALE,
@@ -573,6 +576,23 @@ async def get_guest_booking(
         appointment_id=appointment_id,
         client_id=client_id,
     )
+    payment = await get_payment_for_appointment(session, appointment.id)
+    if payment is not None and payment.provider == "mercadopago":
+        try:
+            if await sync_payment_with_provider(session, payment):
+                await session.commit()
+                await set_tenant_context(session, tenant_id)
+                appointment = await _load_guest_appointment(
+                    session,
+                    tenant_id=tenant_id,
+                    appointment_id=appointment_id,
+                    client_id=client_id,
+                )
+        except (MercadoPagoError, PaymentProviderError):
+            logger.warning(
+                "Falha ao sincronizar pagamento Mercado Pago guest tenant_id=%s",
+                tenant_id,
+            )
     return await _guest_booking_response(
         session,
         tenant=tenant,

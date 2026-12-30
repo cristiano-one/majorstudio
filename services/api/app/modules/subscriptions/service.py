@@ -433,6 +433,7 @@ async def public_subscription_response(
     session: AsyncSession,
     subscription: ClientSubscription,
     payment: PublicPaymentResponse | None = None,
+    checkout_url: str | None = None,
 ) -> PublicSubscriptionResponse:
     return PublicSubscriptionResponse(
         status=subscription.status,
@@ -442,4 +443,5 @@ async def public_subscription_response(
         current_period_end=subscription.current_period_end,
         quotas=await subscription_quotas(session, subscription),
         payment=payment,
+        checkout_url=checkout_url,
     )

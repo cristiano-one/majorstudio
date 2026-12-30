@@ -17,6 +17,7 @@ from app.api.routes.commissions import router as commissions_router
 from app.api.routes.finance import router as finance_router
 from app.api.routes.health import router as health_router
 from app.api.routes.inventory import router as inventory_router
+from app.api.routes.mercadopago import router as mercadopago_router
 from app.api.routes.payments import router as payments_router
 from app.api.routes.payroll import router as payroll_router
 from app.api.routes.public_booking import router as public_booking_router
@@ -26,6 +27,9 @@ from app.api.routes.storage import router as storage_router
 from app.api.routes.subscriptions import router as subscriptions_router
 from app.api.routes.system import router as system_router
 from app.api.routes.system_billing import router as system_billing_router
+from app.api.routes.system_mercadopago import (
+    router as system_mercadopago_router,
+)
 from app.api.routes.tenants import router as tenants_router
 from app.api.routes.users import router as users_router
 from app.api.routes.whatsapp import router as whatsapp_router
@@ -207,10 +211,15 @@ def create_app() -> FastAPI:
         system_billing_router,
         prefix=settings.api_v1_prefix,
     )
+    application.include_router(
+        system_mercadopago_router,
+        prefix=settings.api_v1_prefix,
+    )
     application.include_router(users_router, prefix=settings.api_v1_prefix)
     application.include_router(catalog_router, prefix=settings.api_v1_prefix)
     application.include_router(clients_router, prefix=settings.api_v1_prefix)
     application.include_router(commissions_router, prefix=settings.api_v1_prefix)
+    application.include_router(mercadopago_router, prefix=settings.api_v1_prefix)
     application.include_router(payments_router, prefix=settings.api_v1_prefix)
     application.include_router(storage_router, prefix=settings.api_v1_prefix)
     application.include_router(finance_router, prefix=settings.api_v1_prefix)
