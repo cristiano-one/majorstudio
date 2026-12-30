@@ -821,6 +821,7 @@ export type PublicPayment = {
   id: string;
   amount: string;
   status: "PENDING" | "PAID" | "EXPIRED" | "CANCELLED";
+  provider: string;
   pix_copy_paste: string;
   qr_code_data_uri: string;
   expires_at: string;
@@ -839,6 +840,7 @@ export type PublicSubscription = {
   current_period_end: string;
   quotas: PublicQuota[];
   payment: PublicPayment | null;
+  checkout_url: string | null;
 };
 
 export type PublicContext = {
@@ -851,6 +853,10 @@ export type PublicContext = {
   professionals: PublicProfessional[];
   plans: PublicPlan[];
   subscription: PublicSubscription | null;
+};
+
+export type PublicPaymentOptions = {
+  recurring_payments_enabled: boolean;
 };
 
 export type PublicAppointment = {
@@ -2182,6 +2188,54 @@ export async function confirmAdminPayment(
   );
 }
 
+export type MercadoPagoConnection = {
+  connected: boolean;
+  status: "CONNECTED" | "DISCONNECTED" | "ERROR";
+  connection_type: "OAUTH" | "MANUAL" | null;
+  mp_user_id: string | null;
+  connected_at: string | null;
+  oauth_available: boolean;
+  webhook_url: string;
+};
+
+export async function getMercadoPagoConnection(): Promise<MercadoPagoConnection> {
+  return authenticatedRequest<MercadoPagoConnection>(
+    "/api/v1/payments/mercadopago/connection",
+  );
+}
+
+export async function getMercadoPagoOAuthUrl(): Promise<{
+  authorization_url: string;
+  expires_in: number;
+}> {
+  return authenticatedRequest<{ authorization_url: string; expires_in: number }>(
+    "/api/v1/payments/mercadopago/oauth/url",
+  );
+}
+
+export async function connectMercadoPagoToken(
+  accessToken: string,
+  webhookSecret?: string,
+): Promise<MercadoPagoConnection> {
+  return authenticatedRequest<MercadoPagoConnection>(
+    "/api/v1/payments/mercadopago/connect-token",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        access_token: accessToken,
+        webhook_secret: webhookSecret?.trim() || null,
+      }),
+    },
+  );
+}
+
+export async function disconnectMercadoPago(): Promise<MercadoPagoConnection> {
+  return authenticatedRequest<MercadoPagoConnection>(
+    "/api/v1/payments/mercadopago/connection",
+    { method: "DELETE" },
+  );
+}
+
 export type CreateInventoryItemInput = {
   name: string;
   sku?: string | null;
@@ -2808,17 +2862,26 @@ export async function createPublicAppointment(
 
 export async function createPublicSubscription(
   slug: string,
-  input: { token: string; plan_id: string; full_name?: string },
+  input: {
+    token: string;
+    plan_id: string;
+    full_name?: string;
+    payment_mode?: "pix" | "recurring";
+    email?: string;
+  },
 ): Promise<PublicSubscription> {
   const params = new URLSearchParams({ t: input.token });
+  const body: Record<string, unknown> = {
+    plan_id: input.plan_id,
+    full_name: input.full_name,
+  };
+  if (input.payment_mode) body.payment_mode = input.payment_mode;
+  if (input.email?.trim()) body.email = input.email.trim();
   return request<PublicSubscription>(
     `/api/v1/public/${encodeURIComponent(slug)}/subscriptions?${params.toString()}`,
     {
       method: "POST",
-      body: JSON.stringify({
-        plan_id: input.plan_id,
-        full_name: input.full_name,
-      }),
+      body: JSON.stringify(body),
     },
   );
 }
@@ -2853,6 +2916,16 @@ export async function getPublicAppointments(
   const params = new URLSearchParams({ t: token });
   return request<PublicSelfAppointment[]>(
     `/api/v1/public/${encodeURIComponent(slug)}/appointments?${params.toString()}`,
+  );
+}
+
+export async function getPublicPaymentOptions(
+  slug: string,
+  token: string,
+): Promise<PublicPaymentOptions> {
+  const params = new URLSearchParams({ t: token });
+  return request<PublicPaymentOptions>(
+    `/api/v1/public/${encodeURIComponent(slug)}/payment-options?${params.toString()}`,
   );
 }
 

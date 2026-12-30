@@ -184,6 +184,35 @@ export type SystemPaymentInput = {
   notes?: string | null;
 };
 
+export type SystemMercadoPagoStatus = {
+  configured: boolean;
+  oauth_configured: boolean;
+  pix_enabled: boolean;
+  preapproval_enabled: boolean;
+  webhook_url: string;
+};
+
+export type SystemMercadoPagoCharge = {
+  id: string;
+  tenant_id: string;
+  amount: string;
+  status: "PENDING" | "PAID" | "EXPIRED" | "CANCELLED" | "FAILED";
+  pix_copy_paste: string;
+  qr_code_data_uri: string;
+  expires_at: string;
+  paid_at: string | null;
+  created_at: string;
+};
+
+export type SystemMercadoPagoPreapproval = {
+  id: string;
+  status: "PENDING" | "AUTHORIZED" | "PAUSED" | "CANCELLED";
+  checkout_url: string | null;
+  amount: string;
+  payer_email: string | null;
+  created_at: string;
+};
+
 const TOKEN_KEY = "major-system-token";
 export const SYSTEM_UNAUTHORIZED_EVENT = "major:system-unauthorized";
 export const SYSTEM_STEP_UP_HEADER = "X-System-Step-Up-Token";
@@ -501,5 +530,59 @@ export async function reactivateSystemTenant(
         ? { access_override_until: accessOverrideUntil }
         : {},
     ),
+  );
+}
+
+function systemMercadoPagoTenantPath(
+  tenantId: string,
+  suffix = "",
+): string {
+  return `/api/v1/system/billing/tenants/${encodeURIComponent(tenantId)}/mercadopago${suffix}`;
+}
+
+export async function getSystemMercadoPagoStatus(): Promise<SystemMercadoPagoStatus> {
+  return systemRequest<SystemMercadoPagoStatus>(
+    "/api/v1/system/billing/mercadopago/status",
+  );
+}
+
+export async function createSystemMercadoPagoPix(
+  tenantId: string,
+  stepUpToken: string,
+  input: { amount?: string | null; description?: string | null } = {},
+): Promise<SystemMercadoPagoCharge> {
+  return systemRequest<SystemMercadoPagoCharge>(
+    systemMercadoPagoTenantPath(tenantId, "/pix"),
+    systemMutationInit(stepUpToken, "POST", {
+      amount: input.amount?.trim() || null,
+      description: input.description?.trim() || null,
+    }),
+  );
+}
+
+export async function getSystemMercadoPagoCharge(
+  tenantId: string,
+  chargeId: string,
+): Promise<SystemMercadoPagoCharge> {
+  return systemRequest<SystemMercadoPagoCharge>(
+    systemMercadoPagoTenantPath(
+      tenantId,
+      `/charges/${encodeURIComponent(chargeId)}`,
+    ),
+  );
+}
+
+export async function createSystemMercadoPagoPreapproval(
+  tenantId: string,
+  payerEmail: string,
+  stepUpToken: string,
+  amount?: string | null,
+): Promise<SystemMercadoPagoPreapproval> {
+  return systemRequest<SystemMercadoPagoPreapproval>(
+    systemMercadoPagoTenantPath(tenantId, "/preapproval"),
+    systemMutationInit(stepUpToken, "POST", {
+      payer_email: payerEmail.trim(),
+      amount: amount?.trim() || null,
+    }),
   );
 }

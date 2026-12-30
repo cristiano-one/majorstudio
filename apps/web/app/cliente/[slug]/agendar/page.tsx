@@ -24,6 +24,7 @@ import {
   confirmMockPublicGuestPayment,
   createPublicGuestAppointment,
   getPublicGuestAvailability,
+  getPublicGuestBooking,
   getPublicGuestContext,
   type PublicGuestAppointment,
   type PublicGuestBooking,
@@ -95,6 +96,44 @@ export default function ClinicGuestBookingPage() {
   useEffect(() => {
     tRef.current = t;
   }, [t]);
+
+  const guestPayment = booking?.payment ?? appointment?.payment;
+  const guestPaymentId = guestPayment?.id;
+  const guestPaymentProvider = guestPayment?.provider;
+  const guestPaymentStatus = guestPayment?.status;
+  const guestBookingToken = appointment?.booking_token;
+
+  useEffect(() => {
+    if (
+      !slug ||
+      !guestBookingToken ||
+      !guestPaymentId ||
+      guestPaymentProvider === "mock" ||
+      guestPaymentStatus !== "PENDING"
+    ) {
+      return;
+    }
+    let active = true;
+    const timer = window.setInterval(() => {
+      getPublicGuestBooking(slug, guestBookingToken)
+        .then((updated) => {
+          if (active) setBooking(updated);
+        })
+        .catch(() => {
+          // Erro transitório; tenta no próximo ciclo.
+        });
+    }, 4000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [
+    guestBookingToken,
+    guestPaymentId,
+    guestPaymentProvider,
+    guestPaymentStatus,
+    slug,
+  ]);
 
   useEffect(() => {
     if (!rawSlug || !slug) {
@@ -455,17 +494,23 @@ export default function ClinicGuestBookingPage() {
                   time: formatTime(payment.expires_at),
                 })}
               </p>
-              <button
-                className="button"
-                type="button"
-                onClick={() => void handleMockPayment()}
-                disabled={paymentBusy}
-              >
-                {paymentBusy
-                  ? t("public.confirming")
-                  : t("public.simulatePix")}
-              </button>
-              <p className="public-note">{t("public.demoNote")}</p>
+              {payment.provider === "mock" ? (
+                <>
+                  <button
+                    className="button"
+                    type="button"
+                    onClick={() => void handleMockPayment()}
+                    disabled={paymentBusy}
+                  >
+                    {paymentBusy
+                      ? t("public.confirming")
+                      : t("public.simulatePix")}
+                  </button>
+                  <p className="public-note">{t("public.demoNote")}</p>
+                </>
+              ) : (
+                <p className="public-note">{t("public.mpWaiting")}</p>
+              )}
             </section>
           ) : payment && payment.status === "PAID" ? (
             <p className="public-notice">{t("clinic.paymentPaid")}</p>

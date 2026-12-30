@@ -43,6 +43,16 @@ from app.models.inventory import (
     StockPaymentMethod,
 )
 from app.models.medical_record import MedicalRecord, MedicalRecordAttachment
+from app.models.mercadopago import (
+    MercadoPagoAccountStatus,
+    MercadoPagoConnectionType,
+    PaymentPreapproval,
+    PaymentPreapprovalScope,
+    PaymentPreapprovalStatus,
+    PlatformChargeStatus,
+    PlatformPaymentCharge,
+    TenantPaymentAccount,
+)
 from app.models.package import Package, PackageItem
 from app.models.payment import PaymentIntent, PaymentStatus
 from app.models.payroll import PayrollEntry, PayrollKind
@@ -118,13 +128,20 @@ __all__ = [
     "LgpdConsent",
     "MedicalRecord",
     "MedicalRecordAttachment",
+    "MercadoPagoAccountStatus",
+    "MercadoPagoConnectionType",
     "MessageDirection",
     "Package",
     "PackageItem",
     "PaymentIntent",
+    "PaymentPreapproval",
+    "PaymentPreapprovalScope",
+    "PaymentPreapprovalStatus",
     "PaymentStatus",
     "PayrollEntry",
     "PayrollKind",
+    "PlatformChargeStatus",
+    "PlatformPaymentCharge",
     "Sale",
     "SaleItem",
     "SaleItemCategory",
@@ -143,6 +160,7 @@ __all__ = [
     "TenantBilling",
     "TenantBillingStatus",
     "TenantPayment",
+    "TenantPaymentAccount",
     "TenantPaymentMethod",
     "TenantSettings",
     "TenantWhatsAppAccount",

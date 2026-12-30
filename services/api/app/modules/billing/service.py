@@ -205,6 +205,8 @@ async def record_tenant_payment(
     method: TenantPaymentMethod,
     reference: str | None = None,
     notes: str | None = None,
+    provider: str | None = None,
+    external_id: str | None = None,
 ) -> tuple[TenantPayment, TenantBilling]:
     """Registra o pagamento da mensalidade e libera o acesso do tenant."""
     normalized_amount = _normalize_money(
@@ -230,6 +232,25 @@ async def record_tenant_payment(
         raise BillingValidationError(
             "Data paga até não pode ser anterior à data do pagamento"
         )
+    normalized_provider = provider.strip() if provider else None
+    if normalized_provider == "":
+        normalized_provider = None
+    if normalized_provider is not None and len(normalized_provider) > 30:
+        raise BillingValidationError("Provedor deve ter no máximo 30 caracteres")
+    normalized_external_id = external_id.strip() if external_id else None
+    if normalized_external_id == "":
+        normalized_external_id = None
+    if normalized_external_id is not None and len(normalized_external_id) > 64:
+        raise BillingValidationError("ID externo deve ter no máximo 64 caracteres")
+    if normalized_provider and normalized_external_id:
+        duplicate = await session.scalar(
+            select(TenantPayment.id).where(
+                TenantPayment.provider == normalized_provider,
+                TenantPayment.external_id == normalized_external_id,
+            )
+        )
+        if duplicate is not None:
+            raise BillingValidationError("Pagamento já registrado")
 
     billing = await get_or_create_tenant_billing(session, tenant.id)
     previous_status = billing.status
@@ -252,6 +273,8 @@ async def record_tenant_payment(
         amount=normalized_amount,
         paid_at=paid_at,
         method=normalized_method.value,
+        provider=normalized_provider,
+        external_id=normalized_external_id,
         reference=normalized_reference,
         notes=normalized_notes,
         period_start=period_start,

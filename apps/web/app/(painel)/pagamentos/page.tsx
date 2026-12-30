@@ -1,15 +1,25 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useState,
+  type FormEvent,
+} from "react";
 
 import { useI18n } from "@/components/i18n-provider";
 import {
   ApiError,
   confirmAdminPayment,
+  connectMercadoPagoToken,
+  disconnectMercadoPago,
   getAdminPayments,
+  getMercadoPagoConnection,
+  getMercadoPagoOAuthUrl,
   getMe,
   type AdminPayment,
   type Me,
+  type MercadoPagoConnection,
 } from "@/lib/api";
 import { formatIsoDate, formatTime } from "@/lib/agenda";
 import { formatPrice } from "@/lib/public";
@@ -23,6 +33,14 @@ export default function PaymentsPage() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [mpConnection, setMpConnection] =
+    useState<MercadoPagoConnection | null>(null);
+  const [mpLoading, setMpLoading] = useState(false);
+  const [mpBusy, setMpBusy] = useState(false);
+  const [mpError, setMpError] = useState<string | null>(null);
+  const [mpNotice, setMpNotice] = useState<string | null>(null);
+  const [mpToken, setMpToken] = useState("");
+  const [mpWebhookSecret, setMpWebhookSecret] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -64,6 +82,93 @@ export default function PaymentsPage() {
     void load();
   }, [load, me]);
 
+  const isManager = me?.role === "OWNER" || me?.role === "ADMIN";
+  const isOwner = me?.role === "OWNER";
+
+  const loadMercadoPago = useCallback(async () => {
+    if (!isManager) return;
+    setMpLoading(true);
+    setMpError(null);
+    try {
+      setMpConnection(await getMercadoPagoConnection());
+    } catch (err) {
+      setMpError(
+        err instanceof ApiError
+          ? err.message
+          : t("ops.payments.mp.loadError"),
+      );
+    } finally {
+      setMpLoading(false);
+    }
+  }, [isManager, t]);
+
+  useEffect(() => {
+    void loadMercadoPago();
+  }, [loadMercadoPago]);
+
+  async function handleMercadoPagoConnect() {
+    setMpBusy(true);
+    setMpError(null);
+    setMpNotice(null);
+    try {
+      const { authorization_url } = await getMercadoPagoOAuthUrl();
+      window.location.href = authorization_url;
+    } catch (err) {
+      setMpError(
+        err instanceof ApiError
+          ? err.message
+          : t("ops.payments.mp.connectError"),
+      );
+      setMpBusy(false);
+    }
+  }
+
+  async function handleMercadoPagoToken(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!mpToken.trim()) return;
+    setMpBusy(true);
+    setMpError(null);
+    setMpNotice(null);
+    try {
+      const connection = await connectMercadoPagoToken(
+        mpToken.trim(),
+        mpWebhookSecret.trim() || undefined,
+      );
+      setMpConnection(connection);
+      setMpToken("");
+      setMpWebhookSecret("");
+      setMpNotice(t("ops.payments.mp.connectedOk"));
+    } catch (err) {
+      setMpError(
+        err instanceof ApiError
+          ? err.message
+          : t("ops.payments.mp.connectError"),
+      );
+    } finally {
+      setMpBusy(false);
+    }
+  }
+
+  async function handleMercadoPagoDisconnect() {
+    if (!window.confirm(t("ops.payments.mp.disconnectConfirm"))) return;
+    setMpBusy(true);
+    setMpError(null);
+    setMpNotice(null);
+    try {
+      const connection = await disconnectMercadoPago();
+      setMpConnection(connection);
+      setMpNotice(t("ops.payments.mp.disconnectedOk"));
+    } catch (err) {
+      setMpError(
+        err instanceof ApiError
+          ? err.message
+          : t("ops.payments.mp.disconnectError"),
+      );
+    } finally {
+      setMpBusy(false);
+    }
+  }
+
   async function handleConfirm(payment: AdminPayment) {
     if (
       !window.confirm(
@@ -92,8 +197,6 @@ export default function PaymentsPage() {
       setBusyId(null);
     }
   }
-
-  const isManager = me?.role === "OWNER" || me?.role === "ADMIN";
 
   return (
       <div className="page">
@@ -128,6 +231,144 @@ export default function PaymentsPage() {
 
         {error ? <p className="error">{error}</p> : null}
         {notice ? <p className="public-notice">{notice}</p> : null}
+
+        {me && isManager ? (
+          <section className="panel payments-mp-panel">
+            <div className="panel-title">
+              <div>
+                <h2>{t("ops.payments.mp.title")}</h2>
+                <span className="muted-small">
+                  {t("ops.payments.mp.subtitle")}
+                </span>
+              </div>
+              {mpConnection ? (
+                <span
+                  className={`pill ${
+                    mpConnection.connected ? "pill-active" : ""
+                  }`}
+                >
+                  {mpConnection.connected
+                    ? t("ops.payments.mp.connected")
+                    : t("ops.payments.mp.disconnected")}
+                </span>
+              ) : null}
+            </div>
+
+            {mpLoading ? (
+              <p className="muted-small">{t("common.loading")}</p>
+            ) : null}
+            {mpError ? <p className="error">{mpError}</p> : null}
+            {mpNotice ? <p className="public-notice">{mpNotice}</p> : null}
+
+            {!mpLoading && mpConnection ? (
+              mpConnection.connected ? (
+                <div className="payments-mp-connected">
+                  <p className="muted-small">
+                    {t("ops.payments.mp.account")}:{" "}
+                    <strong>{mpConnection.mp_user_id ?? "—"}</strong>
+                    {mpConnection.connected_at
+                      ? ` · ${formatIsoDate(mpConnection.connected_at)}`
+                      : ""}
+                  </p>
+                  {isOwner ? (
+                    <button
+                      className="button button-small button-ghost"
+                      type="button"
+                      disabled={mpBusy}
+                      onClick={() => void handleMercadoPagoDisconnect()}
+                    >
+                      {t("ops.payments.mp.disconnect")}
+                    </button>
+                  ) : null}
+                </div>
+              ) : (
+                <div className="payments-mp-connect">
+                  {isOwner ? (
+                    <>
+                      {mpConnection.oauth_available ? (
+                        <button
+                          className="button button-small"
+                          type="button"
+                          disabled={mpBusy}
+                          onClick={() => void handleMercadoPagoConnect()}
+                        >
+                          {mpBusy
+                            ? t("ops.payments.mp.connecting")
+                            : t("ops.payments.mp.connect")}
+                        </button>
+                      ) : (
+                        <p className="muted-small">
+                          {t("ops.payments.mp.oauthUnavailable")}
+                        </p>
+                      )}
+                      <details className="payments-mp-manual">
+                        <summary>{t("ops.payments.mp.manualTitle")}</summary>
+                        <form
+                          className="system-action-form"
+                          onSubmit={(event) => {
+                            void handleMercadoPagoToken(event);
+                          }}
+                        >
+                          <div className="field">
+                            <label htmlFor="mp-access-token">
+                              {t("ops.payments.mp.tokenLabel")}
+                            </label>
+                            <input
+                              id="mp-access-token"
+                              type="password"
+                              value={mpToken}
+                              onChange={(event) =>
+                                setMpToken(event.target.value)
+                              }
+                              placeholder={t(
+                                "ops.payments.mp.tokenPlaceholder",
+                              )}
+                              autoComplete="off"
+                              required
+                            />
+                          </div>
+                          <div className="field">
+                            <label htmlFor="mp-webhook-secret">
+                              {t("ops.payments.mp.webhookSecretLabel")}
+                            </label>
+                            <input
+                              id="mp-webhook-secret"
+                              type="password"
+                              value={mpWebhookSecret}
+                              onChange={(event) =>
+                                setMpWebhookSecret(event.target.value)
+                              }
+                              autoComplete="off"
+                            />
+                          </div>
+                          <button
+                            className="button button-small button-ghost"
+                            type="submit"
+                            disabled={mpBusy}
+                          >
+                            {mpBusy
+                              ? t("ops.payments.mp.connecting")
+                              : t("ops.payments.mp.connectToken")}
+                          </button>
+                        </form>
+                      </details>
+                    </>
+                  ) : (
+                    <p className="muted-small">
+                      {t("ops.payments.mp.ownerOnly")}
+                    </p>
+                  )}
+                  {mpConnection.webhook_url ? (
+                    <p className="muted-small">
+                      {t("ops.payments.mp.webhook")}:{" "}
+                      <code>{mpConnection.webhook_url}</code>
+                    </p>
+                  ) : null}
+                </div>
+              )
+            ) : null}
+          </section>
+        ) : null}
 
         {me && !isManager ? (
           <p className="error">{t("ops.payments.restricted")}</p>

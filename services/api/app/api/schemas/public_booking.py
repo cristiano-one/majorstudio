@@ -57,6 +57,12 @@ class PublicContextResponse(BaseModel):
     subscription: PublicSubscriptionResponse | None
 
 
+class PublicPaymentOptionsResponse(BaseModel):
+    """Meios de pagamento disponíveis no link público (sem dados sensíveis)."""
+
+    recurring_payments_enabled: bool
+
+
 class PublicAppointmentCreateRequest(BaseModel):
     """Agendamento feito pelo cliente final via link mágico.
 

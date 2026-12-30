@@ -25,6 +25,10 @@ import {
   SYSTEM_STEP_UP_ACTIONS,
   blockSystemTenant,
   cancelSystemTenant,
+  createSystemMercadoPagoPix,
+  createSystemMercadoPagoPreapproval,
+  getSystemMercadoPagoCharge,
+  getSystemMercadoPagoStatus,
   getSystemPayments,
   reactivateSystemTenant,
   recordSystemPayment,
@@ -33,6 +37,9 @@ import {
   updateSystemProfile,
   type SystemBillingEffectiveStatus,
   type SystemBillingUpdateInput,
+  type SystemMercadoPagoCharge,
+  type SystemMercadoPagoPreapproval,
+  type SystemMercadoPagoStatus,
   type SystemPayment,
   type SystemPaymentInput,
   type SystemPaymentMethod,
@@ -68,6 +75,8 @@ type PendingAction =
   | "profile"
   | "billing"
   | "payment"
+  | "mp_pix"
+  | "mp_preapproval"
   | "block"
   | "unblock"
   | "cancel"
@@ -141,6 +150,16 @@ export function SystemTenantCard({
   const [payments, setPayments] = useState<SystemPayment[] | null>(null);
   const [paymentsLoading, setPaymentsLoading] = useState(false);
   const [paymentsError, setPaymentsError] = useState<string | null>(null);
+
+  const [mpStatus, setMpStatus] = useState<SystemMercadoPagoStatus | null>(
+    null,
+  );
+  const [mpStatusLoading, setMpStatusLoading] = useState(false);
+  const [mpError, setMpError] = useState<string | null>(null);
+  const [mpPix, setMpPix] = useState<SystemMercadoPagoCharge | null>(null);
+  const [mpPreapproval, setMpPreapproval] =
+    useState<SystemMercadoPagoPreapproval | null>(null);
+  const [mpPayerEmail, setMpPayerEmail] = useState("");
 
   useEffect(() => {
     setProfileDraft(tenant.business_profile);
@@ -220,6 +239,123 @@ export function SystemTenantCard({
     if (event.currentTarget.open && payments === null && !paymentsLoading) {
       void loadPayments();
     }
+  }
+
+  const loadMercadoPagoStatus = useCallback(
+    async (force = false) => {
+      if (!force && mpStatus !== null) return;
+      setMpStatusLoading(true);
+      setMpError(null);
+      try {
+        setMpStatus(await getSystemMercadoPagoStatus());
+      } catch (err) {
+        setMpError(
+          err instanceof Error ? err.message : t("system.mp.loadError"),
+        );
+      } finally {
+        setMpStatusLoading(false);
+      }
+    },
+    [mpStatus, t],
+  );
+
+  function handleMercadoPagoToggle(
+    event: SyntheticEvent<HTMLDetailsElement>,
+  ) {
+    if (
+      event.currentTarget.open &&
+      mpStatus === null &&
+      !mpStatusLoading
+    ) {
+      void loadMercadoPagoStatus();
+    }
+  }
+
+  const mpPixId = mpPix?.id;
+  const mpPixStatus = mpPix?.status;
+
+  useEffect(() => {
+    if (!mpPixId || mpPixStatus !== "PENDING") return;
+    let active = true;
+    const timer = window.setInterval(() => {
+      getSystemMercadoPagoCharge(tenant.id, mpPixId)
+        .then((updated) => {
+          if (!active) return;
+          setMpPix(updated);
+          if (updated.status === "PAID") {
+            onNotice(t("system.mp.pixPaid", { name: tenant.name }));
+            void onReloadTenants();
+          }
+        })
+        .catch(() => {
+          // Erro transitório de polling; tenta novamente no próximo ciclo.
+        });
+    }, 5000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [
+    mpPixId,
+    mpPixStatus,
+    onNotice,
+    onReloadTenants,
+    t,
+    tenant.id,
+    tenant.name,
+  ]);
+
+  function handleMercadoPagoPix(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    requestStepUp(SYSTEM_STEP_UP_ACTIONS.recordPayment, async (token) => {
+      setPending("mp_pix");
+      setMpError(null);
+      try {
+        const charge = await createSystemMercadoPagoPix(tenant.id, token);
+        setMpPix(charge);
+        onNotice(t("system.mp.pixCreated", { name: tenant.name }));
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : t("system.mp.pixError");
+        setMpError(message);
+        onError(message);
+      } finally {
+        setPending(null);
+      }
+    });
+  }
+
+  function handleMercadoPagoPreapproval(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const email = mpPayerEmail.trim();
+    if (!email) {
+      onError(t("system.mp.emailRequired"));
+      return;
+    }
+    requestStepUp(SYSTEM_STEP_UP_ACTIONS.recordPayment, async (token) => {
+      setPending("mp_preapproval");
+      setMpError(null);
+      try {
+        const record = await createSystemMercadoPagoPreapproval(
+          tenant.id,
+          email,
+          token,
+        );
+        setMpPreapproval(record);
+        onNotice(t("system.mp.preapprovalCreated", { name: tenant.name }));
+      } catch (err) {
+        const message =
+          err instanceof Error
+            ? err.message
+            : t("system.mp.preapprovalError");
+        setMpError(message);
+        onError(message);
+      } finally {
+        setPending(null);
+      }
+    });
   }
 
   function requestStepUp(
@@ -1122,6 +1258,145 @@ export function SystemTenantCard({
             </form>
           </details>
         ) : null}
+      </div>
+
+      <div className="system-section">
+        <details
+          className="system-billing-details"
+          onToggle={handleMercadoPagoToggle}
+        >
+          <summary>{t("system.mp.title")}</summary>
+          {mpStatusLoading ? (
+            <p className="system-billing-note">
+              {t("system.billing.paymentsLoading")}
+            </p>
+          ) : null}
+          {mpError ? <p className="error">{mpError}</p> : null}
+          {mpStatus && !mpStatus.configured ? (
+            <p className="system-billing-note">
+              {t("system.mp.notConfigured")}
+            </p>
+          ) : null}
+          {mpStatus ? (
+            <div className="system-mp-box">
+              <p className="muted-small">
+                {t("system.mp.webhook")}:{" "}
+                <code className="system-mp-code">
+                  {mpStatus.webhook_url}
+                </code>
+              </p>
+              {mpStatus.pix_enabled ? (
+                <form
+                  className="system-action-form"
+                  onSubmit={handleMercadoPagoPix}
+                >
+                  <p className="muted-small">{t("system.mp.pixHint")}</p>
+                  <button
+                    className="button button-small"
+                    type="submit"
+                    disabled={busy}
+                  >
+                    {pending === "mp_pix"
+                      ? t("system.mp.pixCreating")
+                      : t("system.mp.pixCreate")}
+                  </button>
+                </form>
+              ) : null}
+              {mpPix ? (
+                <div className="system-mp-pix">
+                  <div className="system-payment-head">
+                    <strong>
+                      {formatBrl(mpPix.amount)}
+                    </strong>
+                    <span
+                      className={`pill ${
+                        mpPix.status === "PAID" ? "pill-active" : ""
+                      }`}
+                    >
+                      {t(
+                        mpPix.status === "FAILED"
+                          ? "system.mp.status.FAILED"
+                          : `ops.payments.status.${mpPix.status}`,
+                        undefined,
+                        mpPix.status,
+                      )}
+                    </span>
+                  </div>
+                  {mpPix.status === "PENDING" ? (
+                    <>
+                      {mpPix.qr_code_data_uri ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          className="system-mp-qr"
+                          src={mpPix.qr_code_data_uri}
+                          alt={t("system.mp.qrAlt")}
+                        />
+                      ) : null}
+                      <code className="system-mp-code">
+                        {mpPix.pix_copy_paste}
+                      </code>
+                      <p className="muted-small">
+                        {t("system.mp.pixPending")}
+                      </p>
+                    </>
+                  ) : null}
+                </div>
+              ) : null}
+              {mpStatus.preapproval_enabled ? (
+                <form
+                  className="system-action-form"
+                  onSubmit={handleMercadoPagoPreapproval}
+                >
+                  <p className="muted-small">
+                    {t("system.mp.preapprovalHint")}
+                  </p>
+                  <div className="field">
+                    <label htmlFor={`mp-email-${tenant.id}`}>
+                      {t("system.mp.payerEmail")}
+                    </label>
+                    <input
+                      id={`mp-email-${tenant.id}`}
+                      type="email"
+                      value={mpPayerEmail}
+                      onChange={(event) =>
+                        setMpPayerEmail(event.target.value)
+                      }
+                      placeholder={t("system.mp.payerEmailPlaceholder")}
+                      required
+                    />
+                  </div>
+                  <button
+                    className="button button-small button-ghost"
+                    type="submit"
+                    disabled={busy}
+                  >
+                    {pending === "mp_preapproval"
+                      ? t("system.mp.preapprovalCreating")
+                      : t("system.mp.preapprovalCreate")}
+                  </button>
+                </form>
+              ) : null}
+              {mpPreapproval?.checkout_url ? (
+                <div className="system-mp-pix">
+                  <p className="muted-small">
+                    {t("system.mp.preapprovalReady")}
+                  </p>
+                  <a
+                    className="button button-small"
+                    href={mpPreapproval.checkout_url}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {t("system.mp.openCheckout")}
+                  </a>
+                  <code className="system-mp-code">
+                    {mpPreapproval.checkout_url}
+                  </code>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </details>
       </div>
 
       <div className="system-section">
