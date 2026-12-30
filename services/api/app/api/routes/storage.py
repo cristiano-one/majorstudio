@@ -1,11 +1,11 @@
 """Upload/download privados com URLs assinadas pelo storage local."""
 
-import mimetypes
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import FileResponse
 
+from app.core.file_validation import content_matches_declared_type
 from app.core.storage import (
     LocalStorage,
     StorageGrant,
@@ -118,6 +118,11 @@ async def upload_endpoint(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Arquivo vazio",
         )
+    if not content_matches_declared_type(grant.content_type, data):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Conteúdo do arquivo não corresponde ao tipo declarado",
+        )
 
     try:
         local.save(grant.key, data)
@@ -159,12 +164,11 @@ def download_endpoint(
         ) from exc
 
     filename = _safe_filename(grant.key)
-    media_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
     return FileResponse(
         path,
-        media_type=media_type,
+        media_type="application/octet-stream",
         headers={
-            "Content-Disposition": f'inline; filename="{filename}"',
+            "Content-Disposition": f'attachment; filename="{filename}"',
             "Cache-Control": "private, no-store",
             "X-Content-Type-Options": "nosniff",
         },

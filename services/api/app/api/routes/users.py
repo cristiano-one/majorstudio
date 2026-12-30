@@ -190,7 +190,7 @@ async def update_user_endpoint(
             detail="Alteração de papel não permitida",
         ) from exc
 
-    if changes.get("is_active") is False:
+    if any(field in changes for field in ("role", "is_active")):
         await revoke_all_sessions(
             redis,
             tenant_id=updated.tenant_id,

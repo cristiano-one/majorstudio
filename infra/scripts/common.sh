@@ -45,6 +45,48 @@ env_get() {
   printf '%s' "$val"
 }
 
+# Lê um valor de MANIFEST.txt (formato chave=valor) sem executar o conteúdo.
+manifest_get() {
+  local file="$1" key="$2" line val
+  line="$(grep -E "^${key}=" "$file" 2>/dev/null | tail -n1 || true)"
+  val="${line#*=}"
+  printf '%s' "$val"
+}
+
+# Resolve e valida o dump declarado em MANIFEST.txt (formato 1):
+# arquivo regular no mesmo diretório do manifesto, sem symlink/path traversal,
+# com SHA-256 e tamanho exatos. Imprime o caminho validado.
+resolve_manifest_dump() {
+  local manifest="$1"
+  [ -f "$manifest" ] || die "MANIFEST.txt não encontrado: $manifest"
+  [ ! -L "$manifest" ] || die "MANIFEST.txt não pode ser symlink."
+  local manifest_dir format dump_file dump_sha dump_bytes resolved
+  manifest_dir="$(cd "$(dirname "$manifest")" && pwd)"
+  format="$(manifest_get "$manifest" format)"
+  dump_file="$(manifest_get "$manifest" dump_file)"
+  dump_sha="$(manifest_get "$manifest" dump_sha256)"
+  dump_bytes="$(manifest_get "$manifest" dump_bytes)"
+
+  [ "$format" = "1" ] || die "MANIFEST.txt com formato inválido."
+  [[ "$dump_file" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*\.dump$ ]] \
+    || die "dump_file inválido no MANIFEST.txt."
+  [[ "$dump_sha" =~ ^[0-9a-f]{64}$ ]] \
+    || die "dump_sha256 inválido no MANIFEST.txt."
+  [[ "$dump_bytes" =~ ^[0-9]+$ ]] && [ "$dump_bytes" -gt 0 ] \
+    || die "dump_bytes inválido no MANIFEST.txt."
+
+  resolved="$manifest_dir/$dump_file"
+  [ -f "$resolved" ] && [ ! -L "$resolved" ] \
+    || die "dump declarado não encontrado ou não é arquivo regular: $dump_file"
+  [ "$(dirname "$resolved")" = "$manifest_dir" ] \
+    || die "dump fora do diretório do MANIFEST.txt."
+  [ "$(stat -c %s "$resolved")" = "$dump_bytes" ] \
+    || die "tamanho do dump diverge do MANIFEST.txt."
+  [ "$(sha256sum "$resolved" | awk '{print $1}')" = "$dump_sha" ] \
+    || die "SHA-256 do dump diverge do MANIFEST.txt."
+  printf '%s\n' "$resolved"
+}
+
 # Configura o remote rclone "src" a partir das variáveis STORAGE_* do .env.
 # Use com: rclone sync "src:${STORAGE_BUCKET}" <destino>. Valide antes que
 # STORAGE_PROVIDER=s3 e STORAGE_BUCKET não são vazios.
