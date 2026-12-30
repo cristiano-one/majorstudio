@@ -97,6 +97,7 @@ export default function PublicBookingPage() {
   const [slots, setSlots] = useState<string[]>([]);
   const [selectedSlot, setSelectedSlot] = useState("");
   const [fullName, setFullName] = useState("");
+  const [consent, setConsent] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadingSlots, setLoadingSlots] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -293,7 +294,8 @@ export default function PublicBookingPage() {
       !serviceId ||
       !professionalId ||
       !selectedSlot ||
-      !fullName.trim()
+      !fullName.trim() ||
+      !consent
     ) {
       setError(t("public.fillRequired"));
       return;
@@ -308,6 +310,7 @@ export default function PublicBookingPage() {
           professionalId === ANY_PROFESSIONAL ? null : professionalId,
         starts_at: toTenantIso(date, selectedSlot),
         full_name: fullName.trim(),
+        consent: true,
       });
       if (appointment.payment) {
         openPayment({
@@ -1354,6 +1357,15 @@ export default function PublicBookingPage() {
 
             {error ? <p className="error">{error}</p> : null}
 
+            <label className="clinic-consent">
+              <input
+                type="checkbox"
+                checked={consent}
+                onChange={(event) => setConsent(event.target.checked)}
+                required
+              />
+              <span>{t("clinic.consentLabel")}</span>
+            </label>
             <p className="public-note">{t("public.consentNote")}</p>
           </form>
         )}

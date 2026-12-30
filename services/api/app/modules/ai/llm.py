@@ -14,14 +14,32 @@ from app.core.config import settings
 from app.core.crypto import decrypt_text
 from app.integrations.groq import GroqError, chat_completion
 from app.models import Client, TenantSettings
-from app.modules.ai.privacy import PiiVault, register_client_entities
+from app.modules.ai.conversation_state import (
+    ConversationStateBusyError,
+    conversation_state_lock,
+    is_conversation_closed,
+)
+from app.modules.ai.privacy import (
+    PiiVault,
+    PiiVaultBusyError,
+    register_client_entities,
+    vault_session_lock,
+)
 from redis.asyncio import Redis
+from sqlalchemy.ext.asyncio import AsyncSession
 
 logger = logging.getLogger(__name__)
 
 LLM_INTENTS = frozenset({"greeting", "fallback", "prices", "booking"})
 
-_URL_RE = re.compile(r"https?://[^\s<>\"']+")
+_URL_RE = re.compile(
+    r"(?i)(?:"
+    r"(?:https?|ftp)://[^\s<>\"']+"
+    r"|www\.[^\s<>\"']+"
+    r"|(?<![\w@.-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}"
+    r"(?:[/:][^\s<>\"']*)?"
+    r")"
+)
 _PRICE_RE = re.compile(r"R\$\s*(\d[\d.]*(?:,\d{2})?)")
 _MAX_REPLY_CHARS = 1800
 
@@ -123,14 +141,55 @@ def _system_prompt(
 
 
 async def _save_vault(vault: PiiVault | None) -> None:
-    if vault is None or not vault.has_entries:
+    if vault is None or not vault.has_entries or vault.redis is None:
         return
     try:
-        await vault.save()
+        saved = await vault.save()
+        if not saved:
+            logger.warning(
+                "Cofre PII desatualizado não sobrescrito (tenant_id=%s)",
+                vault.tenant_id,
+            )
     except Exception:
         logger.warning(
             "Falha ao persistir cofre PII (tenant_id=%s)",
             vault.tenant_id,
+        )
+
+
+async def _persist_vault_if_open(
+    session: AsyncSession | None,
+    redis: Redis | None,
+    *,
+    tenant_id: UUID,
+    conversation_id: UUID | None,
+    vault: PiiVault | None,
+) -> None:
+    if vault is None or not vault.has_entries:
+        return
+    if redis is None or conversation_id is None:
+        await _save_vault(vault)
+        return
+    try:
+        async with conversation_state_lock(
+            redis,
+            tenant_id=tenant_id,
+            conversation_id=conversation_id,
+            wait_seconds=1.0,
+        ):
+            if await is_conversation_closed(
+                session,
+                redis,
+                tenant_id=tenant_id,
+                conversation_id=conversation_id,
+            ):
+                return
+            await _save_vault(vault)
+    except ConversationStateBusyError:
+        logger.warning(
+            "Estado da conversa ocupado; cofre PII não persistido "
+            "(tenant_id=%s)",
+            tenant_id,
         )
 
 
@@ -145,8 +204,68 @@ async def compose_reply(
     conversation_id: UUID | None = None,
     client: Client | None = None,
     channel: str = "WHATSAPP",
+    session: AsyncSession | None = None,
 ) -> str | None:
     """Gera uma versão natural da resposta base; falha fechada para o motor."""
+    if not settings.ai_privacy_enabled or redis is None or conversation_id is None:
+        return await _compose_reply_impl(
+            tenant_name=tenant_name,
+            tenant_settings=tenant_settings,
+            intent=intent,
+            user_text=user_text,
+            base_reply=base_reply,
+            redis=redis,
+            conversation_id=conversation_id,
+            client=client,
+            channel=channel,
+            session=session,
+        )
+    scope = "web" if channel.upper() == "WEB" else "wa"
+    try:
+        async with vault_session_lock(
+            redis,
+            tenant_id=tenant_settings.tenant_id,
+            scope=scope,
+            session_id=str(conversation_id),
+            ttl_seconds=int(settings.groq_rewrite_timeout_seconds * 2 + 15),
+            wait_seconds=1.0,
+        ):
+            return await _compose_reply_impl(
+                tenant_name=tenant_name,
+                tenant_settings=tenant_settings,
+                intent=intent,
+                user_text=user_text,
+                base_reply=base_reply,
+                redis=redis,
+                conversation_id=conversation_id,
+                client=client,
+                channel=channel,
+                session=session,
+            )
+    except PiiVaultBusyError:
+        logger.warning(
+            "Cofre PII ocupado por outro turno; usando resposta determinística "
+            "(tenant_id=%s, intent=%s)",
+            tenant_settings.tenant_id,
+            intent,
+        )
+        return None
+
+
+async def _compose_reply_impl(
+    *,
+    tenant_name: str,
+    tenant_settings: TenantSettings,
+    intent: str,
+    user_text: str,
+    base_reply: str,
+    redis: Redis | None = None,
+    conversation_id: UUID | None = None,
+    client: Client | None = None,
+    channel: str = "WHATSAPP",
+    session: AsyncSession | None = None,
+) -> str | None:
+    """Implementação interna de ``compose_reply`` (sem lock de cofre)."""
     if intent not in LLM_INTENTS or tenant_settings.ai_provider != "groq":
         return None
     if not tenant_settings.ai_api_key_encrypted:
@@ -225,7 +344,13 @@ async def compose_reply(
             request_timeout=settings.groq_rewrite_timeout_seconds,
         )
     except Exception as exc:
-        await _save_vault(vault)
+        await _persist_vault_if_open(
+            session,
+            redis,
+            tenant_id=tenant_settings.tenant_id,
+            conversation_id=conversation_id,
+            vault=vault,
+        )
         logger.warning(
             "Provedor de IA indisponível (%s); usando resposta determinística "
             "(tenant_id=%s, intent=%s)",
@@ -235,7 +360,13 @@ async def compose_reply(
         )
         return None
 
-    await _save_vault(vault)
+    await _persist_vault_if_open(
+        session,
+        redis,
+        tenant_id=tenant_settings.tenant_id,
+        conversation_id=conversation_id,
+        vault=vault,
+    )
     if vault is not None:
         if not base_tokens.issubset(vault.extract_tokens(candidate)):
             logger.warning(

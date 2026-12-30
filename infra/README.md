@@ -48,7 +48,7 @@ feature/* ──PR──> develop ──PR──> main
 | Runbook de migração de servidor/DNS | [`docs/plan/migracao-servidor.md`](../docs/plan/migracao-servidor.md) |
 | CI/CD | `.github/workflows/pipeline.yml` |
 
-> **Supply chain:** as actions usam tags de major (`@v4`). Para produção rígida, fixe cada action em um commit SHA.
+> **Supply chain:** todas as GitHub Actions estão fixadas por **commit SHA completo** (atualizadas via Dependabot), o CI instala `uv==0.13.13` com SHA-256 conferido, `pnpm` em versões exatas (`9.15.9` web / `12.28.0` mobile) e instala dependências somente com lockfile congelado (`--frozen`/`--frozen-lockfile`), sem fallback. O checklist completo de hardening está em [`docs/plan/hardening-producao.md`](../docs/plan/hardening-producao.md).
 
 ### Arquitetura de rede
 
@@ -162,7 +162,7 @@ O script é **idempotente** e executa:
    obrigatório liberar TCP 22/80/443 no Security List/NSG da VCN.
 5. Clona o repositório em `/opt/major-studio`.
 6. **Gera `/opt/major-studio/.env` com senhas alfanuméricas** (CSPRNG) para:
-   - `POSTGRES_PASSWORD` (owner DDL/migrations — 48 chars) e `POSTGRES_APP_PASSWORD` (role `major_app` com `NOBYPASSRLS` — 48 chars)
+   - `POSTGRES_PASSWORD` (owner DDL — 48 chars), `POSTGRES_APP_PASSWORD` (role `major_app` com `NOBYPASSRLS`, distinto do owner — 48 chars) e `POSTGRES_SYSTEM_PASSWORD` (role `major_system`, sem DDL, `BYPASSRLS` para console/workers — 48 chars)
    - `REDIS_PASSWORD` (48 chars)
    - `JWT_SECRET_KEY`, `APP_SECRET_KEY` e `ENCRYPTION_KEY` (64 chars cada)
    - `INTERNAL_API_TOKEN` (48 chars — obrigatório; sem ele a API usaria um default de dev)
@@ -180,7 +180,11 @@ O script é **idempotente** e executa:
    - `SYSTEM_ADMIN_PASSWORD=` vazio (preencha manualmente para habilitar o console
      master `/sistema`; vazio faz a rota responder `503` — o bootstrap **não** gera
      essa senha para não escondê-la do operador).
-   - `PAYMENT_PROVIDER=mock` (pagamentos continuam mock nesta fase).
+   - `SYSTEM_DATABASE_URL` com o role `major_system` (o nome legado
+     `MIGRATION_DATABASE_URL` no runtime aponta para ele; a URL owner fica só no
+     serviço one-off `migrate`).
+   - `PAYMENT_PROVIDER=` **vazio**: preencha manualmente com o provedor real;
+     `mock` é proibido em produção (o compose e a API falham fechado).
    - `AI_PROVIDER`/`AI_MODEL`/`AI_API_KEY`/`WHISPER_*` vazios: as chaves de IA são
      cadastradas por tenant na UI e não são geradas pelo bootstrap.
 8. Instala cron diário de backup (03:15) e de teste mensal de restore (1º
@@ -188,10 +192,15 @@ O script é **idempotente** e executa:
    `BACKUP_WEBHOOK_ALERT_URL`.
 
 > Em `.env` gerado por versões anteriores, adicione manualmente (com valores fortes)
+> `POSTGRES_SYSTEM_USER=major_system`, `POSTGRES_SYSTEM_PASSWORD`,
+> `SYSTEM_DATABASE_URL=postgresql+asyncpg://major_system:<senha>@postgres:5432/major`,
+> `POSTGRES_APP_PASSWORD` distinto de `POSTGRES_PASSWORD`, `PAYMENT_PROVIDER` real,
 > `INTERNAL_API_TOKEN`, `STORAGE_ACCESS_KEY_ID` (ex.: `major_storage`), `STORAGE_SECRET_ACCESS_KEY` e
 > ajuste `STORAGE_BUCKET=major-private`, `STORAGE_REGION=us-east-1`,
 > `STORAGE_ENDPOINT=http://seaweedfs:8333`, `EMAIL_PROVIDER=smtp`, os campos
 > `WHATSAPP_*` atuais e, se for usar o console master, `SYSTEM_ADMIN_PASSWORD`.
+> Depois rode o init idempotente no container Postgres para criar o role
+> `major_system` (ver `docs/plan/hardening-producao.md` §5).
 
 > O `.env` existente **nunca é sobrescrito**. Para rotacionar segredos, faça manualmente e reinicie os serviços.
 
@@ -259,8 +268,10 @@ A produção **não** é atualizada pelo GitHub Actions. O deploy é manual:
 
 1. Faça merge do PR `develop` → `main` (o pipeline executa os testes e publica as imagens `latest` e, para tags de release `vX.Y.Z` apontando para commit da `main`, as imagens imutáveis `vX.Y.Z`). Na Stack do Portainer use `IMAGE_TAG` com uma tag imutável de release (ex.: `v1.2.3`) ou `sha-<commit>`; `latest` não é mais aceito como default.
 2. No Portainer: **Stacks → major → Pull and redeploy** (habilite *Re-pull image*).
-3. Caso a release inclua novas migrations, execute no console do container `api` (ou via SSH):
-   `DATABASE_URL="$MIGRATION_DATABASE_URL" alembic upgrade head` (no servidor de `develop`, o `deploy.sh` já executa esse passo automaticamente).
+3. Caso a release inclua novas migrations, execute o serviço one-off (única
+   service com a URL owner/DDL; o runtime não recebe credencial owner):
+   `docker compose --env-file /opt/major-studio/.env -f infra/compose/docker-compose.prod.yml --profile migrations run --rm --no-deps migrate`
+   (no servidor de `develop`, o `deploy.sh` já executa esse passo automaticamente).
 
 > 🔒 **Segurança do Portainer:** **Nunca** abra as portas `9000`, `8000` ou `9443` do Portainer no firewall público (UFW). Suba o Portainer escutando apenas em loopback (`-p 127.0.0.1:9443:9443`) e acesse via túnel SSH (`ssh -L 9443:127.0.0.1:9443 major@servidor` → `https://localhost:9443`), ou exponha-o atrás do Traefik com HTTPS e rate limit.
 
@@ -274,7 +285,7 @@ A produção **não** é atualizada pelo GitHub Actions. O deploy é manual:
 | Compose path | `infra/compose/docker-compose.prod.yml` |
 | Environment variables | copiar de `/opt/major-studio/.env` |
 
-Variáveis obrigatórias na stack: `DOMAIN_BASE`, `ACME_EMAIL`, `API_IMAGE`, `WEB_IMAGE`, `IMAGE_TAG=<tag imutável da release, ex.: v1.2.3; nunca latest>`, `POSTGRES_*`, `REDIS_PASSWORD`, `REDIS_URL`, `DATABASE_URL`, `APP_SECRET_KEY`, `JWT_SECRET_KEY`, `ENCRYPTION_KEY`, `INTERNAL_API_TOKEN`, `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY`.
+Variáveis obrigatórias na stack: `DOMAIN_BASE`, `ACME_EMAIL`, `API_IMAGE`, `WEB_IMAGE`, `IMAGE_TAG=<tag imutável da release, ex.: v1.2.3; nunca latest>`, `POSTGRES_*` (owner, app e system — app/system com senhas distintas), `DATABASE_URL`, `SYSTEM_DATABASE_URL`, `MIGRATION_DATABASE_URL` (owner, usada só pelo `migrate`), `REDIS_PASSWORD`, `REDIS_URL`, `APP_SECRET_KEY`, `JWT_SECRET_KEY`, `ENCRYPTION_KEY`, `INTERNAL_API_TOKEN`, `PAYMENT_PROVIDER` (real; mock proibido), `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY`.
 
 | Variável | Default / origem | Observação |
 | :--- | :--- | :--- |
@@ -291,7 +302,9 @@ Variáveis obrigatórias na stack: `DOMAIN_BASE`, `ACME_EMAIL`, `API_IMAGE`, `WE
 | `STORAGE_PUBLIC_ENDPOINT` | Compose: `https://storage.${DOMAIN_BASE}` | Endpoint público SOMENTE para gerar URLs pré-assinadas de anexos (celular/navegador). Para S3 externo, aponte para o endpoint público do provedor. |
 | `STORAGE_ACCESS_KEY_ID` / `STORAGE_SECRET_ACCESS_KEY` | Obrigatórios; bootstrap `major_storage` + secret 48 chars | Também configuram as credenciais S3 do SeaweedFS interno. |
 | `STORAGE_BACKUP_ENDPOINT` | Opcional (vazio) | Endpoint usado pelos scripts de backup no host; vazio reescreve `http://seaweedfs:8333` → `http://127.0.0.1:8333`. |
-| `PAYMENT_PROVIDER` | `mock` | Pagamentos continuam em modo mock nesta fase. |
+| `PAYMENT_PROVIDER` | Obrigatório (sem default) | Provedor real de pagamentos; `mock` é rejeitado pelo compose e pela API em produção. |
+| `POSTGRES_APP_PASSWORD` / `POSTGRES_SYSTEM_PASSWORD` | Obrigatórios, distintos | Senhas próprias de `major_app` (`NOBYPASSRLS`) e `major_system` (sem DDL, `BYPASSRLS` p/ console/workers); o init aborta se ausentes/iguais ao owner. |
+| `SYSTEM_DATABASE_URL` | Obrigatório (bootstrap gera `major_system`) | Usada pelo console master/workers; `MIGRATION_DATABASE_URL` no runtime aponta para ela. A URL owner só existe no serviço `migrate`. |
 | `AI_*` / `WHISPER_*` | Vazios | Chaves de IA são configuradas por tenant na UI; não são geradas. |
 
 > O compose de produção usa **variáveis de ambiente explícitas** (sem `env_file`), justamente para funcionar com o editor de variáveis do Portainer.
@@ -455,10 +468,10 @@ documentada em [`docs/plan/backup.md`](../docs/plan/backup.md). Resumo:
 | `infra/scripts/backup.sh` | Backup completo: dump + storage + restic offsite + retenção + check |
 | `infra/scripts/backup-postgres.sh` | Dump **só da base** (uso manual) |
 | `infra/scripts/backup-package.sh` | Gera pacote `.tar` portátil (base + storage) no servidor |
-| `infra/scripts/backup-to-local.sh` | Baixa o pacote para a máquina local via SSH (com SHA-256) |
-| `infra/scripts/restore-package.sh` | Restaura um pacote `.tar` no servidor (`--neutralize` opcional) |
-| `infra/scripts/restore-from-local.sh` | Envia um pacote local e restaura no nó via SSH |
-| `infra/scripts/sanitize-db.py` | Anonimiza/apaga PII para homologação |
+| `infra/scripts/backup-to-local.sh` | Baixa o pacote para a máquina local via SSH (com SHA-256 + sidecar `.sha256` 600) |
+| `infra/scripts/restore-package.sh` | Valida SHA-256/membros do `.tar` e restaura (`--neutralize` só com pacote `--db-only`; reaplica ACLs) |
+| `infra/scripts/restore-from-local.sh` | Confere SHA-256 local, envia com staging 700/arquivo 600 e restaura no nó via SSH |
+| `infra/scripts/sanitize-db.py` | Anonimiza/apaga PII (inclui `fiscal_invoices.payload` e textos livres) com verificação transacional |
 | `infra/scripts/restore.sh` | Restore guiado (base + storage) a partir do restic |
 | `infra/scripts/test-restore.sh` | Teste mensal de restore num PostgreSQL efêmero |
 
@@ -563,13 +576,20 @@ docker compose --env-file .env -f infra/compose/docker-compose.prod.yml config -
 
 ## 11. Checklist de Segurança
 
-- [ ] Apenas 22, 80 e 443 abertos no firewall.
+Checklist completo, com comandos e evidências: [`docs/plan/hardening-producao.md`](../docs/plan/hardening-producao.md).
+
+- [ ] Apenas 80/443 públicos no firewall/cloud; SSH (22) **restrito** a IPs administrativos (UFW + Security List/NSG).
 - [ ] PostgreSQL e Redis sem portas publicadas; SeaweedFS apenas em `127.0.0.1:8333` (loopback), sem console/filer/admin expostos.
-- [ ] `.env` e `.ghcr-token` com `chmod 600`.
-- [ ] `acme` em volume nomeado e fora do git.
+- [ ] Portainer somente em loopback (`127.0.0.1:9443`) e acesso via túnel SSH; portas 9000/8000/9443 nunca públicas.
+- [ ] `.env` e `.ghcr-token` com `chmod 600`; backups/pacotes `.tar`/`.sha256`/dumps com 600 e diretórios 700.
+- [ ] `acme` em volume nomeado e fora do git; TLS >=1.2, HSTS e headers aplicados a API/web/storage.
+- [ ] Limites de corpo no Traefik (`api-body-limit` 1 MiB / upload 12 MiB) e rate limits ativos.
+- [ ] Branches `main`/`develop` protegidas (PR, review, checks), tag protection em `v*.*.*` e Actions fixadas por SHA completo.
 - [ ] `DEV_DEPLOY_KNOWN_HOSTS` configurado (sem TOFU).
-- [ ] Backup diário ativo, backup offsite testado/restaurado e credenciais do restic/bucket guardadas em cofre externo.
+- [ ] Roles separadas (`major` owner só em `migrate`, `major_app` `NOBYPASSRLS`, `major_system` sem DDL) e `PAYMENT_PROVIDER` real (mock proibido).
+- [ ] Backup diário ativo, integridade por SHA-256, backup offsite testado/restaurado, `--neutralize` somente com pacote `--db-only` e credenciais do restic/bucket guardadas em cofre externo.
 - [ ] Em Oracle Cloud, TCP 22 (restrito), 80 e 443 liberados na VCN Security List/NSG e no firewall da instância.
 - [ ] Imagens com tag imutável (não usar `latest` em rollback).
 - [ ] Atualizações de segurança automáticas habilitadas.
 - [ ] Portainer com acesso restrito e registry autenticado.
+- [ ] Scans dinâmicos (nmap/TLS/DAST) e pentest/Zero-Leak multi-tenant executados e evidenciados antes de produção.

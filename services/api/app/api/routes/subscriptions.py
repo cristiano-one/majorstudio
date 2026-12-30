@@ -2,13 +2,14 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.schemas.subscriptions import (
     ClientSubscriptionCreateRequest,
     ClientSubscriptionResponse,
 )
+from app.core.audit import client_ip, record_audit
 from app.core.auth.dependencies import (
     Principal,
     get_tenant_session,
@@ -33,6 +34,18 @@ from app.modules.subscriptions.service import (
 router = APIRouter(tags=["subscriptions"])
 
 _require_manager = require_roles(UserRole.OWNER, UserRole.ADMIN)
+
+
+def _subscription_snapshot(
+    subscription: ClientSubscription,
+) -> dict[str, object]:
+    return {
+        "client_id": str(subscription.client_id),
+        "plan_id": str(subscription.plan_id),
+        "status": subscription.status.value,
+        "current_period_start": subscription.current_period_start.isoformat(),
+        "current_period_end": subscription.current_period_end.isoformat(),
+    }
 
 
 async def _get_client(session: AsyncSession, client_id: UUID) -> Client:
@@ -113,6 +126,7 @@ async def list_client_subscriptions_endpoint(
 async def create_client_subscription_endpoint(
     client_id: UUID,
     body: ClientSubscriptionCreateRequest,
+    request: Request,
     principal: Principal = Depends(_require_manager),
     session: AsyncSession = Depends(get_tenant_session),
 ) -> ClientSubscriptionResponse:
@@ -135,7 +149,18 @@ async def create_client_subscription_endpoint(
             status_code=status.HTTP_409_CONFLICT,
             detail="Cliente já possui assinatura ativa",
         ) from exc
-    return await subscription_response(session, subscription)
+    response = await subscription_response(session, subscription)
+    await record_audit(
+        session,
+        tenant_id=principal.tenant_id,
+        actor=principal,
+        action="client_subscription.create",
+        resource_type="client_subscription",
+        resource_id=subscription.id,
+        ip_address=client_ip(request),
+        details={"after": _subscription_snapshot(subscription)},
+    )
+    return response
 
 
 @router.post(
@@ -145,10 +170,12 @@ async def create_client_subscription_endpoint(
 )
 async def cancel_subscription_endpoint(
     subscription_id: UUID,
+    request: Request,
     principal: Principal = Depends(_require_manager),
     session: AsyncSession = Depends(get_tenant_session),
 ) -> ClientSubscriptionResponse:
     subscription = await _get_subscription(session, subscription_id)
+    before = _subscription_snapshot(subscription)
     try:
         subscription = await cancel_client_subscription(session, subscription)
     except SubscriptionConflictError as exc:
@@ -156,7 +183,21 @@ async def cancel_subscription_endpoint(
             status_code=status.HTTP_409_CONFLICT,
             detail="Assinatura já encerrada",
         ) from exc
-    return await subscription_response(session, subscription)
+    response = await subscription_response(session, subscription)
+    await record_audit(
+        session,
+        tenant_id=principal.tenant_id,
+        actor=principal,
+        action="client_subscription.cancel",
+        resource_type="client_subscription",
+        resource_id=subscription.id,
+        ip_address=client_ip(request),
+        details={
+            "before": before,
+            "after": _subscription_snapshot(subscription),
+        },
+    )
+    return response
 
 
 @router.delete(
@@ -166,10 +207,12 @@ async def cancel_subscription_endpoint(
 )
 async def delete_subscription_endpoint(
     subscription_id: UUID,
+    request: Request,
     principal: Principal = Depends(_require_manager),
     session: AsyncSession = Depends(get_tenant_session),
 ) -> None:
     subscription = await _get_subscription(session, subscription_id)
+    before = _subscription_snapshot(subscription)
     try:
         await delete_client_subscription(session, subscription)
     except SubscriptionConflictError as exc:
@@ -177,3 +220,13 @@ async def delete_subscription_endpoint(
             status_code=status.HTTP_409_CONFLICT,
             detail="Cancele a assinatura antes de excluí-la",
         ) from exc
+    await record_audit(
+        session,
+        tenant_id=principal.tenant_id,
+        actor=principal,
+        action="client_subscription.delete",
+        resource_type="client_subscription",
+        resource_id=subscription_id,
+        ip_address=client_ip(request),
+        details={"before": before},
+    )

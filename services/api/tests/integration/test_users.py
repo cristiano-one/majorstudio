@@ -4,7 +4,9 @@ from decimal import Decimal
 from uuid import uuid4
 
 import pytest
-from app.models import CommissionBase, UserRole
+from app.db.session import create_engine, create_session_factory
+from app.models import AuditLog, CommissionBase, UserRole
+from sqlalchemy import select
 
 pytestmark = [pytest.mark.security, pytest.mark.integration]
 
@@ -198,6 +200,135 @@ async def test_deactivate_user_revokes_sessions(auth_client, tenant_users) -> No
 
     me = await auth_client.get(ME, headers=_auth(collab_token))
     assert me.status_code == 401
+
+
+async def test_admin_cannot_update_peer_admin(auth_client, tenant_users) -> None:
+    owner_token = await _login(auth_client, tenant_users.users[UserRole.OWNER])
+    admin_token = await _login(auth_client, tenant_users.users[UserRole.ADMIN])
+    suffix = uuid4().hex[:8]
+    created = await auth_client.post(
+        USERS,
+        headers=_auth(owner_token),
+        json=_new_user_payload(suffix, role="ADMIN"),
+    )
+    assert created.status_code == 201, created.text
+    peer_id = created.json()["id"]
+
+    for payload in (
+        {"is_active": False},
+        {"role": "COLLABORATOR"},
+        {"commission_percentage": "99.00"},
+        {"full_name": "Admin Alterado"},
+    ):
+        response = await auth_client.patch(
+            f"{USERS}/{peer_id}",
+            headers=_auth(admin_token),
+            json=payload,
+        )
+        assert response.status_code == 403, (payload, response.text)
+
+    listing = await auth_client.get(USERS, headers=_auth(owner_token))
+    assert listing.status_code == 200
+    peer = next(user for user in listing.json() if user["id"] == peer_id)
+    assert peer["role"] == UserRole.ADMIN.value
+    assert peer["is_active"] is True
+    assert peer["full_name"] == f"Colaborador {suffix}"
+
+    demoted = await auth_client.patch(
+        f"{USERS}/{peer_id}",
+        headers=_auth(owner_token),
+        json={"role": "COLLABORATOR"},
+    )
+    assert demoted.status_code == 200, demoted.text
+    assert demoted.json()["role"] == UserRole.COLLABORATOR.value
+
+
+async def _audit_records(database_urls, tenant_id, *, action: str | None = None):
+    engine = create_engine(database_urls["owner"])
+    factory = create_session_factory(engine)
+    query = select(
+        AuditLog.action,
+        AuditLog.details,
+        AuditLog.actor_user_id,
+        AuditLog.actor_role,
+        AuditLog.resource_id,
+    ).where(AuditLog.tenant_id == tenant_id)
+    if action is not None:
+        query = query.where(AuditLog.action == action)
+    try:
+        async with factory() as session:
+            rows = (await session.execute(query)).all()
+    finally:
+        await engine.dispose()
+    return list(rows)
+
+
+async def test_user_management_changes_are_audited(
+    auth_client,
+    tenant_users,
+    database_urls,
+) -> None:
+    owner = tenant_users.users[UserRole.OWNER]
+    owner_token = await _login(auth_client, owner)
+    suffix = uuid4().hex[:8]
+
+    created = await auth_client.post(
+        USERS,
+        headers=_auth(owner_token),
+        json=_new_user_payload(suffix),
+    )
+    assert created.status_code == 201, created.text
+    user_id = created.json()["id"]
+
+    invite_payload = _new_user_payload(f"inv-{suffix}")
+    invite_payload.pop("password")
+    invited = await auth_client.post(
+        f"{USERS}/invite",
+        headers=_auth(owner_token),
+        json=invite_payload,
+    )
+    assert invited.status_code == 201, invited.text
+    invited_id = invited.json()["id"]
+
+    updated = await auth_client.patch(
+        f"{USERS}/{user_id}",
+        headers=_auth(owner_token),
+        json={"commission_percentage": "55.00", "role": "ADMIN"},
+    )
+    assert updated.status_code == 200, updated.text
+
+    deleted = await auth_client.delete(
+        f"{USERS}/{invited_id}",
+        headers=_auth(owner_token),
+    )
+    assert deleted.status_code == 204, deleted.text
+
+    rows = await _audit_records(database_urls, tenant_users.tenant_id)
+    actions = {row.action for row in rows}
+    assert {
+        "user.create",
+        "user.invite",
+        "user.update",
+        "user.delete",
+    }.issubset(actions)
+    for row in rows:
+        if row.action in {
+            "user.create",
+            "user.invite",
+            "user.update",
+            "user.delete",
+        }:
+            assert row.actor_user_id == owner.user_id
+            assert row.actor_role == UserRole.OWNER.value
+
+    update_row = next(row for row in rows if row.action == "user.update")
+    details = dict(update_row.details or {})
+    assert details["before"]["role"] == UserRole.COLLABORATOR.value
+    assert details["after"]["role"] == UserRole.ADMIN.value
+    assert details["before"]["commission_percentage"] == "40.00"
+    assert details["after"]["commission_percentage"] == "55.00"
+    delete_row = next(row for row in rows if row.action == "user.delete")
+    assert delete_row.resource_id == invited_id
 
 
 async def test_role_change_revokes_existing_admin_sessions(

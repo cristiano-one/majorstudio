@@ -10,6 +10,7 @@ from app.core.auth.security import (
     decode_token,
     refresh_key,
     refresh_reuse_key,
+    revoked_at_key,
 )
 from app.core.auth.service import revoke_all_sessions
 from app.core.config import settings
@@ -366,3 +367,92 @@ async def test_logout_with_stale_refresh_revokes_rotated_session(
         headers={"Authorization": f"Bearer {pair['access_token']}"},
     )
     assert me.status_code == 401
+
+
+async def test_revocation_rejects_tokens_issued_in_same_millisecond(
+    auth_client,
+    auth_user,
+    test_redis,
+) -> None:
+    tokens = await _login(auth_client, auth_user)
+    access_payload = decode_token(
+        tokens["access_token"],
+        expected_type=TokenType.ACCESS,
+    )
+    refresh_payload = decode_token(
+        tokens["refresh_token"],
+        expected_type=TokenType.REFRESH,
+    )
+    await test_redis.set(
+        revoked_at_key(auth_user.tenant_id, auth_user.user_id),
+        str(access_payload.issued_at_ms),
+        ex=60,
+    )
+
+    denied_access = await auth_client.get(
+        ME,
+        headers={"Authorization": f"Bearer {tokens['access_token']}"},
+    )
+    assert denied_access.status_code == 401
+
+    await test_redis.set(
+        revoked_at_key(auth_user.tenant_id, auth_user.user_id),
+        str(refresh_payload.issued_at_ms),
+        ex=60,
+    )
+    denied_refresh = await auth_client.post(
+        REFRESH,
+        json={"refresh_token": tokens["refresh_token"]},
+    )
+    assert denied_refresh.status_code == 401
+
+
+async def test_login_rate_limit_locks_account_after_failures(
+    auth_client,
+    auth_user,
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(settings, "auth_login_max_attempts", 2)
+    monkeypatch.setattr(settings, "auth_login_ip_max_attempts", 100)
+
+    wrong = _login_payload(auth_user) | {"password": "senha-errada"}
+    for _ in range(2):
+        response = await auth_client.post(LOGIN, json=wrong)
+        assert response.status_code == 401
+
+    blocked = await auth_client.post(LOGIN, json=_login_payload(auth_user))
+    assert blocked.status_code == 429
+    assert blocked.headers.get("Retry-After") is not None
+    assert blocked.json() == {
+        "detail": "Muitas solicitações. Tente novamente em instantes."
+    }
+
+
+async def test_successful_login_resets_rate_limit_counter(
+    auth_client,
+    auth_user,
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(settings, "auth_login_max_attempts", 1)
+    monkeypatch.setattr(settings, "auth_login_ip_max_attempts", 2)
+
+    first = await auth_client.post(LOGIN, json=_login_payload(auth_user))
+    assert first.status_code == 200
+    second = await auth_client.post(LOGIN, json=_login_payload(auth_user))
+    assert second.status_code == 200
+
+
+async def test_login_rate_limit_by_ip_covers_unknown_tenants(
+    auth_client,
+    auth_user,
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(settings, "auth_login_ip_max_attempts", 2)
+
+    payload = _login_payload(auth_user) | {"tenant_slug": "slug-inexistente"}
+    for _ in range(2):
+        response = await auth_client.post(LOGIN, json=payload)
+        assert response.status_code == 401
+
+    blocked = await auth_client.post(LOGIN, json=payload)
+    assert blocked.status_code == 429

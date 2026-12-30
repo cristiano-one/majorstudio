@@ -45,6 +45,7 @@ source "$RESTIC_ENV_FILE"
 
 require_env_file
 cd "$MAJOR_ROOT"
+umask 077
 
 HOSTNAME_TAG="$(hostname -s 2>/dev/null || echo 'major-server')"
 RESTORE_TAG="${RESTORE_TAG:-$HOSTNAME_TAG}"
@@ -130,8 +131,9 @@ compose exec -T postgres psql -U "$DB_USER" -d postgres -v ON_ERROR_STOP=1 \
   -c "CREATE DATABASE \"${DB_NAME}\";" >/dev/null
 
 compose exec -T postgres pg_restore \
-  --clean --if-exists --no-owner --no-privileges -U "$DB_USER" -d "$DB_NAME" \
+  --clean --if-exists --no-owner -U "$DB_USER" -d "$DB_NAME" \
   < "$DUMP_FILE"
+reapply_restore_privileges
 
 log "== 5/6 Restaurando storage =="
 STORAGE_PROVIDER="$(env_get STORAGE_PROVIDER)"

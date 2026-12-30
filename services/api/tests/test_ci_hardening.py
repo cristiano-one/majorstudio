@@ -229,3 +229,143 @@ def test_zero_leak_security_gate_fails_when_no_tests_collected() -> None:
     text = PIPELINE.read_text(encoding="utf-8")
     assert "|| [ $? -eq 5 ]" not in text
     assert "uv run pytest -q -m security" in text
+
+
+def test_ci_actions_pinned_to_full_sha_and_toolchains_exact() -> None:
+    text = PIPELINE.read_text(encoding="utf-8")
+    data = yaml.safe_load(text)
+
+    uses: list[str] = []
+
+    def walk(node: object) -> None:
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if key == "uses" and isinstance(value, str):
+                    uses.append(value)
+                else:
+                    walk(value)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item)
+
+    walk(data)
+    assert uses
+    for use in uses:
+        assert re.fullmatch(r"[^@\s]+@[0-9a-f]{40}", use), use
+
+    # Toolchain exata e verificada por hash (sem pip install uv/floating).
+    assert "pip install uv" not in text
+    assert "UV_VERSION=\"0.13.13\"" in text
+    assert "282acd989aab172885143c209d8ecf3b5cce1d38a8756f243567853039f26dde" in text
+    assert "sha256sum -c -" in text
+    for job, expected in (("test-web", "9.15.9"), ("test-mobile", "12.28.0")):
+        steps = data["jobs"][job]["steps"]
+        pnpm_steps = [s for s in steps if str(s.get("uses", "")).startswith("pnpm/action-setup@")]
+        assert len(pnpm_steps) == 1
+        assert str(pnpm_steps[0]["with"]["version"]) == expected
+
+    # Lockfiles congelados sem fallback que regenere dependências.
+    assert "uv lock --check" in text
+    assert "uv sync --frozen --all-extras --dev" in text
+    assert "uv pip install" not in text
+    assert "|| pnpm install" not in text
+    assert "|| uv" not in text
+    assert text.count("pnpm install --frozen-lockfile") == 2
+
+    # Imagens de serviço do CI também fixadas por digest.
+    services = data["jobs"]["test-api"]["services"]
+    for name in ("postgres", "redis"):
+        assert "@sha256:" in str(services[name]["image"]), name
+
+    # packages:write somente nos jobs de build.
+    assert "packages" not in str(data.get("permissions", {}))
+    jobs_with_packages = {
+        name
+        for name, job in data["jobs"].items()
+        if "packages" in (job.get("permissions") or {})
+    }
+    assert jobs_with_packages == {"build-api", "build-web"}
+
+
+def test_prod_compose_has_no_insecure_defaults_and_isolates_owner_credentials() -> None:
+    raw = COMPOSE.read_text(encoding="utf-8")
+    data = yaml.safe_load(raw)
+    services = data["services"]
+
+    assert "PAYMENT_PROVIDER:-mock" not in raw
+    assert "PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:?" in raw
+
+    # Senha do app obrigatória, distinta e sem fallback para POSTGRES_PASSWORD.
+    assert "POSTGRES_APP_PASSWORD:-" not in raw
+    assert "POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:?" in raw
+    assert "POSTGRES_APP_PASSWORD: ${POSTGRES_PASSWORD}" not in raw
+    postgres_env = services["postgres"]["environment"]
+    assert "POSTGRES_APP_PASSWORD" in postgres_env
+    assert "POSTGRES_SYSTEM_PASSWORD" in postgres_env
+
+    # Runtime (api/worker/scheduler) não recebe owner/DDL nem senhas do banco.
+    for name in ("api", "worker", "scheduler"):
+        env = services[name]["environment"]
+        for forbidden in (
+            "POSTGRES_USER",
+            "POSTGRES_PASSWORD",
+            "POSTGRES_APP_PASSWORD",
+            "POSTGRES_SYSTEM_PASSWORD",
+        ):
+            assert forbidden not in env, (name, forbidden)
+        assert "${MIGRATION_DATABASE_URL" not in str(env["MIGRATION_DATABASE_URL"])
+        assert "${SYSTEM_DATABASE_URL:?" in str(env["MIGRATION_DATABASE_URL"])
+        assert str(env["PAYMENT_PROVIDER"]).startswith("${PAYMENT_PROVIDER:?")
+
+    migrate_env = services["migrate"]["environment"]
+    assert "migrations" in services["migrate"]["profiles"]
+    assert "${MIGRATION_DATABASE_URL:?" in str(migrate_env["MIGRATION_DATABASE_URL"])
+
+    # Traefik: limite de body no edge + rota de upload com teto maior.
+    api_labels = services["api"]["labels"]
+    assert "api-body-limit@file" in api_labels["traefik.http.routers.major-api.middlewares"]
+    assert (
+        "api-upload-body-limit@file"
+        in api_labels["traefik.http.routers.major-api-upload.middlewares"]
+    )
+    assert int(api_labels["traefik.http.routers.major-api-upload.priority"]) > int(
+        api_labels["traefik.http.routers.major-api.priority"]
+    )
+    dynamic = yaml.safe_load((REPO_ROOT / "infra" / "traefik" / "dynamic.yml").read_text())
+    middlewares = dynamic["http"]["middlewares"]
+    default_limit = middlewares["api-body-limit"]["buffering"]["maxRequestBodyBytes"]
+    upload_limit = middlewares["api-upload-body-limit"]["buffering"]["maxRequestBodyBytes"]
+    assert 0 < default_limit <= 1024 * 1024
+    assert default_limit < upload_limit <= 12 * 1024 * 1024
+
+
+def test_init_script_requires_distinct_app_and_system_roles() -> None:
+    text = (REPO_ROOT / "infra" / "postgres" / "init" / "01-init-rls-roles.sh").read_text()
+    assert "POSTGRES_APP_PASSWORD:-${POSTGRES_PASSWORD" not in text
+    assert 'APP_PASSWORD="${POSTGRES_APP_PASSWORD:-}"' in text
+    assert 'APP_PASSWORD" = "$POSTGRES_PASSWORD' in text
+    assert "POSTGRES_SYSTEM_PASSWORD" in text
+    assert "BYPASSRLS" in text
+    assert "NOBYPASSRLS" in text
+
+
+def test_bootstrap_verifies_downloads_uses_private_tmp_and_no_mock_default() -> None:
+    text = BOOTSTRAP.read_text(encoding="utf-8")
+    assert "RESTIC_SHA256_AMD64" in text
+    assert "sha256sum -c -" in text
+    assert "mktemp -d" in text
+    assert "/tmp/restic" not in text
+    assert "9DC858229FC7DD38854AE2D88D81803C0EBFCD88" in text
+    assert "gpg --show-keys" in text
+    assert "PAYMENT_PROVIDER=mock" not in text
+    assert "SYSTEM_DATABASE_URL=" in text
+    assert "POSTGRES_SYSTEM_PASSWORD" in text
+
+
+def test_env_prod_example_has_distinct_placeholders_and_required_payment() -> None:
+    text = ENV_EXAMPLE.read_text(encoding="utf-8")
+    assert "POSTGRES_APP_PASSWORD=CHANGE_ME_APP" in text
+    assert "POSTGRES_SYSTEM_PASSWORD=CHANGE_ME_SYSTEM" in text
+    assert "SYSTEM_DATABASE_URL=" in text
+    assert "PAYMENT_PROVIDER=mock" not in text
+    assert "PAYMENT_PROVIDER=CHANGE_ME" in text

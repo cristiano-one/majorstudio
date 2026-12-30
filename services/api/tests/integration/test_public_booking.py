@@ -167,6 +167,7 @@ async def _public_booking(
         "service_id": str(service_id),
         "starts_at": starts_at.isoformat(),
         "full_name": full_name,
+        "consent": True,
     }
     if collaborator_id is not None:
         payload["collaborator_id"] = str(collaborator_id)
@@ -851,6 +852,7 @@ async def test_public_booking_requires_future_timezone_aware_start(
             "collaborator_id": str(collaborator.user_id),
             "starts_at": "2027-01-20T13:00:00",
             "full_name": "Cliente Público",
+            "consent": True,
         },
     )
     assert naive.status_code == 422

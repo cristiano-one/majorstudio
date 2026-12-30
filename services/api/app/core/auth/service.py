@@ -28,6 +28,12 @@ from app.core.auth.security import (
     verify_password,
 )
 from app.core.config import settings
+from app.core.rate_limit import (
+    auth_rate_limit_key,
+    enforce_key_rate_limit,
+    global_auth_rate_limit_key,
+    reset_rate_limits,
+)
 from app.db.rls import set_tenant_context
 from app.models.tenant import Tenant
 from app.models.user import User
@@ -151,15 +157,50 @@ class AuthService:
         self.session = session
         self.redis = redis
 
-    async def login(self, *, tenant_slug: str, email: str, password: str) -> TokenPair:
+    async def login(
+        self,
+        *,
+        tenant_slug: str,
+        email: str,
+        password: str,
+        client_ip: str | None = None,
+    ) -> TokenPair:
         tenant_id = await self._resolve_tenant(tenant_slug)
+        normalized_email = email.strip().lower()
+        window_seconds = settings.auth_rate_limit_window_seconds
+        limit_keys: list[str] = []
+        ip_key = global_auth_rate_limit_key(
+            "login_ip",
+            client_ip or "unknown",
+        )
+        await enforce_key_rate_limit(
+            self.redis,
+            key=ip_key,
+            limit=settings.auth_login_ip_max_attempts,
+            window_seconds=window_seconds,
+        )
+        limit_keys.append(ip_key)
+        if tenant_id is not None:
+            account_key = auth_rate_limit_key(
+                tenant_id,
+                "login_account",
+                normalized_email,
+            )
+            await enforce_key_rate_limit(
+                self.redis,
+                key=account_key,
+                limit=settings.auth_login_max_attempts,
+                window_seconds=window_seconds,
+            )
+            limit_keys.append(account_key)
+
         if tenant_id is None:
             verify_dummy_password(password)
             raise InvalidCredentialsError
 
         await set_tenant_context(self.session, tenant_id)
         user = await self.session.scalar(
-            select(User).where(User.email == email.strip().lower())
+            select(User).where(User.email == normalized_email)
         )
         if user is None:
             verify_dummy_password(password)
@@ -189,7 +230,9 @@ class AuthService:
             raise InvalidCredentialsError
         await ensure_tenant_access(self.session, tenant)
 
-        return await self._issue_pair(user, auth_version=auth_version)
+        pair = await self._issue_pair(user, auth_version=auth_version)
+        await reset_rate_limits(self.redis, *limit_keys)
+        return pair
 
     async def refresh(self, refresh_token: str) -> TokenPair:
         try:
@@ -208,7 +251,7 @@ class AuthService:
         revoked_at = await self.redis.get(
             revoked_at_key(payload.tenant_id, payload.user_id)
         )
-        if revoked_at is not None and payload.issued_at_ms < int(revoked_at):
+        if revoked_at is not None and payload.issued_at_ms <= int(revoked_at):
             raise InvalidRefreshTokenError
 
         await set_tenant_context(self.session, payload.tenant_id)

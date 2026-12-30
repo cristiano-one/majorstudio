@@ -10,14 +10,15 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from collections.abc import Mapping
-from typing import Any
+from collections.abc import Awaitable, Mapping
+from typing import Any, cast
 from uuid import UUID, uuid4
 
+from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.redis import create_redis
+from app.core.redis import create_redis, tenant_key
 from app.modules.agenda.public_service import PublicBookingError
 from app.modules.ai.service import AiTenantNotFoundError, handle_tenant_message
 from app.modules.whatsapp.webhook import MetaInboundMessage
@@ -29,6 +30,68 @@ WHATSAPP_INBOUND_JOB_ALIASES: tuple[str, ...] = (
     WHATSAPP_INBOUND_JOB_TYPE,
     "whatsapp.inbound.process",
 )
+WEBHOOK_RATE_WINDOW_SECONDS = 60
+WEBHOOK_RATE_MAX_PER_PHONE = 20
+WEBHOOK_RATE_MAX_PER_TENANT = 120
+
+
+async def allow_whatsapp_inbound_message(
+    redis: Redis,
+    *,
+    tenant_id: UUID,
+    phone: str,
+    window_seconds: int = WEBHOOK_RATE_WINDOW_SECONDS,
+    max_per_phone: int = WEBHOOK_RATE_MAX_PER_PHONE,
+    max_per_tenant: int = WEBHOOK_RATE_MAX_PER_TENANT,
+) -> bool:
+    """Rate limit de entrada do webhook por telefone e por tenant.
+
+    Chaves sempre prefixadas com ``tenant:{tenant_id}:`` e telefone apenas em
+    hash (sem PII em claro no Redis).
+    """
+    window = max(1, int(window_seconds))
+    phone_digest = hashlib.sha256(phone.encode("utf-8")).hexdigest()[:32]
+    phone_key = tenant_key(
+        tenant_id,
+        "whatsapp",
+        "webhook_rate",
+        "phone",
+        phone_digest,
+    )
+    tenant_rate_key = tenant_key(
+        tenant_id,
+        "whatsapp",
+        "webhook_rate",
+        "tenant",
+    )
+    phone_count = int(
+        cast(
+            int,
+            await cast(
+                Awaitable[object],
+                redis.incr(phone_key),
+            ),
+        )
+    )
+    if phone_count == 1:
+        await cast(Awaitable[object], redis.expire(phone_key, window))
+    if phone_count > max(1, int(max_per_phone)):
+        return False
+    tenant_count = int(
+        cast(
+            int,
+            await cast(
+                Awaitable[object],
+                redis.incr(tenant_rate_key),
+            ),
+        )
+    )
+    if tenant_count == 1:
+        await cast(
+            Awaitable[object],
+            redis.expire(tenant_rate_key, window),
+        )
+    return tenant_count <= max(1, int(max_per_tenant))
 
 
 def build_inbound_job_id(phone_number_id: str, external_id: str | None) -> str:

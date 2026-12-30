@@ -38,6 +38,19 @@ http:
         burst: 60
         period: 1s
 
+    # Limite de corpo no edge (1 MiB) — alinhado ao middleware da API.
+    # Rejeita corpos grandes antes de chegarem aos handlers não autenticados.
+    api-body-limit:
+      buffering:
+        maxRequestBodyBytes: 1048576
+        memRequestBodyBytes: 65536
+
+    # Uploads autenticados (anexos/transcrição): 10 MiB + overhead multipart.
+    api-upload-body-limit:
+      buffering:
+        maxRequestBodyBytes: 12582912
+        memRequestBodyBytes: 1048576
+
     # Link público de agendamento
     web-rate-limit:
       rateLimit:

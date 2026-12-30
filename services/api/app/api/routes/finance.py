@@ -189,7 +189,12 @@ async def update_account_endpoint(
             account=account,
             changes=body.model_dump(exclude_unset=True),
         )
-    except (FinanceNotFoundError, FinanceConflictError) as exc:
+    except (
+        FinanceNotFoundError,
+        FinanceConflictError,
+        FinanceValidationError,
+        CashRegisterConflictError,
+    ) as exc:
         raise _map_error(exc) from exc
     await record_audit(
         session,

@@ -50,6 +50,7 @@ from app.core.auth.dependencies import (
 )
 from app.core.config import settings
 from app.core.internal_auth import verify_internal_token
+from app.core.rate_limit import RateLimitExceededError
 from app.core.redis import get_redis, tenant_key
 from app.db.session import get_session
 from app.integrations.groq import GroqError
@@ -70,8 +71,16 @@ from app.modules.ai.providers import (
     list_chat_models,
     supported_chat_providers,
 )
+from app.modules.ai.rate_limit import (
+    AiInFlightLimitError,
+    ai_in_flight_slot,
+    command_in_flight_ttl,
+    enforce_ai_rate_limit,
+    transcribe_in_flight_ttl,
+)
 from app.modules.ai.service import (
     AiApprovalError,
+    AiConversationBusyError,
     AiConversationNotFoundError,
     AiTenantNotFoundError,
     ai_summary,
@@ -97,6 +106,14 @@ router = APIRouter(prefix="/ai", tags=["major-ai"])
 _require_manager = require_roles(UserRole.OWNER, UserRole.ADMIN)
 _require_owner = require_roles(UserRole.OWNER)
 _require_ai_inbox = require_ai_inbox
+
+
+def _too_many_requests(exc: RateLimitExceededError) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        detail=str(exc),
+        headers={"Retry-After": str(exc.retry_after)},
+    )
 
 
 @router.post(
@@ -562,6 +579,11 @@ async def close_endpoint(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Conversa não encontrada",
         ) from exc
+    except AiConversationBusyError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
     await record_audit(
         session,
         tenant_id=principal.tenant_id,
@@ -592,27 +614,50 @@ async def command_endpoint(
     redis: Redis = Depends(get_redis),
 ) -> AiCommandResponse:
     try:
-        reply, drafts, conversation_id = await run_command(
-            session,
+        await enforce_ai_rate_limit(
             redis,
-            principal=principal,
-            text=body.text,
-            conversation_id=body.conversation_id,
+            tenant_id=principal.tenant_id,
+            scope="command",
+            user_id=principal.user_id,
         )
-    except AiCommandUnavailableError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=str(exc),
-        ) from exc
-    except AiCommandRateLimitError as exc:
+    except RateLimitExceededError as exc:
+        raise _too_many_requests(exc) from exc
+    try:
+        async with ai_in_flight_slot(
+            redis,
+            tenant_id=principal.tenant_id,
+            scope="command",
+            user_id=principal.user_id,
+            ttl_seconds=command_in_flight_ttl(),
+        ):
+            try:
+                reply, drafts, conversation_id = await run_command(
+                    session,
+                    redis,
+                    principal=principal,
+                    text=body.text,
+                    conversation_id=body.conversation_id,
+                )
+            except AiCommandUnavailableError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=str(exc),
+                ) from exc
+            except AiCommandRateLimitError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail=str(exc),
+                ) from exc
+            except AiCommandExecutionError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_502_BAD_GATEWAY,
+                    detail=str(exc),
+                ) from exc
+    except AiInFlightLimitError as exc:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail=str(exc),
-        ) from exc
-    except AiCommandExecutionError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=str(exc),
+            headers={"Retry-After": "5"},
         ) from exc
 
     await record_audit(
@@ -743,19 +788,43 @@ async def transcribe_command_endpoint(
     file: UploadFile = File(...),
     principal: Principal = Depends(get_current_principal),
     session: AsyncSession = Depends(get_tenant_session),
+    redis: Redis = Depends(get_redis),
 ) -> AiTranscriptionResponse:
+    try:
+        await enforce_ai_rate_limit(
+            redis=redis,
+            tenant_id=principal.tenant_id,
+            scope="transcribe",
+            user_id=principal.user_id,
+        )
+    except RateLimitExceededError as exc:
+        raise _too_many_requests(exc) from exc
     data = await file.read(settings.groq_audio_max_bytes + 1)
     try:
-        text = await transcribe_command_audio(
-            session,
-            principal=principal,
-            filename=file.filename or "audio.webm",
-            content_type=file.content_type or "",
-            data=data,
-        )
-    except AiTranscriptionError as exc:
+        async with ai_in_flight_slot(
+            redis,
+            tenant_id=principal.tenant_id,
+            scope="transcribe",
+            user_id=principal.user_id,
+            ttl_seconds=transcribe_in_flight_ttl(),
+        ):
+            try:
+                text = await transcribe_command_audio(
+                    session,
+                    principal=principal,
+                    filename=file.filename or "audio.webm",
+                    content_type=file.content_type or "",
+                    data=data,
+                )
+            except AiTranscriptionError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=str(exc),
+                ) from exc
+    except AiInFlightLimitError as exc:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail=str(exc),
+            headers={"Retry-After": "5"},
         ) from exc
     return AiTranscriptionResponse(text=text)

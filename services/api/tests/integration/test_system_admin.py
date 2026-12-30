@@ -1,5 +1,6 @@
 """Console master: senha master, perfis de negócio e bloqueio clínico."""
 
+import asyncio
 from uuid import uuid4
 
 import pytest
@@ -171,6 +172,51 @@ async def test_system_admin_is_disabled_without_password(
         json={"password": "qualquer"},
     )
     assert response.status_code == 503
+
+
+async def test_master_login_rate_limit_ignores_spoofed_forwarded_for(
+    auth_client,
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(settings, "system_admin_password", "master-test-123")
+    monkeypatch.setattr(settings, "trusted_proxies", "")
+
+    for index in range(10):
+        response = await auth_client.post(
+            SYSTEM_LOGIN,
+            headers={"X-Forwarded-For": f"203.0.113.{index + 1}"},
+            json={"password": "senha-errada"},
+        )
+        assert response.status_code == 401
+
+    blocked = await auth_client.post(
+        SYSTEM_LOGIN,
+        headers={"X-Forwarded-For": "203.0.113.250"},
+        json={"password": "master-test-123"},
+    )
+    assert blocked.status_code == 429
+    assert blocked.headers.get("Retry-After") is not None
+
+
+async def test_master_login_attempt_limit_is_atomic_under_concurrency(
+    auth_client,
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(settings, "system_admin_password", "master-test-123")
+
+    responses = await asyncio.gather(
+        *[
+            auth_client.post(
+                SYSTEM_LOGIN,
+                json={"password": f"senha-errada-{index}"},
+            )
+            for index in range(15)
+        ]
+    )
+    statuses = [response.status_code for response in responses]
+
+    assert statuses.count(401) == 10
+    assert statuses.count(429) == 5
 
 
 async def test_master_password_rotation_invalidates_console_sessions(

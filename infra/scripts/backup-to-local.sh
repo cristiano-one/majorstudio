@@ -23,6 +23,7 @@
 # ==============================================================================
 
 set -euo pipefail
+umask 077
 
 BACKUPS_ROOT="${MAJOR_BACKUPS_DIR:-$HOME/Backups/major}"
 REMOTE_BASE="/opt/major-studio"
@@ -100,7 +101,10 @@ if [[ -z "$OUT_FILE" ]]; then
   [[ -n "$OUT_DIR" ]] || OUT_DIR="$BACKUPS_ROOT"
   OUT_FILE="$OUT_DIR/$(basename "$TAR_PATH")"
 fi
-mkdir -p "$(dirname "$OUT_FILE")"
+OUT_PARENT="$(dirname "$OUT_FILE")"
+if [[ ! -d "$OUT_PARENT" ]]; then
+  install -d -m 700 "$OUT_PARENT"
+fi
 if [[ -e "$OUT_FILE" && $FORCE -eq 0 ]]; then
   echo "ERRO: '$OUT_FILE' já existe (use --force para sobrescrever)" >&2
   exit 1
@@ -142,12 +146,24 @@ else
   echo "== 4/4 (--no-verify: tamanho e SHA-256 não conferidos)"
 fi
 
+chmod 600 "$PART"
 mv "$PART" "$OUT_FILE"
+# Sidecar local confiável para o restore-from-local.sh conferir antes do upload.
+if [[ -z "${LOCAL_SHA:-}" ]] && command -v sha256sum >/dev/null; then
+  LOCAL_SHA="$(sha256sum "$OUT_FILE" | cut -d' ' -f1)"
+fi
+if [[ -n "${LOCAL_SHA:-}" ]]; then
+  printf '%s  %s\n' "$LOCAL_SHA" "$(basename "$OUT_FILE")" > "$OUT_FILE.sha256.tmp"
+  chmod 600 "$OUT_FILE.sha256.tmp"
+  mv "$OUT_FILE.sha256.tmp" "$OUT_FILE.sha256"
+else
+  echo "AVISO: sha256sum ausente; sidecar .sha256 não gerado." >&2
+fi
 
 if (( KEEP_REMOTE )); then
-  echo "Pacote mantido no nó: $TAR_PATH (--keep-remote)."
+  echo "Pacote mantido no nó: $TAR_PATH (e $TAR_PATH.sha256) (--keep-remote)."
 else
-  ssh -n "$SSH_HOST" "rm -f '$TAR_PATH'" 2>/dev/null || \
+  ssh -n "$SSH_HOST" "rm -f '$TAR_PATH' '$TAR_PATH.sha256'" 2>/dev/null || \
     echo "AVISO: não consegui remover $TAR_PATH no nó — remova à mão." >&2
 fi
 

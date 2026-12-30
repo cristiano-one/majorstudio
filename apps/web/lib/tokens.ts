@@ -9,6 +9,17 @@ export type TokenPair = {
 
 const ACCESS_TOKEN_KEY = "major.access_token";
 const REFRESH_TOKEN_KEY = "major.refresh_token";
+const SESSION_GENERATION_KEY = "major.session_generation";
+
+function createSessionGeneration(): string {
+  const random =
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID()
+      : `${Math.random().toString(36).slice(2)}${Math.random()
+          .toString(36)
+          .slice(2)}`;
+  return `${Date.now()}-${random}`;
+}
 
 if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
   // Outra aba pode trocar usuário/tenant no localStorage; limpa o cache local
@@ -17,17 +28,46 @@ if (typeof window !== "undefined" && typeof window.addEventListener === "functio
     if (
       event.key === null ||
       event.key === ACCESS_TOKEN_KEY ||
-      event.key === REFRESH_TOKEN_KEY
+      event.key === REFRESH_TOKEN_KEY ||
+      event.key === SESSION_GENERATION_KEY
     ) {
       clearSessionCache();
     }
   });
 }
 
+export function getSessionGeneration(): string {
+  return window.localStorage.getItem(SESSION_GENERATION_KEY) ?? "";
+}
+
+function bumpSessionGeneration(): string {
+  const next = createSessionGeneration();
+  window.localStorage.setItem(SESSION_GENERATION_KEY, next);
+  return next;
+}
+
 export function saveTokens(pair: TokenPair): void {
   window.localStorage.setItem(ACCESS_TOKEN_KEY, pair.access_token);
   window.localStorage.setItem(REFRESH_TOKEN_KEY, pair.refresh_token);
   clearSessionCache();
+}
+
+/**
+ * Persiste os tokens apenas se a geração da sessão não mudou desde o início
+ * da operação (ex.: logout em outra aba durante um refresh em andamento).
+ */
+export function saveTokensIfGeneration(
+  pair: TokenPair,
+  expectedGeneration: string,
+): boolean {
+  if (getSessionGeneration() !== expectedGeneration) return false;
+  saveTokens(pair);
+  if (getSessionGeneration() !== expectedGeneration) {
+    // Logout concorrente em outra aba entre a checagem e a escrita.
+    clearTokens();
+    return false;
+  }
+  return true;
 }
 
 export function getAccessToken(): string | null {
@@ -39,6 +79,9 @@ export function getRefreshToken(): string | null {
 }
 
 export function clearTokens(): void {
+  // Registra um novo epoch antes de remover os tokens: qualquer refresh em
+  // andamento em outra aba não pode re-persistir um par antigo depois disso.
+  bumpSessionGeneration();
   window.localStorage.removeItem(ACCESS_TOKEN_KEY);
   window.localStorage.removeItem(REFRESH_TOKEN_KEY);
   clearSessionCache();

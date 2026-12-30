@@ -43,6 +43,7 @@ async def _appointment(
     *,
     hour: int = 9,
     collaborator_id: object | None = None,
+    starts_at: datetime | None = None,
 ) -> dict:
     token = await _login(auth_client, tenant_users.users[UserRole.OWNER])
     suffix = uuid4().hex[:6]
@@ -77,10 +78,10 @@ async def _appointment(
                 collaborator_id
                 or tenant_users.users[UserRole.COLLABORATOR].user_id
             ),
-            "starts_at": datetime.combine(
-                DAY,
-                time(hour),
-                tzinfo=TZ,
+            "starts_at": (
+                starts_at
+                if starts_at is not None
+                else datetime.combine(DAY, time(hour), tzinfo=TZ)
             ).isoformat(),
         },
     )
@@ -92,7 +93,11 @@ async def test_public_checkin_marks_arrival(
     auth_client,
     tenant_users,
 ) -> None:
-    data = await _appointment(auth_client, tenant_users)
+    data = await _appointment(
+        auth_client,
+        tenant_users,
+        starts_at=datetime.now(TZ) + timedelta(minutes=15),
+    )
     link = await auth_client.post(
         f"{APPOINTMENTS}/{data['appointment']['id']}/checkin-link",
         headers=_auth(data["token"]),

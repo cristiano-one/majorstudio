@@ -103,6 +103,13 @@ async def create_client_subscription(
     start = now or datetime.now(UTC)
 
     if status == ClientSubscriptionStatus.ACTIVE:
+        # Serializa contratações concorrentes para o mesmo cliente: a linha do
+        # cliente é travada antes da checagem de assinatura ativa existente.
+        await session.scalar(
+            select(Client)
+            .where(Client.id == client.id)
+            .with_for_update()
+        )
         existing = await session.scalar(
             select(ClientSubscription)
             .where(

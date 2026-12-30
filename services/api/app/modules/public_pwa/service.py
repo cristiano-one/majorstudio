@@ -9,7 +9,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from redis.asyncio import Redis
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.schemas.agenda import AvailabilityResponse
@@ -53,17 +53,20 @@ from app.modules.agenda.public_service import (
     PublicBookingConflictError,
     PublicBookingError,
     PublicTenantNotFoundError,
+    _add_public_booking_consent,
     _client_by_phone,
     _eligible_professionals,
+    _lock_public_client_phone,
     _public_professional,
     _public_service,
     _tenant_id_by_slug,
-    normalize_phone,
+    canonical_phone,
 )
 from app.modules.agenda.service import (
     _as_utc,
     _compute_slots,
     _insert_appointment,
+    _rotate_checkin_token,
     _total_minutes,
     expire_pending_deposits,
     professional_is_free,
@@ -103,6 +106,8 @@ GUEST_BLOCKED_MESSAGE = (
     "Não foi possível concluir o agendamento. Fale com a recepção."
 )
 GENERIC_CONFIRM_ERROR = "Não foi possível confirmar este agendamento."
+MAX_PUBLIC_CHAT_HISTORY = 100
+MAX_PUBLIC_CHAT_MESSAGES = 100
 
 logger = logging.getLogger(__name__)
 
@@ -304,12 +309,16 @@ async def create_guest_appointment(
         ip_address=ip_address,
         limit=settings.public_rate_limit_sensitive_max_requests,
     )
-    phone = normalize_phone(payload.phone)
-    client = await _client_by_phone(session, phone)
-    if client is not None and client.is_blocked:
-        raise PublicBookingConflictError(GUEST_BLOCKED_MESSAGE)
-
+    if not payload.consent:
+        raise PublicBookingError("Consentimento obrigatório")
+    phone = canonical_phone(payload.phone)
     await expire_pending_deposits(session, tenant_id=tenant_id)
+    await _lock_public_client_phone(session, tenant_id=tenant_id, phone=phone)
+    existing = await _client_by_phone(session, phone)
+    if existing is not None:
+        # Sem prova de posse do telefone não vinculamos o convidado a um
+        # cliente existente (bloqueado ou não recebe o mesmo erro genérico).
+        raise PublicBookingConflictError(GUEST_BLOCKED_MESSAGE)
     service = await _public_service(session, payload.service_id)
 
     start = _as_utc(payload.starts_at)
@@ -361,22 +370,22 @@ async def create_guest_appointment(
     if len(name) < 2:
         raise PublicBookingError("Informe seu nome")
 
-    existing_client_name = client.full_name if client is not None else None
-    if client is None:
-        client = Client(
-            tenant_id=tenant_id,
-            full_name=name,
-            phone=phone,
-            score=100,
-            is_blocked=False,
-        )
-        session.add(client)
-        await session.flush()
-    appointment_client_name = (
-        name
-        if existing_client_name is not None and name != existing_client_name
-        else None
+    client = Client(
+        tenant_id=tenant_id,
+        full_name=name,
+        phone=phone,
+        score=100,
+        is_blocked=False,
     )
+    session.add(client)
+    await session.flush()
+    await _add_public_booking_consent(
+        session,
+        client=client,
+        terms_version=payload.consent_terms_version,
+        ip_address=ip_address,
+    )
+    appointment_client_name: str | None = None
 
     # Segurança/financeiro: convidado não consome cota/assinatura/créditos.
     deposit_amount = await resolve_deposit_amount(
@@ -413,6 +422,18 @@ async def create_guest_appointment(
         ex=settings.public_guest_booking_ttl_seconds,
     )
     payment = await get_payment_for_appointment(session, appointment.id)
+    await record_audit(
+        session,
+        tenant_id=tenant_id,
+        actor=None,
+        action="public.guest.appointment.create",
+        resource_type="appointment",
+        resource_id=appointment.id,
+        ip_address=ip_address,
+        details={"channel": "pwa"},
+        actor_role="PUBLIC",
+    )
+    await set_tenant_context(session, tenant_id)
     base = settings.public_booking_base_url.rstrip("/")
     confirmation_url = (
         f"{base}/cliente/{tenant.slug}/agendamento/{booking_token}"
@@ -464,14 +485,27 @@ async def _load_guest_appointment(
     tenant_id: UUID,
     appointment_id: UUID,
     client_id: UUID,
+    lock: bool = False,
 ) -> Appointment:
-    appointment = await session.get(Appointment, appointment_id)
+    statement = select(Appointment).where(Appointment.id == appointment_id)
+    if lock:
+        statement = statement.with_for_update().execution_options(
+            populate_existing=True
+        )
+    appointment = await session.scalar(statement)
     if (
         appointment is None
         or appointment.tenant_id != tenant_id
         or appointment.client_id != client_id
     ):
         raise PublicAppointmentNotFoundError
+    client = await session.scalar(
+        select(Client)
+        .where(Client.id == client_id)
+        .execution_options(populate_existing=True)
+    )
+    if client is None or client.is_blocked:
+        raise PublicBookingConflictError(GUEST_BLOCKED_MESSAGE)
     return appointment
 
 
@@ -574,6 +608,7 @@ async def confirm_guest_booking(
         tenant_id=tenant_id,
         appointment_id=appointment_id,
         client_id=client_id,
+        lock=True,
     )
     if appointment.status == AppointmentStatus.CONFIRMED:
         return await _guest_booking_response(
@@ -639,6 +674,7 @@ async def confirm_guest_mock_payment(
             tenant_id=tenant_id,
             appointment_id=appointment_id,
             client_id=client_id,
+            lock=True,
         )
     except PublicAppointmentNotFoundError as exc:
         raise PaymentNotFoundError from exc
@@ -664,7 +700,12 @@ async def confirm_guest_mock_payment(
 
     now = datetime.now(UTC)
     if payment.expires_at <= now:
-        await expire_payment(session, payment)
+        expired_appointment, _ = await expire_payment(session, payment)
+        if (
+            expired_appointment is not None
+            and expired_appointment.status == AppointmentStatus.EXPIRED
+        ):
+            _rotate_checkin_token(expired_appointment)
         await session.commit()
         await set_tenant_context(session, tenant_id)
         raise PublicBookingConflictError("Pagamento expirado")
@@ -754,6 +795,7 @@ async def _resolve_chat_session(
     ip_address: str | None,
     scope: str,
     limit: int,
+    lock: bool = False,
 ) -> tuple[UUID, Tenant, AiConversation, str]:
     tenant_id, tenant = await _resolve_active_tenant(session, slug)
     await _enforce_rate_limit(
@@ -778,7 +820,15 @@ async def _resolve_chat_session(
         conversation_id = UUID(str(raw))
     except ValueError as exc:
         raise PublicChatSessionError from exc
-    conversation = await session.get(AiConversation, conversation_id)
+    if lock:
+        conversation = await session.scalar(
+            select(AiConversation)
+            .where(AiConversation.id == conversation_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    else:
+        conversation = await session.get(AiConversation, conversation_id)
     if (
         conversation is None
         or conversation.tenant_id != tenant_id
@@ -792,13 +842,20 @@ async def _chat_messages(
     session: AsyncSession,
     conversation_id: UUID,
 ) -> list[PublicChatMessageResponse]:
-    messages = (
-        await session.scalars(
-            select(AiMessage)
-            .where(AiMessage.conversation_id == conversation_id)
-            .order_by(AiMessage.created_at, AiMessage.id)
-        )
-    ).all()
+    messages = list(
+        (
+            await session.scalars(
+                select(AiMessage)
+                .where(AiMessage.conversation_id == conversation_id)
+                .order_by(
+                    AiMessage.created_at.desc(),
+                    AiMessage.id.desc(),
+                )
+                .limit(MAX_PUBLIC_CHAT_HISTORY)
+            )
+        ).all()
+    )
+    messages.reverse()
     return [
         PublicChatMessageResponse(
             id=message.id,
@@ -1041,12 +1098,25 @@ async def send_public_chat_message(
         ip_address=ip_address,
         scope="chat_messages_post",
         limit=settings.public_rate_limit_chat_messages_max_requests,
+        lock=True,
     )
     if conversation.status == ConversationStatus.CLOSED:
         raise PublicChatClosedError("Conversa encerrada")
     cleaned = payload.text.strip()
     if not cleaned:
         raise PublicBookingError("Mensagem inválida")
+    message_count = int(
+        await session.scalar(
+            select(func.count(AiMessage.id)).where(
+                AiMessage.conversation_id == conversation.id
+            )
+        )
+        or 0
+    )
+    if message_count >= MAX_PUBLIC_CHAT_MESSAGES:
+        raise PublicBookingConflictError(
+            "Limite de mensagens da conversa atingido"
+        )
 
     _add_chat_message(
         session,
@@ -1086,7 +1156,9 @@ async def send_public_chat_message(
         )
     await session.commit()
     await set_tenant_context(session, tenant_id)
-    await redis.expire(key, settings.public_chat_session_ttl_seconds)
+    final_status = ConversationStatus(conversation.status)
+    if final_status != ConversationStatus.CLOSED:
+        await redis.expire(key, settings.public_chat_session_ttl_seconds)
     return PublicChatMessagesResponse(
         messages=await _chat_messages(session, conversation.id),
         status=conversation.status,

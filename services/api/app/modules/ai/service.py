@@ -43,6 +43,11 @@ from app.modules.agenda.public_service import (
     create_magic_link,
     normalize_phone,
 )
+from app.modules.ai.conversation_state import (
+    ConversationStateBusyError,
+    conversation_state_lock,
+    mark_conversation_closed,
+)
 from app.modules.ai.llm import LLM_INTENTS, compose_reply
 from app.modules.ai.privacy import PiiVault
 from app.modules.ai.providers import supported_chat_providers
@@ -180,6 +185,10 @@ class AiConversationNotFoundError(Exception):
 
 class AiApprovalError(Exception):
     """Conversa não está aguardando aprovação."""
+
+
+class AiConversationBusyError(Exception):
+    """Conversa em atualização concorrente; tente novamente."""
 
 
 def _normalize_text(value: str) -> str:
@@ -499,6 +508,21 @@ async def handle_tenant_message(
             status=conversation.status,
         )
 
+    if (
+        conversation.status == ConversationStatus.HUMAN
+        or conversation.needs_approval
+    ):
+        # Atendimento humano/aguardando aprovação: grava apenas a entrada do
+        # paciente (já adicionada acima) e não responde automaticamente nem
+        # altera approval_note.
+        await session.commit()
+        return WhatsAppWebhookResponse(
+            conversation_id=conversation.id,
+            reply="",
+            intent="human",
+            status=conversation.status,
+        )
+
     tenant_settings = await session.get(TenantSettings, tenant_id)
     agent_name = (
         tenant_settings.agent_name if tenant_settings is not None else "Major"
@@ -620,6 +644,7 @@ async def handle_tenant_message(
             redis=redis,
             conversation_id=conversation.id,
             client=client,
+            session=session,
         )
         if composed is not None:
             reply = composed
@@ -787,12 +812,23 @@ async def approve_conversation(
     mask_phone: bool = False,
 ) -> AiConversationDetailResponse:
     """Aprova a exceção solicitada e devolve a conversa para a MAJOR IA."""
-    conversation = await _get_conversation(session, conversation_id)
+    conversation = await session.scalar(
+        select(AiConversation)
+        .where(AiConversation.id == conversation_id)
+        .with_for_update()
+    )
+    if conversation is None:
+        raise AiConversationNotFoundError
     if not conversation.needs_approval or (
         conversation.status == ConversationStatus.CLOSED
     ):
+        await session.rollback()
         raise AiApprovalError
-    _ensure_whatsapp_window_open(conversation)
+    try:
+        _ensure_whatsapp_window_open(conversation)
+    except Exception:
+        await session.rollback()
+        raise
     conversation.needs_approval = False
     conversation.approval_note = None
     conversation.status = ConversationStatus.OPEN
@@ -873,40 +909,56 @@ async def close_conversation(
     redis: Redis | None = None,
     mask_phone: bool = False,
 ) -> AiConversationDetailResponse:
-    conversation = await _get_conversation(session, conversation_id)
-    conversation.status = ConversationStatus.CLOSED
-    conversation.needs_approval = False
-    conversation.approval_note = None
-    await session.commit()
-    if conversation.channel == "WHATSAPP":
-        await PiiVault.clear_session(
+    try:
+        async with conversation_state_lock(
             redis,
             tenant_id=tenant_id,
-            scope="wa",
-            session_id=str(conversation.id),
-        )
-        await clear_whatsapp_history(
-            redis,
-            tenant_id=tenant_id,
-            conversation_id=conversation.id,
-        )
-    elif conversation.channel == "WEB":
-        await PiiVault.clear_session(
-            redis,
-            tenant_id=tenant_id,
-            scope="web",
-            session_id=str(conversation.id),
-        )
-        if redis is not None:
-            await redis.delete(
-                tenant_key(
-                    tenant_id,
-                    "ai",
-                    "web",
-                    "history",
-                    str(conversation.id),
-                )
+            conversation_id=conversation_id,
+            wait_seconds=5.0,
+        ):
+            conversation = await _get_conversation(session, conversation_id)
+            conversation.status = ConversationStatus.CLOSED
+            conversation.needs_approval = False
+            conversation.approval_note = None
+            await session.commit()
+            await mark_conversation_closed(
+                redis,
+                tenant_id=tenant_id,
+                conversation_id=conversation.id,
             )
+            if conversation.channel == "WHATSAPP":
+                await PiiVault.clear_session(
+                    redis,
+                    tenant_id=tenant_id,
+                    scope="wa",
+                    session_id=str(conversation.id),
+                )
+                await clear_whatsapp_history(
+                    redis,
+                    tenant_id=tenant_id,
+                    conversation_id=conversation.id,
+                )
+            elif conversation.channel == "WEB":
+                await PiiVault.clear_session(
+                    redis,
+                    tenant_id=tenant_id,
+                    scope="web",
+                    session_id=str(conversation.id),
+                )
+                if redis is not None:
+                    await redis.delete(
+                        tenant_key(
+                            tenant_id,
+                            "ai",
+                            "web",
+                            "history",
+                            str(conversation.id),
+                        )
+                    )
+    except ConversationStateBusyError as exc:
+        raise AiConversationBusyError(
+            "A conversa está sendo atualizada. Tente novamente."
+        ) from exc
     await set_tenant_context(session, tenant_id)
     return await conversation_detail(
         session,

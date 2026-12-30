@@ -120,9 +120,10 @@ sudo -u major bash /opt/major-studio/infra/scripts/deploy.sh
 
 Ou via Portainer (acesso só por túnel SSH/loopback), com a Stack apontando para
 `infra/compose/docker-compose.prod.yml` no branch `main`, variáveis copiadas do
-`.env`, e **Pull and redeploy**. Em produção as migrations rodam com
-`MIGRATION_DATABASE_URL`; confirme `alembic heads` = `0048_whatsapp_consent_optout`
-ou a head atual.
+`.env`, e **Pull and redeploy**. Em produção as migrations rodam no serviço
+one-off `migrate` (única service com `MIGRATION_DATABASE_URL` owner):
+`docker compose --env-file .env -f infra/compose/docker-compose.prod.yml --profile migrations run --rm --no-deps migrate`;
+confirme `alembic heads` igual à head atual aplicada.
 
 Valide:
 
@@ -226,6 +227,7 @@ Checklist completo: [`whatsapp-tech-provider.md`](whatsapp-tech-provider.md)
 - [ ] Alertas: orçamento/limites na Oracle, healthchecks do backup, monitorar
       disco (`df -h`), logs (`docker compose logs`) e qualidade do número
       WhatsApp.
-- [ ] `PAYMENT_PROVIDER=mock` ciente: Pix real ainda não integrado nesta fase.
+- [ ] `PAYMENT_PROVIDER` real configurado (mock é proibido em produção); roles
+      `major_app`/`major_system` com senhas distintas e URL owner só no `migrate`.
 - [ ] Testar restore/migração pelo menos uma vez em ambiente de homologação
       ([`migracao-servidor.md`](migracao-servidor.md)).

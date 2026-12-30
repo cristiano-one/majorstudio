@@ -115,6 +115,7 @@ async def _public_book(
             "collaborator_id": str(collaborator_id),
             "starts_at": _at(10).isoformat(),
             "full_name": full_name,
+            "consent": True,
         },
     )
     assert response.status_code == 201, response.text

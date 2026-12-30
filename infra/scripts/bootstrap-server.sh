@@ -140,8 +140,17 @@ fi
 if ! command -v docker >/dev/null 2>&1; then
   log "Instalando Docker Engine..."
   install -m 0755 -d /etc/apt/keyrings
-  curl -fsSL "https://download.docker.com/linux/${ID}/gpg" -o /etc/apt/keyrings/docker.asc
-  chmod a+r /etc/apt/keyrings/docker.asc
+  docker_key_tmp="$(mktemp)"
+  curl -fsSL --retry 3 "https://download.docker.com/linux/${ID}/gpg" -o "$docker_key_tmp"
+  expected_fpr="9DC858229FC7DD38854AE2D88D81803C0EBFCD88"
+  actual_fpr="$(gpg --show-keys --with-colons "$docker_key_tmp" 2>/dev/null \
+    | awk -F: '$1 == "fpr" { print toupper($10); exit }')"
+  if [ "$actual_fpr" != "$expected_fpr" ]; then
+    rm -f "$docker_key_tmp"
+    die "fingerprint da chave apt do Docker divergente (esperado $expected_fpr, obtido ${actual_fpr:-vazio})."
+  fi
+  install -m 0644 "$docker_key_tmp" /etc/apt/keyrings/docker.asc
+  rm -f "$docker_key_tmp"
   printf 'deb [arch=%s signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/%s %s stable\n' \
     "$(dpkg --print-architecture)" "$ID" "${VERSION_CODENAME}" \
     > /etc/apt/sources.list.d/docker.list
@@ -157,20 +166,30 @@ usermod -aG docker "$DEPLOY_USER"
 # restic (release oficial — o pacote do apt costuma ser antigo demais)
 # ------------------------------------------------------------------------------
 RESTIC_VERSION="${RESTIC_VERSION:-0.17.3}"
+# SHA-256 oficiais do release restic 0.17.3 (SHA256SUMS). Para outra versão,
+# defina RESTIC_SHA256_AMD64/RESTIC_SHA256_ARM64; mismatch aborta o bootstrap.
+RESTIC_SHA256_AMD64="${RESTIC_SHA256_AMD64:-5097faeda6aa13167aae6e36efdba636637f8741fed89bbf015678334632d4d3}"
+RESTIC_SHA256_ARM64="${RESTIC_SHA256_ARM64:-db27b803534d301cef30577468cf61cb2e242165b8cd6d8cd6efd7001be2e557}"
 if ! command -v restic >/dev/null 2>&1; then
-  log "Instalando restic $RESTIC_VERSION (release oficial)..."
+  log "Instalando restic $RESTIC_VERSION (release oficial, SHA-256 verificado)..."
   arch="$(dpkg --print-architecture)"
   case "$arch" in
-    amd64) restic_arch="amd64" ;;
-    arm64) restic_arch="arm64" ;;
+    amd64) restic_arch="amd64"; expected_sha="$RESTIC_SHA256_AMD64" ;;
+    arm64) restic_arch="arm64"; expected_sha="$RESTIC_SHA256_ARM64" ;;
     *) die "arquitetura $arch não suportada para instalação do restic." ;;
   esac
-  curl -fsSL \
+  [ -n "$expected_sha" ] || die "SHA-256 do restic não definido para $arch."
+  tmp_dir="$(mktemp -d)"
+  cleanup_restic_tmp() { rm -rf "$tmp_dir"; }
+  trap cleanup_restic_tmp EXIT HUP INT TERM
+  curl -fsSL --retry 3 \
     "https://github.com/restic/restic/releases/download/v${RESTIC_VERSION}/restic_${RESTIC_VERSION}_linux_${restic_arch}.bz2" \
-    -o /tmp/restic.bz2
-  bzip2 -d -f /tmp/restic.bz2
-  install -m 0755 /tmp/restic /usr/local/bin/restic
-  rm -f /tmp/restic
+    -o "$tmp_dir/restic.bz2"
+  printf '%s  %s\n' "$expected_sha" "$tmp_dir/restic.bz2" | sha256sum -c -
+  bzip2 -d -f "$tmp_dir/restic.bz2"
+  install -m 0755 "$tmp_dir/restic" /usr/local/bin/restic
+  rm -rf "$tmp_dir"
+  trap - EXIT HUP INT TERM
 fi
 
 # ------------------------------------------------------------------------------
@@ -263,6 +282,7 @@ else
   log "Gerando $ENV_PATH com senhas alfanuméricas fortes..."
   PG_PASS="$(gen_alnum 48)"
   PG_APP_PASS="$(gen_alnum 48)"
+  PG_SYSTEM_PASS="$(gen_alnum 48)"
   REDIS_PASS="$(gen_alnum 48)"
   JWT_SECRET="$(gen_alnum 64)"
   APP_SECRET="$(gen_alnum 64)"
@@ -274,6 +294,7 @@ else
   STORAGE_SECRET="$(gen_alnum 48)"
   PG_USER="major"
   PG_APP_USER="major_app"
+  PG_SYSTEM_USER="major_system"
   PG_DB="major"
 
   umask 077
@@ -297,9 +318,13 @@ POSTGRES_USER=$PG_USER
 POSTGRES_PASSWORD=$PG_PASS
 POSTGRES_APP_USER=$PG_APP_USER
 POSTGRES_APP_PASSWORD=$PG_APP_PASS
+POSTGRES_SYSTEM_USER=$PG_SYSTEM_USER
+POSTGRES_SYSTEM_PASSWORD=$PG_SYSTEM_PASS
 # Conexão runtime do FastAPI: usa role major_app (NOSUPERUSER + NOBYPASSRLS)
 DATABASE_URL=postgresql+asyncpg://$PG_APP_USER:$PG_APP_PASS@postgres:5432/$PG_DB
-# Conexão de migrations (Alembic DDL): usa owner major
+# Console master/workers (role major_system, sem DDL, BYPASSRLS p/ cross-tenant)
+SYSTEM_DATABASE_URL=postgresql+asyncpg://$PG_SYSTEM_USER:$PG_SYSTEM_PASS@postgres:5432/$PG_DB
+# Conexão de migrations (Alembic DDL): usa owner major — NUNCA exposta ao runtime
 MIGRATION_DATABASE_URL=postgresql+asyncpg://$PG_USER:$PG_PASS@postgres:5432/$PG_DB
 
 REDIS_PASSWORD=$REDIS_PASS
@@ -345,8 +370,8 @@ AI_API_KEY=
 WHISPER_PROVIDER=groq
 WHISPER_API_KEY=
 
-# Pagamentos permanecem em modo mock nesta fase (Pix real ainda não integrado).
-PAYMENT_PROVIDER=mock
+# OBRIGATÓRIO: defina o provedor real de pagamentos. `mock` é proibido em produção.
+PAYMENT_PROVIDER=
 PAYMENT_API_KEY=
 PAYMENT_WEBHOOK_SECRET=$WEBHOOK_SECRET
 
@@ -377,7 +402,7 @@ EOF
 
   install -m 600 -o "$DEPLOY_USER" -g "$DEPLOY_USER" "$ENV_TMP" "$ENV_PATH"
   rm -f "$ENV_TMP"
-  unset PG_PASS PG_APP_PASS REDIS_PASS JWT_SECRET APP_SECRET ENC_KEY WEBHOOK_SECRET VERIFY_TOKEN INTERNAL_TOKEN STORAGE_KEY STORAGE_SECRET
+  unset PG_PASS PG_APP_PASS PG_SYSTEM_PASS REDIS_PASS JWT_SECRET APP_SECRET ENC_KEY WEBHOOK_SECRET VERIFY_TOKEN INTERNAL_TOKEN STORAGE_KEY STORAGE_SECRET
   log "Segredos gravados em $ENV_PATH (chmod 600). Valores não exibidos."
 fi
 
@@ -428,6 +453,7 @@ cat <<EOF
 
  2. Revise $ENV_PATH e preencha integrações manuais:
       IMAGE_TAG (OBRIGATÓRIO: tag imutável da release, ex.: v1.2.3 ou sha-<commit>; nunca latest)
+      PAYMENT_PROVIDER (OBRIGATÓRIO: provedor real; mock é proibido em produção)
       SMTP_HOST/SMTP_USER/SMTP_PASSWORD (EMAIL_PROVIDER=smtp já ativo)
       WHATSAPP_APP_ID/WHATSAPP_APP_SECRET/WHATSAPP_CONFIG_ID
       SYSTEM_ADMIN_PASSWORD (opcional; necessário p/ console master /sistema)

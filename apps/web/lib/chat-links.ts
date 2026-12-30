@@ -32,6 +32,15 @@ export function sanitizeChatUrl(raw: string): URL | null {
   try {
     const url = new URL(candidate);
     if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    // Rejeita caminhos que o navegador resolveria como URL protocol-relative
+    // (//evil.example) ou com barra invertida inicial (/\evil.example).
+    if (
+      url.pathname.startsWith("//") ||
+      url.pathname.startsWith("/\\") ||
+      url.pathname.includes("\\")
+    ) {
+      return null;
+    }
     return url;
   } catch {
     return null;
@@ -70,7 +79,11 @@ export function parseChatMessage(
     if (!url || !isTrustedChatUrl(url, origin)) {
       return match;
     }
-    const internal = url.pathname.startsWith("/");
+    const safeRelative =
+      url.pathname.startsWith("/") &&
+      !url.pathname.startsWith("//") &&
+      !url.pathname.startsWith("/\\");
+    const internal = safeRelative;
     const href = `${url.pathname}${url.search}${url.hash}`;
     const external = !internal;
     if (!seen.has(href)) {

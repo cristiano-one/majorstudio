@@ -15,11 +15,29 @@
 set -Eeuo pipefail
 
 APP_USER="${POSTGRES_APP_USER:-major_app}"
-APP_PASSWORD="${POSTGRES_APP_PASSWORD:-${POSTGRES_PASSWORD:-}}"
+APP_PASSWORD="${POSTGRES_APP_PASSWORD:-}"
+SYSTEM_USER="${POSTGRES_SYSTEM_USER:-major_system}"
+SYSTEM_PASSWORD="${POSTGRES_SYSTEM_PASSWORD:-}"
 
 if [ -z "$APP_PASSWORD" ]; then
-  echo "ERRO: POSTGRES_APP_PASSWORD (ou POSTGRES_PASSWORD) não definido." >&2
+  echo "ERRO: POSTGRES_APP_PASSWORD é obrigatório (não herda POSTGRES_PASSWORD)." >&2
   exit 1
+fi
+
+if [ -n "${POSTGRES_PASSWORD:-}" ] && [ "$APP_PASSWORD" = "$POSTGRES_PASSWORD" ]; then
+  echo "ERRO: POSTGRES_APP_PASSWORD deve ser diferente de POSTGRES_PASSWORD (owner)." >&2
+  exit 1
+fi
+
+if [ -n "$SYSTEM_PASSWORD" ]; then
+  if [ -n "${POSTGRES_PASSWORD:-}" ] && [ "$SYSTEM_PASSWORD" = "$POSTGRES_PASSWORD" ]; then
+    echo "ERRO: POSTGRES_SYSTEM_PASSWORD deve ser diferente de POSTGRES_PASSWORD (owner)." >&2
+    exit 1
+  fi
+  if [ "$SYSTEM_PASSWORD" = "$APP_PASSWORD" ]; then
+    echo "ERRO: POSTGRES_SYSTEM_PASSWORD deve ser diferente de POSTGRES_APP_PASSWORD." >&2
+    exit 1
+  fi
 fi
 
 psql -v ON_ERROR_STOP=1 \
@@ -69,3 +87,46 @@ SELECT format(
   :'owner_user', :'app_user'
 ) \gexec
 EOSQL
+
+# Role dedicada ao console master/workers (cross-tenant, sem DDL/superuser).
+# É opcional para compatibilidade com ambientes de teste/dev antigos; em
+# produção o compose exige POSTGRES_SYSTEM_PASSWORD.
+if [ -n "$SYSTEM_PASSWORD" ]; then
+  psql -v ON_ERROR_STOP=1 \
+    --username "$POSTGRES_USER" \
+    --dbname "$POSTGRES_DB" \
+    -v system_user="$SYSTEM_USER" \
+    -v system_password="$SYSTEM_PASSWORD" \
+    -v db_name="$POSTGRES_DB" \
+    -v owner_user="$POSTGRES_USER" <<'EOSQL'
+-- Role de sistema: NOSUPERUSER/NOINHERIT, sem DDL, com BYPASSRLS apenas para
+-- rotas /sistema e enumeracao de tenants pelos workers.
+SELECT CASE
+  WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'system_user') THEN
+    format(
+      'ALTER ROLE %I WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT BYPASSRLS PASSWORD %L',
+      :'system_user', :'system_password'
+    )
+  ELSE
+    format(
+      'CREATE ROLE %I WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT BYPASSRLS PASSWORD %L',
+      :'system_user', :'system_password'
+    )
+END \gexec
+
+SELECT format('GRANT CONNECT ON DATABASE %I TO %I', :'db_name', :'system_user') \gexec
+SELECT format('GRANT USAGE ON SCHEMA public TO %I', :'system_user') \gexec
+SELECT format('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO %I', :'system_user') \gexec
+SELECT format('GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO %I', :'system_user') \gexec
+SELECT format(
+  'ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO %I',
+  :'owner_user', :'system_user'
+) \gexec
+SELECT format(
+  'ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO %I',
+  :'owner_user', :'system_user'
+) \gexec
+EOSQL
+else
+  echo "AVISO: POSTGRES_SYSTEM_PASSWORD ausente; role $SYSTEM_USER não criada (permitido apenas em dev/testes)." >&2
+fi

@@ -375,6 +375,7 @@ async def test_public_low_score_requires_deposit_without_leak(
             "collaborator_id": str(collaborator.user_id),
             "starts_at": _at(13).isoformat(),
             "full_name": client["full_name"],
+            "consent": True,
         },
     )
 

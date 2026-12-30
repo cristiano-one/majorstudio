@@ -47,6 +47,32 @@ router = APIRouter(prefix="/tenants", tags=["tenants"])
 _require_owner_or_admin = require_roles(UserRole.OWNER, UserRole.ADMIN)
 _require_owner = require_roles(UserRole.OWNER)
 
+_OWNER_ONLY_AI_FIELDS = frozenset(
+    {
+        "ai_provider",
+        "ai_model",
+        "ai_fallback_model",
+        "ai_transcription_model",
+        "ai_api_key",
+        "clear_ai_api_key",
+    }
+)
+_OWNER_ONLY_FINANCE_FIELDS = frozenset(
+    {
+        "fiscal_enabled",
+        "fiscal_provider",
+        "fiscal_municipality",
+        "fiscal_service_code",
+        "fiscal_email",
+        "cash_register_enabled",
+        "enable_tithe_and_offering",
+        "tithe_percentage",
+        "offering_amount",
+        "default_commission_percentage",
+        "default_commission_base",
+    }
+)
+
 
 @router.post(
     "",
@@ -202,24 +228,24 @@ async def current_tenant_settings(
 )
 async def update_tenant_settings_endpoint(
     body: TenantSettingsUpdateRequest,
+    request: Request,
     principal: Principal = Depends(_require_owner_or_admin),
     session: AsyncSession = Depends(get_tenant_session),
 ) -> TenantSettingsResponse:
     changes = body.model_dump(exclude_unset=True)
-    ai_fields = {
-        "ai_provider",
-        "ai_model",
-        "ai_transcription_model",
-        "ai_api_key",
-        "clear_ai_api_key",
-    }
-    if principal.role is not UserRole.OWNER and ai_fields.intersection(changes):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Somente o proprietário altera o provedor de IA.",
-        )
+    if principal.role is not UserRole.OWNER:
+        if _OWNER_ONLY_AI_FIELDS.intersection(changes):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Somente o proprietário altera o provedor de IA.",
+            )
+        if _OWNER_ONLY_FINANCE_FIELDS.intersection(changes):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Somente o proprietário altera configurações financeiras.",
+            )
     try:
-        return await update_tenant_settings(
+        updated = await update_tenant_settings(
             session,
             tenant_id=principal.tenant_id,
             changes=changes,
@@ -229,6 +255,18 @@ async def update_tenant_settings_endpoint(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=str(exc),
         ) from exc
+    if changes:
+        await record_audit(
+            session,
+            tenant_id=principal.tenant_id,
+            actor=principal,
+            action="tenant.settings.update",
+            resource_type="tenant_settings",
+            resource_id=principal.tenant_id,
+            ip_address=client_ip(request),
+            details={"changed_fields": sorted(changes.keys())},
+        )
+    return updated
 
 
 @router.get(

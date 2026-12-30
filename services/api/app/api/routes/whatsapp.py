@@ -39,6 +39,7 @@ from app.models import (
 from app.modules.billing.access import is_tenant_access_blocked
 from app.modules.whatsapp.queue import (
     WHATSAPP_INBOUND_JOB_TYPE,
+    allow_whatsapp_inbound_message,
     build_inbound_job_id,
     build_inbound_payload,
 )
@@ -53,7 +54,7 @@ from app.modules.whatsapp.service import (
     test_connection_enabled,
 )
 from app.modules.whatsapp.webhook import parse_inbound_messages
-from app.workers.queue import enqueue_job
+from app.workers.queue import QueueLimitExceededError, enqueue_job
 
 logger = logging.getLogger(__name__)
 
@@ -61,6 +62,33 @@ router = APIRouter(prefix="/whatsapp", tags=["whatsapp"])
 
 _require_manager = require_roles(UserRole.OWNER, UserRole.ADMIN)
 _require_owner = require_roles(UserRole.OWNER)
+_MAX_WEBHOOK_BODY_BYTES = 1024 * 1024
+
+
+async def _read_limited_webhook_body(request: Request) -> bytes:
+    """Lê o corpo do webhook com teto rígido antes de HMAC/JSON."""
+    declared_header = request.headers.get("content-length")
+    if declared_header:
+        try:
+            declared = int(declared_header)
+        except ValueError:
+            declared = None
+        if declared is not None and declared > _MAX_WEBHOOK_BODY_BYTES:
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail="Payload muito grande",
+            )
+    chunks = bytearray()
+    async for chunk in request.stream():
+        if not chunk:
+            continue
+        if len(chunks) + len(chunk) > _MAX_WEBHOOK_BODY_BYTES:
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail="Payload muito grande",
+            )
+        chunks.extend(chunk)
+    return bytes(chunks)
 
 
 def _connection_response(
@@ -286,7 +314,7 @@ async def receive_webhook_endpoint(
     session: AsyncSession = Depends(get_session),
     redis: Redis = Depends(get_redis),
 ) -> dict[str, str]:
-    raw_body = await request.body()
+    raw_body = await _read_limited_webhook_body(request)
     if not verify_meta_signature(
         raw_body=raw_body,
         signature_header=request.headers.get("x-hub-signature-256", ""),
@@ -325,6 +353,27 @@ async def receive_webhook_endpoint(
             )
             continue
         try:
+            allowed = await allow_whatsapp_inbound_message(
+                redis,
+                tenant_id=tenant_id,
+                phone=message.phone,
+            )
+        except Exception:
+            enqueue_failed = True
+            logger.exception(
+                "Falha ao aplicar rate limit do webhook WhatsApp do tenant %s",
+                tenant_id,
+            )
+            continue
+        if not allowed:
+            logger.warning(
+                "Rate limit do webhook WhatsApp excedido tenant=%s",
+                tenant_id,
+            )
+            # Responde 200 para a Meta não martelar reenvios; a mensagem é
+            # descartada antes de qualquer trabalho de IA/fila.
+            continue
+        try:
             await enqueue_job(
                 redis,
                 tenant_id,
@@ -335,6 +384,12 @@ async def receive_webhook_endpoint(
                     message.external_id,
                 ),
                 dedupe=True,
+            )
+        except QueueLimitExceededError:
+            enqueue_failed = True
+            logger.warning(
+                "Fila de webhook WhatsApp cheia tenant=%s",
+                tenant_id,
             )
         except Exception:
             enqueue_failed = True

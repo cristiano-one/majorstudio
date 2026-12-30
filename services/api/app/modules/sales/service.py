@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.api.schemas.clients import ClientCreditUsageCreateRequest
 from app.api.schemas.sales import (
@@ -68,12 +69,26 @@ async def get_sale(session: AsyncSession, sale_id: UUID) -> Sale:
     return sale
 
 
+async def _lock_sale(session: AsyncSession, sale_id: UUID) -> Sale:
+    sale = await session.scalar(
+        select(Sale)
+        .where(Sale.id == sale_id)
+        .options(selectinload(Sale.items))
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if sale is None:
+        raise SaleNotFoundError
+    return sale
+
+
 async def list_sales(
     session: AsyncSession,
     *,
     from_date: date,
     to_date: date,
     status: SaleStatus | None = None,
+    limit: int = 200,
 ) -> list[Sale]:
     query = (
         select(Sale)
@@ -84,6 +99,7 @@ async def list_sales(
             < datetime.combine(to_date, datetime.max.time(), tzinfo=UTC),
         )
         .order_by(Sale.created_at.desc())
+        .limit(max(1, min(limit, 200)))
     )
     if status is not None:
         query = query.where(Sale.status == status)
@@ -110,7 +126,7 @@ async def create_from_appointment(
     appointment_id: UUID,
 ) -> Sale:
     appointment = await session.get(Appointment, appointment_id)
-    if appointment is None:
+    if appointment is None or appointment.tenant_id != tenant_id:
         raise SaleNotFoundError
     if appointment.status in (
         AppointmentStatus.CANCELLED,
@@ -257,6 +273,7 @@ async def update_sale(
     sale: Sale,
     body: SaleUpdateRequest,
 ) -> Sale:
+    sale = await _lock_sale(session, sale.id)
     if sale.status != SaleStatus.OPEN:
         raise SaleValidationError("Comanda não está aberta")
     changes = body.model_dump(exclude_unset=True)
@@ -280,9 +297,15 @@ async def apply_credit(
     body: SaleCreditRequest,
     today: date,
 ) -> Sale:
+    sale = await _lock_sale(session, sale.id)
     if sale.status != SaleStatus.OPEN:
         raise SaleValidationError("Comanda não está aberta")
-    credit = await session.get(ClientCredit, body.credit_id)
+    credit = await session.scalar(
+        select(ClientCredit)
+        .where(ClientCredit.id == body.credit_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
     if credit is None or credit.client_id != sale.client_id:
         raise SaleValidationError("Crédito não pertence ao cliente")
     if body.amount > remaining_amount(credit):
@@ -331,25 +354,45 @@ async def close_sale(
     body: SaleCloseRequest,
     today: date,
 ) -> Sale:
+    sale = await _lock_sale(session, sale.id)
     if sale.status != SaleStatus.OPEN:
         raise SaleValidationError("Comanda não está aberta")
     if sale.subtotal <= 0:
         raise SaleValidationError("Comanda sem itens")
 
+    required_stock: dict[UUID, Decimal] = {}
     for item in sale.items:
-        if item.inventory_item_id is None:
-            continue
-        inventory = await session.get(InventoryItem, item.inventory_item_id)
+        if item.inventory_item_id is not None:
+            required_stock[item.inventory_item_id] = (
+                required_stock.get(item.inventory_item_id, Decimal("0"))
+                + Decimal(item.quantity)
+            )
+    inventory_items: dict[UUID, InventoryItem] = {}
+    for inventory_id in sorted(required_stock, key=str):
+        inventory = await session.scalar(
+            select(InventoryItem)
+            .where(InventoryItem.id == inventory_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
         if inventory is None:
             continue
-        if Decimal(item.quantity) > inventory.quantity:
+        if required_stock[inventory_id] > inventory.quantity:
             raise SaleValidationError(
                 f"Estoque insuficiente para {inventory.name}"
             )
+        inventory_items[inventory_id] = inventory
 
-    account = await session.get(FinancialAccount, body.account_id)
+    account = await session.scalar(
+        select(FinancialAccount)
+        .where(FinancialAccount.id == body.account_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
     if account is None:
         raise SaleValidationError("Conta/caixa não encontrada")
+    if not account.is_active:
+        raise SaleValidationError("Conta/caixa inativa.")
     cash_session_id: UUID | None = None
     if sale.total > 0:
         open_cash = await require_open_cash_session(
@@ -391,7 +434,7 @@ async def close_sale(
     for item in sale.items:
         if item.inventory_item_id is None:
             continue
-        inventory = await session.get(InventoryItem, item.inventory_item_id)
+        inventory = inventory_items.get(item.inventory_item_id)
         if inventory is None:
             continue
         inventory.quantity -= Decimal(item.quantity)
@@ -444,15 +487,30 @@ async def cancel_sale(
     *,
     sale: Sale,
 ) -> Sale:
+    sale = await _lock_sale(session, sale.id)
     if sale.status != SaleStatus.OPEN:
         raise SaleValidationError("Somente comanda aberta pode ser cancelada")
-    usages = (
-        await session.scalars(
-            select(ClientCreditUsage).where(ClientCreditUsage.sale_id == sale.id)
+    usages = list(
+        (
+            await session.scalars(
+                select(ClientCreditUsage).where(
+                    ClientCreditUsage.sale_id == sale.id
+                )
+            )
+        ).all()
+    )
+    locked_credits: dict[UUID, ClientCredit] = {}
+    for credit_id in sorted({usage.credit_id for usage in usages}, key=str):
+        credit = await session.scalar(
+            select(ClientCredit)
+            .where(ClientCredit.id == credit_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
-    ).all()
+        if credit is not None:
+            locked_credits[credit_id] = credit
     for usage in usages:
-        credit = await session.get(ClientCredit, usage.credit_id)
+        credit = locked_credits.get(usage.credit_id)
         if credit is not None:
             credit.used_amount = max(
                 credit.used_amount - usage.amount,

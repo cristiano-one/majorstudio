@@ -14,11 +14,13 @@ externo vê apenas tokens determinísticos no formato ``<<TIPO_N>>``.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
 import unicodedata
-from collections.abc import Iterable, Mapping
+from collections.abc import AsyncIterator, Iterable, Mapping
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
@@ -27,8 +29,10 @@ from uuid import UUID
 from app.core.config import settings
 from app.core.crypto import decrypt_text as _crypto_decrypt_text
 from app.core.crypto import encrypt_text as _crypto_encrypt_text
+from app.core.locks import acquire_lock, release_lock
 from app.core.redis import tenant_key
 from redis.asyncio import Redis
+from redis.exceptions import WatchError
 
 logger = logging.getLogger(__name__)
 
@@ -91,9 +95,80 @@ _ANY_MARKER_RE = re.compile(r"<<[^<>]*>>")
 _FLEX_SPACE_RE = re.compile(r"\s+")
 
 
+class PiiVaultBusyError(Exception):
+    """Outro turno está mutando o mesmo cofre PII neste momento."""
+
+
 def token_prefix(entity_type: PiiEntityType) -> str:
     """Prefixo legível do token para um tipo de entidade."""
     return TOKEN_PREFIXES[entity_type]
+
+
+def _neutralize_markers(text: str) -> str:
+    """Neutraliza marcadores ``<<...>>`` fornecidos por texto não confiável.
+
+    Tokens do cofre só podem nascer da redação feita pelo backend; qualquer
+    ocorrência literal vinda do usuário/modelo/ferramenta é trocada por
+    colchetes duplos ASCII para não ser confundida com um token real.
+    """
+    if not text or ("<<" not in text and ">>" not in text):
+        return text
+    replaced = _ANY_MARKER_RE.sub(
+        lambda match: match.group(0).replace("<<", "[[").replace(">>", "]]"),
+        text,
+    )
+    return replaced.replace("<<", "[[").replace(">>", "]]")
+
+
+def vault_lock_key(
+    tenant_id: UUID,
+    *,
+    scope: str,
+    session_id: str,
+) -> str:
+    """Chave Redis do lock de serialização do cofre (prefixada pelo tenant)."""
+    return tenant_key(
+        tenant_id,
+        "ai",
+        "pii",
+        "lock",
+        scope,
+        str(session_id),
+    )
+
+
+@asynccontextmanager
+async def vault_session_lock(
+    redis: Redis | None,
+    *,
+    tenant_id: UUID,
+    scope: str,
+    session_id: str,
+    ttl_seconds: int = 90,
+    wait_seconds: float = 2.0,
+) -> AsyncIterator[None]:
+    """Serializa load-modify-save do cofre por tenant/escopo/sessão."""
+    if redis is None:
+        yield
+        return
+    key = vault_lock_key(tenant_id, scope=scope, session_id=session_id)
+    token = await acquire_lock(redis, key, ttl_seconds=max(1, ttl_seconds))
+    if token is None and wait_seconds > 0:
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + wait_seconds
+        while token is None and loop.time() < deadline:
+            await asyncio.sleep(0.05)
+            token = await acquire_lock(
+                redis,
+                key,
+                ttl_seconds=max(1, ttl_seconds),
+            )
+    if token is None:
+        raise PiiVaultBusyError("Cofre PII em uso por outro turno.")
+    try:
+        yield
+    finally:
+        await release_lock(redis, key, token)
 
 
 def vault_key(tenant_id: UUID, *, scope: str, session_id: str) -> str:
@@ -244,18 +319,24 @@ _CNPJ_RE = re.compile(
 _ACCESS_KEY_RE = re.compile(r"(?<!\d)\d{44}(?!\d)")
 _CARD_CANDIDATE_RE = re.compile(r"(?<![\d-])(?:\d[ -]?){12,18}\d(?![\d-])")
 _PHONE_RE = re.compile(
-    r"(?<![\d])(?:(?:\+?55)\s*)?(?:\(\d{2}\)|\d{2})\s?"
-    r"(?:9?\d{4})[-\s.]?\d{4}(?!\d)"
+    r"(?<![\d])(?:(?:\+?55)\s*)?(?:\(\d{2}\)|\d{2})[\s.-]?"
+    r"(?:9?\d{4})[\s.-]?\d{4}(?!\d)"
 )
 _EMAIL_RE = re.compile(
     r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+\b"
 )
 _ZIP_RE = re.compile(r"(?<!\d)\d{5}-\d{3}(?!\d)")
 _ZIP_CONTEXT_RE = re.compile(r"(?i)\bCEP\s*:?\s*(\d{5}-?\d{3})\b")
+_ADDRESS_NEXT_ENTITY = (
+    r"(?:cartão|cartao|chave|cpf|cnpj|telefone|celular|e-?mail|email|"
+    r"cliente|paciente|cep)"
+)
 _ADDRESS_RE = re.compile(
     r"(?i)\b(?:Rua|Avenida|Av\.?|Alameda|Travessa|Praça|Praca|Estrada|Rodovia)\s+"
     r"[A-Za-zÀ-ÿ0-9][A-Za-zÀ-ÿ0-9\s,'/-]{1,140}?"
-    r"(?=\s*[.;!?]|\s+(?:e|com|em|para)\b|$)"
+    r"(?=\s*[.;!?]|\s+(?:e|com|em|para)\b|\s*,\s*"
+    + _ADDRESS_NEXT_ENTITY
+    + r"\b|$)"
 )
 _ADDRESS_COMPLEMENTS = frozenset(
     {
@@ -405,6 +486,19 @@ def _known_value_pattern(value: str) -> re.Pattern[str]:
     return re.compile(rf"(?<![\w]){body}(?![\w])", re.IGNORECASE)
 
 
+def _known_phone_pattern(value: str) -> re.Pattern[str]:
+    """Reconhece o telefone conhecido com separadores/DDI variados."""
+    normalized = normalize_br_phone(value)
+    if not normalized or not normalized.isdigit():
+        return _known_value_pattern(value)
+    sep = r"[\s().\-]*"
+    digits = sep.join(re.escape(char) for char in normalized)
+    return re.compile(
+        rf"(?<![\w])(?:\+?55{sep})?\(?{digits}\)?(?![\w])",
+        re.IGNORECASE,
+    )
+
+
 def _detect_known(
     text: str,
     entries: Iterable[VaultEntry],
@@ -415,7 +509,11 @@ def _detect_known(
         value = entry.value.strip()
         if not value:
             continue
-        pattern = _known_value_pattern(value)
+        pattern = (
+            _known_phone_pattern(value)
+            if entry.entity_type == PiiEntityType.PHONE
+            else _known_value_pattern(value)
+        )
         for match in pattern.finditer(text):
             candidates.append(
                 _Candidate(
@@ -476,14 +574,18 @@ def _detect_regex(text: str, *, allow_heuristics: bool = True) -> list[_Candidat
             add(PiiEntityType.ZIP, match.start(1), match.end(1), 76)
 
     for match in _ADDRESS_RE.finditer(text):
-        trimmed = _trim_address_match(match.group(0))
+        raw = match.group(0)
+        trimmed = _trim_address_match(raw)
         if trimmed:
+            # O span coberto deve ser sempre o match original completo: usar o
+            # comprimento do texto normalizado deixava o sufixo do endereço
+            # (número/cidade) em texto plano para o LLM.
             candidates.append(
                 _Candidate(
                     entity_type=PiiEntityType.ADDRESS,
                     start=match.start(),
-                    end=match.start() + len(trimmed),
-                    value=trimmed,
+                    end=match.end(),
+                    value=raw,
                     priority=65,
                 )
             )
@@ -629,6 +731,9 @@ class PiiVault:
         self._entries: dict[str, VaultEntry] = {}
         self._reverse: dict[tuple[PiiEntityType, str], str] = {}
         self._counters: dict[PiiEntityType, int] = {}
+        self._revision: int = 0
+        self._loaded_revision: int = 0
+        self._allowed_restore: set[str] = set()
 
     @property
     def key(self) -> str:
@@ -704,10 +809,14 @@ class PiiVault:
         self._entries.clear()
         self._reverse.clear()
         self._counters.clear()
+        self._allowed_restore.clear()
+        self._revision = 0
+        self._loaded_revision = 0
 
     def _serialize(self) -> str:
         payload = {
             "version": 1,
+            "revision": self._revision,
             "tenant_id": str(self.tenant_id),
             "counters": {
                 entity_type.value: count
@@ -776,16 +885,69 @@ class PiiVault:
                 if mapped_type is not None:
                     current = self._counters.get(mapped_type, 0)
                     self._counters[mapped_type] = max(current, index)
+        revision_raw = data.get("revision")
+        try:
+            revision = int(revision_raw) if revision_raw is not None else 1
+        except (TypeError, ValueError):
+            revision = 1
+        self._revision = max(0, revision)
+        self._loaded_revision = self._revision
 
-    async def save(self) -> None:
+    @staticmethod
+    def _revision_from_raw(raw: bytes | str | None) -> int:
+        if raw is None:
+            return 0
+        try:
+            text = raw.decode("utf-8") if isinstance(raw, bytes) else str(raw)
+            data = json.loads(decrypt_text(text))
+        except Exception:
+            return -1
+        if not isinstance(data, dict):
+            return -1
+        try:
+            return max(0, int(data.get("revision", 1)))
+        except (TypeError, ValueError):
+            return -1
+
+    async def save(self) -> bool:
+        """Persiste o cofre com controle otimista de revisão.
+
+        Retorna ``False`` quando outro turno alterou o cofre desde o ``load``;
+        nesse caso o escrita obsoleta é descartada em vez de sobrescrever o
+        mapeamento de tokens alheio.
+        """
         if self.redis is None:
-            return
+            return False
         ttl = max(1, int(settings.ai_privacy_ttl_seconds))
-        await self.redis.set(
-            self.key,
-            encrypt_text(self._serialize()),
-            ex=ttl,
-        )
+        pipeline_factory = getattr(self.redis, "pipeline", None)
+        if pipeline_factory is None:
+            self._revision = self._loaded_revision + 1
+            await self.redis.set(
+                self.key,
+                encrypt_text(self._serialize()),
+                ex=ttl,
+            )
+            self._loaded_revision = self._revision
+            return True
+        try:
+            async with pipeline_factory(transaction=True) as pipe:
+                await pipe.watch(self.key)
+                raw = await pipe.get(self.key)
+                current_revision = self._revision_from_raw(raw)
+                if current_revision != self._loaded_revision:
+                    await pipe.unwatch()
+                    self._revision = self._loaded_revision
+                    return False
+                self._revision = self._loaded_revision + 1
+                payload = encrypt_text(self._serialize())
+                pipe.multi()
+                pipe.set(self.key, payload, ex=ttl)
+                await pipe.execute()
+            self._loaded_revision = self._revision
+            return True
+        except WatchError:
+            self._revision = self._loaded_revision
+            return False
 
     async def clear(self) -> None:
         self._reset()
@@ -840,8 +1002,9 @@ class PiiVault:
         if value is None:
             return None
         cleaned = value.strip()
-        if len(cleaned) < 2 or "<<" in cleaned or ">>" in cleaned:
+        if len(cleaned) < 2:
             return None
+        cleaned = _neutralize_markers(cleaned)
         normalized = _normalize_value(entity_type, cleaned)
         if not normalized:
             return None
@@ -892,6 +1055,38 @@ class PiiVault:
             return existing
         return self._allocate(entity_type, cleaned, normalized)
 
+    def neutralize_markers(self, text: str) -> str:
+        """Escapa marcadores ``<<...>>`` de texto não confiável."""
+        if not settings.ai_privacy_enabled:
+            return text
+        return _neutralize_markers(text)
+
+    def _neutralize_disallowed_tokens(self, text: str) -> str:
+        """Mantém apenas tokens válidos já expostos no turno; escapa o resto."""
+        if not text or ("<<" not in text and ">>" not in text):
+            return text
+        protected: dict[str, str] = {}
+
+        def keep(match: re.Match[str]) -> str:
+            token = match.group(0)
+            if token in self._entries and token in self._allowed_restore:
+                placeholder = f"\x00TOKEN{len(protected)}\x00"
+                protected[placeholder] = token
+                return placeholder
+            return token.replace("<<", "[[").replace(">>", "]]")
+
+        result = _TOKEN_RE.sub(keep, text)
+        result = _neutralize_markers(result)
+        for placeholder, token in protected.items():
+            result = result.replace(placeholder, token)
+        return result
+
+    def allow_existing_tokens(self, text: str) -> None:
+        """Marca tokens já presentes em conteúdo confiável/tokenizado."""
+        if not settings.ai_privacy_enabled or not text:
+            return
+        self._allowed_restore.update(self.extract_tokens(text))
+
     def redact_text(
         self,
         text: str,
@@ -903,12 +1098,21 @@ class PiiVault:
         ) = None,
         *,
         allow_heuristics: bool = True,
+        neutralize_markers: bool = True,
+        allow_existing_tokens: bool = False,
+        restrict_existing_tokens: bool = False,
     ) -> str:
         """Substitui PII conhecida/heurística/regex por tokens tipados."""
         if not settings.ai_privacy_enabled:
             return text
         if not text:
             return text
+        if neutralize_markers:
+            text = _neutralize_markers(text)
+        elif restrict_existing_tokens:
+            text = self._neutralize_disallowed_tokens(text)
+        if allow_existing_tokens:
+            self._allowed_restore.update(self.extract_tokens(text))
         if known_entities:
             self.register_entities(known_entities)
         candidates = _detect_known(text, self._entries.values())
@@ -927,6 +1131,7 @@ class PiiVault:
             token = self._token_for(item.entity_type, item.value)
             if token is None:
                 continue
+            self._allowed_restore.add(token)
             parts.append(text[cursor : item.start])
             parts.append(token)
             cursor = item.end
@@ -948,8 +1153,23 @@ class PiiVault:
         return _TOKEN_RE.sub(replace, text)
 
     def unmask_input(self, text: str) -> str:
-        """Resolve tokens recebidos do LLM antes de consultar o banco."""
-        return self.restore_text(text)
+        """Resolve tokens recebidos do LLM antes de consultar o banco.
+
+        Somente tokens que apareceram no contexto da sessão/turno podem ser
+        resolvidos, impedindo que o modelo invente/advide tokens existentes no
+        cofre para acessar PII fora do que lhe foi exposto.
+        """
+        if not text or not settings.ai_privacy_enabled:
+            return text
+
+        def replace(match: re.Match[str]) -> str:
+            token = match.group(0)
+            entry = self._entries.get(token)
+            if entry is None or token not in self._allowed_restore:
+                return token
+            return entry.value
+
+        return _TOKEN_RE.sub(replace, text)
 
     def has_unresolved_tokens(self, text: str) -> bool:
         if not text:
@@ -972,12 +1192,21 @@ class PiiVault:
         ) = None,
         *,
         allow_heuristics: bool = True,
+        neutralize_markers: bool = True,
+        allow_existing_tokens: bool = False,
+        restrict_existing_tokens: bool = False,
     ) -> str:
         """Versão assíncrona que aceita NER opcional via ``to_thread``."""
         if not settings.ai_privacy_enabled:
             return text
         if not text:
             return text
+        if neutralize_markers:
+            text = _neutralize_markers(text)
+        elif restrict_existing_tokens:
+            text = self._neutralize_disallowed_tokens(text)
+        if allow_existing_tokens:
+            self._allowed_restore.update(self.extract_tokens(text))
         if known_entities:
             self.register_entities(known_entities)
         candidates = _detect_known(text, self._entries.values())
@@ -995,6 +1224,7 @@ class PiiVault:
             token = self._token_for(item.entity_type, item.value)
             if token is None:
                 continue
+            self._allowed_restore.add(token)
             parts.append(text[cursor : item.start])
             parts.append(token)
             cursor = item.end
@@ -1002,11 +1232,22 @@ class PiiVault:
         return "".join(parts)
 
     def restore_and_validate(self, text: str) -> str | None:
-        """Restaura a saída do LLM e rejeita tokens desconhecidos/quebrados."""
+        """Restaura a saída do LLM e rejeita tokens desconhecidos/quebrados.
+
+        Também aplica proveniência: só restaura tokens que foram expostos ao
+        modelo nesta sessão (gerados por redação/ferramenta ou presentes no
+        histórico confiável).
+        """
         if not settings.ai_privacy_enabled:
             return text
-        if self.has_unresolved_tokens(text) and not _TOKEN_RE.search(text):
+        tokens = self.extract_tokens(text)
+        if self.has_unresolved_tokens(text) and not tokens:
             return None
+        for token in tokens:
+            if token not in self._entries:
+                return None
+            if token not in self._allowed_restore:
+                return None
         restored = self.restore_text(text)
         if self.has_unresolved_tokens(restored):
             return None
@@ -1044,15 +1285,41 @@ def register_client_entities(vault: PiiVault | None, client: Any) -> None:
         vault.register_known(str(neighborhood).strip(), PiiEntityType.ADDRESS)
 
 
-def redact_nested_values(value: Any, vault: PiiVault) -> Any:
-    """Redige recursivamente strings de uma estrutura JSON (sem alterar chaves)."""
+def redact_nested_values(
+    value: Any,
+    vault: PiiVault,
+    *,
+    restrict_to_allowed: bool = False,
+) -> Any:
+    """Redige recursivamente strings de uma estrutura JSON (sem alterar chaves).
+
+    Em históricos carregados preserva tokens existentes e os marca como
+    permitidos; ao salvar (``restrict_to_allowed=True``) só mantém tokens
+    válidos expostos no turno, neutralizando marcadores inventados pelo modelo.
+    """
     if isinstance(value, str):
-        return vault.redact_text(value)
+        return vault.redact_text(
+            value,
+            neutralize_markers=False,
+            allow_existing_tokens=not restrict_to_allowed,
+            restrict_existing_tokens=restrict_to_allowed,
+        )
     if isinstance(value, list):
-        return [redact_nested_values(item, vault) for item in value]
+        return [
+            redact_nested_values(
+                item,
+                vault,
+                restrict_to_allowed=restrict_to_allowed,
+            )
+            for item in value
+        ]
     if isinstance(value, dict):
         return {
-            key: redact_nested_values(item, vault)
+            key: redact_nested_values(
+                item,
+                vault,
+                restrict_to_allowed=restrict_to_allowed,
+            )
             for key, item in value.items()
         }
     return value

@@ -211,6 +211,7 @@ async def _guest_booking(
         "starts_at": starts_at.isoformat(),
         "full_name": full_name,
         "phone": phone or _phone(),
+        "consent": True,
     }
     if collaborator_id is not None:
         payload["collaborator_id"] = str(collaborator_id)
@@ -763,10 +764,12 @@ async def test_guest_booking_does_not_consume_existing_subscription(
         full_name="Nome Digitado",
         phone=phone,
     )
-    assert created.status_code == 200, created.text
-    body = created.json()
-    assert body["used_subscription"] is False
-    assert body["status"] == "SCHEDULED"
+    # Sem prova de posse do telefone, o fluxo de convidado não vincula o
+    # agendamento a um cliente existente (mesma resposta genérica de bloqueio).
+    assert created.status_code == 409, created.text
+    assert created.json()["detail"] == (
+        "Não foi possível concluir o agendamento. Fale com a recepção."
+    )
 
     subs = await auth_client.get(SUBSCRIPTIONS, headers=_auth(token))
     assert subs.status_code == 200
@@ -781,9 +784,10 @@ async def test_guest_booking_does_not_consume_existing_subscription(
         params={"from_date": DAY.isoformat(), "to_date": DAY.isoformat()},
     )
     assert agenda.status_code == 200
-    row = next(item for item in agenda.json() if item["id"] == body["id"])
-    assert row["subscription_id"] is None
-    assert row["client_name"] == "Nome Digitado"
+    assert not any(
+        item["client_id"] == client["id"]
+        for item in agenda.json()
+    )
 
     clients = await auth_client.get(CLIENTS, headers=_auth(token))
     assert clients.status_code == 200

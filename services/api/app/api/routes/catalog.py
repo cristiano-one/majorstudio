@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -10,6 +10,7 @@ from app.api.schemas.catalog import (
     PackageCreateRequest,
     PackageResponse,
     PackageUpdateRequest,
+    ServiceCollaboratorResponse,
     ServiceCreateRequest,
     ServiceResponse,
     ServiceUpdateRequest,
@@ -17,8 +18,10 @@ from app.api.schemas.catalog import (
     SubscriptionPlanResponse,
     SubscriptionPlanUpdateRequest,
 )
+from app.core.audit import client_ip, record_audit
 from app.core.auth.dependencies import (
     Principal,
+    get_current_principal,
     get_tenant_session,
     require_roles,
 )
@@ -43,16 +46,62 @@ router = APIRouter(tags=["catalog"])
 _require_manager = require_roles(UserRole.OWNER, UserRole.ADMIN)
 
 
+def _service_snapshot(service: Service) -> dict[str, object]:
+    return {
+        "name": service.name,
+        "price": str(service.price),
+        "cost": str(service.cost),
+        "commission_percentage": (
+            str(service.commission_percentage)
+            if service.commission_percentage is not None
+            else None
+        ),
+        "commission_base": service.commission_base.value,
+        "requires_deposit": service.requires_deposit,
+        "deposit_amount": (
+            str(service.deposit_amount)
+            if service.deposit_amount is not None
+            else None
+        ),
+        "show_average_price": service.show_average_price,
+        "is_active": service.is_active,
+    }
+
+
+def _package_snapshot(package: Package) -> dict[str, object]:
+    return {
+        "name": package.name,
+        "total_price": str(package.total_price),
+        "is_active": package.is_active,
+    }
+
+
+def _plan_snapshot(plan: SubscriptionPlan) -> dict[str, object]:
+    return {
+        "name": plan.name,
+        "price": str(plan.price),
+        "billing_cycle": plan.billing_cycle.value,
+        "is_active": plan.is_active,
+    }
+
+
 @router.get(
     "/services",
-    response_model=list[ServiceResponse],
+    response_model=list[ServiceResponse | ServiceCollaboratorResponse],
     summary="Lista serviços do tenant",
 )
 async def list_services(
+    principal: Principal = Depends(get_current_principal),
     session: AsyncSession = Depends(get_tenant_session),
-) -> list[Service]:
+) -> list[ServiceResponse] | list[ServiceCollaboratorResponse]:
     result = await session.scalars(select(Service).order_by(Service.name))
-    return list(result.all())
+    services = list(result.all())
+    if principal.role in (UserRole.OWNER, UserRole.ADMIN):
+        return [ServiceResponse.model_validate(service) for service in services]
+    return [
+        ServiceCollaboratorResponse.model_validate(service)
+        for service in services
+    ]
 
 
 @router.post(
@@ -63,14 +112,26 @@ async def list_services(
 )
 async def create_service_endpoint(
     body: ServiceCreateRequest,
+    request: Request,
     principal: Principal = Depends(_require_manager),
     session: AsyncSession = Depends(get_tenant_session),
 ) -> Service:
-    return await create_service(
+    service = await create_service(
         session,
         tenant_id=principal.tenant_id,
         body=body,
     )
+    await record_audit(
+        session,
+        tenant_id=principal.tenant_id,
+        actor=principal,
+        action="service.create",
+        resource_type="service",
+        resource_id=service.id,
+        ip_address=client_ip(request),
+        details={"after": _service_snapshot(service)},
+    )
+    return service
 
 
 @router.patch(
@@ -81,6 +142,7 @@ async def create_service_endpoint(
 async def update_service_endpoint(
     service_id: UUID,
     body: ServiceUpdateRequest,
+    request: Request,
     principal: Principal = Depends(_require_manager),
     session: AsyncSession = Depends(get_tenant_session),
 ) -> Service:
@@ -90,17 +152,34 @@ async def update_service_endpoint(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Serviço não encontrado",
         )
+    changes = body.model_dump(exclude_unset=True)
+    before = _service_snapshot(service)
     try:
-        return await update_service(
+        updated = await update_service(
             session,
             service=service,
-            changes=body.model_dump(exclude_unset=True),
+            changes=changes,
         )
     except CatalogValidationError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=str(exc),
         ) from exc
+    await record_audit(
+        session,
+        tenant_id=principal.tenant_id,
+        actor=principal,
+        action="service.update",
+        resource_type="service",
+        resource_id=updated.id,
+        ip_address=client_ip(request),
+        details={
+            "fields": sorted(changes.keys()),
+            "before": before,
+            "after": _service_snapshot(updated),
+        },
+    )
+    return updated
 
 
 @router.delete(
@@ -110,6 +189,7 @@ async def update_service_endpoint(
 )
 async def delete_service_endpoint(
     service_id: UUID,
+    request: Request,
     principal: Principal = Depends(_require_manager),
     session: AsyncSession = Depends(get_tenant_session),
 ) -> None:
@@ -119,6 +199,7 @@ async def delete_service_endpoint(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Serviço não encontrado",
         )
+    before = _service_snapshot(service)
     try:
         await delete_service(session, service=service)
     except CatalogInUseError as exc:
@@ -126,6 +207,16 @@ async def delete_service_endpoint(
             status_code=status.HTTP_409_CONFLICT,
             detail="Serviço possui agendamentos/planos e não pode ser excluído",
         ) from exc
+    await record_audit(
+        session,
+        tenant_id=principal.tenant_id,
+        actor=principal,
+        action="service.delete",
+        resource_type="service",
+        resource_id=service_id,
+        ip_address=client_ip(request),
+        details={"before": before},
+    )
 
 
 @router.get(
@@ -148,11 +239,12 @@ async def list_packages(
 )
 async def create_package_endpoint(
     body: PackageCreateRequest,
+    request: Request,
     principal: Principal = Depends(_require_manager),
     session: AsyncSession = Depends(get_tenant_session),
 ) -> Package:
     try:
-        return await create_package(
+        package = await create_package(
             session,
             tenant_id=principal.tenant_id,
             body=body,
@@ -162,6 +254,17 @@ async def create_package_endpoint(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Serviço não encontrado",
         ) from exc
+    await record_audit(
+        session,
+        tenant_id=principal.tenant_id,
+        actor=principal,
+        action="package.create",
+        resource_type="package",
+        resource_id=package.id,
+        ip_address=client_ip(request),
+        details={"after": _package_snapshot(package)},
+    )
+    return package
 
 
 @router.patch(
@@ -172,6 +275,7 @@ async def create_package_endpoint(
 async def update_package_endpoint(
     package_id: UUID,
     body: PackageUpdateRequest,
+    request: Request,
     principal: Principal = Depends(_require_manager),
     session: AsyncSession = Depends(get_tenant_session),
 ) -> Package:
@@ -183,11 +287,28 @@ async def update_package_endpoint(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Pacote não encontrado",
         )
-    return await update_package(
+    changes = body.model_dump(exclude_unset=True)
+    before = _package_snapshot(package)
+    updated = await update_package(
         session,
         package=package,
-        changes=body.model_dump(exclude_unset=True),
+        changes=changes,
     )
+    await record_audit(
+        session,
+        tenant_id=principal.tenant_id,
+        actor=principal,
+        action="package.update",
+        resource_type="package",
+        resource_id=updated.id,
+        ip_address=client_ip(request),
+        details={
+            "fields": sorted(changes.keys()),
+            "before": before,
+            "after": _package_snapshot(updated),
+        },
+    )
+    return updated
 
 
 @router.delete(
@@ -197,6 +318,7 @@ async def update_package_endpoint(
 )
 async def delete_package_endpoint(
     package_id: UUID,
+    request: Request,
     principal: Principal = Depends(_require_manager),
     session: AsyncSession = Depends(get_tenant_session),
 ) -> None:
@@ -206,6 +328,7 @@ async def delete_package_endpoint(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Pacote não encontrado",
         )
+    before = _package_snapshot(package)
     try:
         await delete_package(session, package=package)
     except CatalogInUseError as exc:
@@ -213,6 +336,16 @@ async def delete_package_endpoint(
             status_code=status.HTTP_409_CONFLICT,
             detail="Pacote possui vínculos e não pode ser excluído",
         ) from exc
+    await record_audit(
+        session,
+        tenant_id=principal.tenant_id,
+        actor=principal,
+        action="package.delete",
+        resource_type="package",
+        resource_id=package_id,
+        ip_address=client_ip(request),
+        details={"before": before},
+    )
 
 
 @router.get(
@@ -237,11 +370,12 @@ async def list_subscription_plans(
 )
 async def create_subscription_plan_endpoint(
     body: SubscriptionPlanCreateRequest,
+    request: Request,
     principal: Principal = Depends(_require_manager),
     session: AsyncSession = Depends(get_tenant_session),
 ) -> SubscriptionPlan:
     try:
-        return await create_subscription_plan(
+        plan = await create_subscription_plan(
             session,
             tenant_id=principal.tenant_id,
             body=body,
@@ -251,6 +385,17 @@ async def create_subscription_plan_endpoint(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Serviço não encontrado",
         ) from exc
+    await record_audit(
+        session,
+        tenant_id=principal.tenant_id,
+        actor=principal,
+        action="subscription_plan.create",
+        resource_type="subscription_plan",
+        resource_id=plan.id,
+        ip_address=client_ip(request),
+        details={"after": _plan_snapshot(plan)},
+    )
+    return plan
 
 
 @router.patch(
@@ -261,6 +406,7 @@ async def create_subscription_plan_endpoint(
 async def update_subscription_plan_endpoint(
     plan_id: UUID,
     body: SubscriptionPlanUpdateRequest,
+    request: Request,
     principal: Principal = Depends(_require_manager),
     session: AsyncSession = Depends(get_tenant_session),
 ) -> SubscriptionPlan:
@@ -272,11 +418,28 @@ async def update_subscription_plan_endpoint(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Plano não encontrado",
         )
-    return await update_subscription_plan(
+    changes = body.model_dump(exclude_unset=True)
+    before = _plan_snapshot(plan)
+    updated = await update_subscription_plan(
         session,
         plan=plan,
-        changes=body.model_dump(exclude_unset=True),
+        changes=changes,
     )
+    await record_audit(
+        session,
+        tenant_id=principal.tenant_id,
+        actor=principal,
+        action="subscription_plan.update",
+        resource_type="subscription_plan",
+        resource_id=updated.id,
+        ip_address=client_ip(request),
+        details={
+            "fields": sorted(changes.keys()),
+            "before": before,
+            "after": _plan_snapshot(updated),
+        },
+    )
+    return updated
 
 
 @router.delete(
@@ -286,6 +449,7 @@ async def update_subscription_plan_endpoint(
 )
 async def delete_subscription_plan_endpoint(
     plan_id: UUID,
+    request: Request,
     principal: Principal = Depends(_require_manager),
     session: AsyncSession = Depends(get_tenant_session),
 ) -> None:
@@ -297,6 +461,7 @@ async def delete_subscription_plan_endpoint(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Plano não encontrado",
         )
+    before = _plan_snapshot(plan)
     try:
         await delete_subscription_plan(session, plan=plan)
     except CatalogInUseError as exc:
@@ -304,3 +469,13 @@ async def delete_subscription_plan_endpoint(
             status_code=status.HTTP_409_CONFLICT,
             detail="Plano possui assinaturas e não pode ser excluído",
         ) from exc
+    await record_audit(
+        session,
+        tenant_id=principal.tenant_id,
+        actor=principal,
+        action="subscription_plan.delete",
+        resource_type="subscription_plan",
+        resource_id=plan_id,
+        ip_address=client_ip(request),
+        details={"before": before},
+    )

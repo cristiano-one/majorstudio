@@ -120,9 +120,10 @@ if [ "$RUN_MIGRATIONS" = "1" ]; then
       compose up -d postgres redis
       wait_services_healthy 90 postgres redis || die "PostgreSQL/Redis não ficaram saudáveis a tempo."
 
-      log "Executando migrations do banco (Alembic + políticas RLS)..."
-      compose run --rm --no-deps api sh -c \
-        'if [ -f alembic.ini ]; then DATABASE_URL="${MIGRATION_DATABASE_URL:-$DATABASE_URL}" alembic upgrade head; else echo "alembic.ini ainda não encontrado; pulando migration."; fi'
+      log "Executando migrations do banco (Alembic + políticas RLS, owner only)..."
+      # O serviço one-off `migrate` é o único com a URL owner/DDL; a API em
+      # runtime usa apenas major_app (RLS) e o console/workers major_system.
+      compose --profile migrations run --rm --no-deps migrate
       ;;
   esac
 fi

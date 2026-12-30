@@ -19,6 +19,8 @@ from app.api.schemas.payroll import (
     PayrollEntryUpdateRequest,
 )
 from app.models import (
+    CashRegisterSession,
+    CashSessionStatus,
     EmploymentType,
     FinancialAccount,
     FinancialCategory,
@@ -29,7 +31,13 @@ from app.models import (
     PayrollKind,
     User,
 )
-from app.modules.finance.service import commission_items
+from app.modules.finance.csv_safety import sanitize_spreadsheet_text
+from app.modules.finance.service import (
+    CashRegisterConflictError,
+    FinanceValidationError,
+    commission_items,
+    require_open_cash_session,
+)
 
 ZERO = Decimal("0.00")
 CENT = Decimal("0.01")
@@ -106,9 +114,7 @@ def _financial_description_for_kind(kind: str, description: str) -> str:
 
 def _csv_safe(value: str) -> str:
     """Evita injeção de fórmula ao abrir o CSV no Excel/Sheets."""
-    if value and value[0] in ("=", "+", "-", "@"):
-        return f"'{value}"
-    return value
+    return sanitize_spreadsheet_text(value)
 
 
 async def list_payroll(
@@ -118,6 +124,7 @@ async def list_payroll(
     to_date: date,
     user_id: UUID | None = None,
     settlement: str | None = None,
+    limit: int = 200,
 ) -> list[tuple[PayrollEntry, str]]:
     query = (
         select(PayrollEntry, User.full_name)
@@ -130,6 +137,7 @@ async def list_payroll(
             PayrollEntry.competence_date.desc(),
             PayrollEntry.created_at.desc(),
         )
+        .limit(max(1, min(limit, 200)))
     )
     if user_id is not None:
         query = query.where(PayrollEntry.user_id == user_id)
@@ -162,9 +170,16 @@ async def _get_account(
     session: AsyncSession,
     account_id: UUID,
 ) -> FinancialAccount:
-    account = await session.get(FinancialAccount, account_id)
+    account = await session.scalar(
+        select(FinancialAccount)
+        .where(FinancialAccount.id == account_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
     if account is None:
         raise PayrollValidationError("Conta financeira não encontrada")
+    if not account.is_active:
+        raise PayrollValidationError("Conta/caixa inativa.")
     return account
 
 
@@ -173,6 +188,39 @@ async def _get_user(session: AsyncSession, user_id: UUID) -> User:
     if user is None:
         raise PayrollValidationError("Usuário não encontrado")
     return user
+
+
+async def _lock_financial_entry(
+    session: AsyncSession,
+    entry_id: UUID,
+) -> FinancialEntry | None:
+    return await session.scalar(
+        select(FinancialEntry)
+        .where(FinancialEntry.id == entry_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+
+
+async def _ensure_linked_entry_editable(
+    session: AsyncSession,
+    linked: FinancialEntry,
+) -> None:
+    if linked.cash_session_id is None:
+        return
+    linked_session = await session.scalar(
+        select(CashRegisterSession)
+        .where(CashRegisterSession.id == linked.cash_session_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if (
+        linked_session is not None
+        and linked_session.status == CashSessionStatus.CLOSED
+    ):
+        raise CashRegisterConflictError(
+            "Lançamento de caixa fechado não pode ser alterado."
+        )
 
 
 async def _sync_financial_entry(
@@ -184,10 +232,14 @@ async def _sync_financial_entry(
 ) -> None:
     linked: FinancialEntry | None = None
     if entry.financial_entry_id is not None:
-        linked = await session.get(FinancialEntry, entry.financial_entry_id)
+        linked = await _lock_financial_entry(
+            session,
+            entry.financial_entry_id,
+        )
 
     if entry.status == FinancialEntryStatus.PENDING:
         if linked is not None:
+            await _ensure_linked_entry_editable(session, linked)
             await session.delete(linked)
             entry.financial_entry_id = None
         return
@@ -197,7 +249,19 @@ async def _sync_financial_entry(
     target_account_id = account_id or (linked.account_id if linked else None)
     if target_account_id is None:
         raise PayrollValidationError("account_id é obrigatório para folha paga")
-    await _get_account(session, target_account_id)
+    account = await _get_account(session, target_account_id)
+    if linked is not None:
+        await _ensure_linked_entry_editable(session, linked)
+    try:
+        open_cash = await require_open_cash_session(
+            session,
+            tenant_id=entry.tenant_id,
+            account=account,
+            for_update=True,
+        )
+    except FinanceValidationError as exc:
+        raise PayrollValidationError(str(exc)) from exc
+    cash_session_id = open_cash.id if open_cash is not None else None
 
     category = _financial_category_for_kind(entry.kind)
     description = _financial_description_for_kind(entry.kind, entry.description)
@@ -215,6 +279,7 @@ async def _sync_financial_entry(
             competence_date=entry.competence_date,
             cash_date=entry.cash_date,
             status=FinancialEntryStatus.PAID,
+            cash_session_id=cash_session_id,
             created_by=actor_id,
         )
         session.add(linked)
@@ -229,6 +294,7 @@ async def _sync_financial_entry(
     linked.competence_date = entry.competence_date
     linked.cash_date = entry.cash_date
     linked.status = FinancialEntryStatus.PAID
+    linked.cash_session_id = cash_session_id
 
 
 async def create_payroll_entry(
@@ -305,8 +371,12 @@ async def delete_payroll_entry(
     entry: PayrollEntry,
 ) -> None:
     if entry.financial_entry_id is not None:
-        linked = await session.get(FinancialEntry, entry.financial_entry_id)
+        linked = await _lock_financial_entry(
+            session,
+            entry.financial_entry_id,
+        )
         if linked is not None:
+            await _ensure_linked_entry_editable(session, linked)
             await session.delete(linked)
     await session.delete(entry)
     await session.commit()

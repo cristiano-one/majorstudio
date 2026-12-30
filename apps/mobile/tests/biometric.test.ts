@@ -4,6 +4,7 @@ import {
   BIOMETRIC_ENABLED_STORAGE_KEY,
   biometricAuthErrorMessage,
   biometricTypeLabel,
+  shouldLockOnAppStateChange,
   shouldLockSessionForBiometrics,
 } from "../src/biometric-rules";
 
@@ -37,6 +38,13 @@ describe("biometric rules", () => {
     expect(shouldLockSessionForBiometrics({ ...base, enrolled: false })).toBe(
       true,
     );
+  });
+
+  it("exige rebloqueio ao sair de active para background/inactive", () => {
+    expect(shouldLockOnAppStateChange("background")).toBe(true);
+    expect(shouldLockOnAppStateChange("inactive")).toBe(true);
+    expect(shouldLockOnAppStateChange("active")).toBe(false);
+    expect(shouldLockOnAppStateChange("unknown")).toBe(false);
   });
 
   it("traduz erros de autenticação com fallback para senha", () => {

@@ -39,11 +39,11 @@ do dump/storage e do cenário — ver §6).
 | :--- | :--- |
 | `infra/scripts/backup.sh` | Orquestra: dump + storage + restic + retenção + check + alerta |
 | `infra/scripts/backup-postgres.sh` | Primitive de dump **só da base** (mantido para uso manual) |
-| `infra/scripts/backup-package.sh` | Gera pacote `.tar` portátil (base + storage + manifest) no servidor |
-| `infra/scripts/backup-to-local.sh` | Baixa o pacote para a máquina local via SSH com SHA-256 |
-| `infra/scripts/restore-package.sh` | Restaura um pacote `.tar` no servidor (opcional `--neutralize`) |
-| `infra/scripts/restore-from-local.sh` | Envia um pacote local e restaura no nó via SSH |
-| `infra/scripts/sanitize-db.py` | Anonimiza/apaga PII para homologação (nome, contato, notas, chat, auditoria) |
+| `infra/scripts/backup-package.sh` | Gera pacote `.tar` portátil (base + storage + manifest) + sidecar `.tar.sha256` (modo 600) no servidor |
+| `infra/scripts/backup-to-local.sh` | Baixa o pacote para a máquina local via SSH com SHA-256 e grava sidecar local `.tar.sha256` |
+| `infra/scripts/restore-package.sh` | Valida SHA-256/membros do `.tar` e restaura no servidor (opcional `--neutralize`, exige pacote `--db-only`) |
+| `infra/scripts/restore-from-local.sh` | Confere SHA-256 local, envia o pacote (staging 700/arquivo 600) e restaura no nó via SSH |
+| `infra/scripts/sanitize-db.py` | Anonimiza/apaga PII para homologação (nome, contato, notas, chat, auditoria, `fiscal_invoices.payload` e textos livres) com verificação em transação |
 | `infra/scripts/restore.sh` | Restore guiado **in-place** a partir do restic |
 | `infra/scripts/test-restore.sh` | Teste mensal: restaura o dump num PG efêmero e valida |
 | `infra/scripts/restic-env.example` | Template de `/root/.restic-env` (NUNCA comitar com valores reais) |
@@ -139,9 +139,18 @@ Roda no **seu computador**, não no servidor:
 ```
 
 - Gera o pacote no nó via `backup-package.sh` (`.tar` com `major-<ts>.dump`,
-  `storage-snapshot/` e `MANIFEST.txt`).
+  `storage-snapshot/` e `MANIFEST.txt`), com `umask 077`, tar criado já em
+  `0600` e sidecar `major-<ts>.tar.sha256` (`chmod 600`).
 - Baixa por `rsync --partial --inplace` (retoma após queda) e confere tamanho +
-  SHA-256 contra o que o nó reportou.
+  SHA-256 contra o que o nó reportou; grava sidecar local `.sha256` (`0600`).
+- `restore-from-local.sh` exige esse sidecar (ou `--sha256=<hex>`), confere o
+  hash antes de enviar, usa staging remoto `~/.major-restore` com modo `700` e
+  arquivo `600`, e repassa `--sha256` ao `restore-package.sh`.
+- O `restore-package.sh` valida o SHA-256 do `.tar` **antes de extrair**,
+  rejeita membros não regulares (symlinks/hardlinks), caminhos absolutos/`..`
+  e qualquer entrada fora de `MANIFEST.txt`, `major-*.dump` e
+  `storage-snapshot/`, e confere tamanho/SHA-256 do dump declarado no
+  `MANIFEST.txt` antes de qualquer operação destrutiva.
 - O pacote **não** inclui o `.env` (segredos) — para DR completo use o restic.
 - `backup-package.sh` roda como usuário de deploy (sem root); o storage usa as
   credenciais `STORAGE_*` do `.env` do próprio servidor.
@@ -157,12 +166,23 @@ Fluxo típico para popular homolog com dados de produção **anonimizados**:
 
 - `restore-from-local.sh` envia o `.tar` por `rsync` e dispara o
   `restore-package.sh` no nó de destino.
+- `--neutralize` **exige pacote `--db-only`**: o `restore-package.sh` (e o
+  `restore-from-local.sh`) rejeitam fail-closed qualquer pacote que contenha
+  `storage-snapshot`, para não copiar anexos clínicos brutos de produção para
+  o bucket de homologação.
 - `--neutralize` roda o `sanitize-db.py` após o restore, anonimizando/apagando:
   nomes, telefones, e-mails, endereços, notas clínicas, conversas da IA,
-  auditoria e conexões WhatsApp. Todos os usuários passam a logar com a senha
+  auditoria, conexões WhatsApp, `fiscal_invoices.payload` (redigido) e textos
+  livres (`cash_register_sessions`, `automation_runs`, `tenant_payments`,
+  `tithe_deliveries`, `client_credit_usages`, `stock_movements`,
+  `tenant_billing`). Todos os usuários passam a logar com a senha
   `Major@Homolog123`.
-- O `sanitize-db.py` conecta como owner (`MIGRATION_DATABASE_URL`) para alcançar
-  todos os tenants, roda em transação e exige `--yes`.
+- O `sanitize-db.py` conecta como owner (`MIGRATION_DATABASE_URL`) no serviço
+  one-off `migrate` (sem fallback para `DATABASE_URL`/`major_app`), verifica
+  que o role ignora RLS (`rolsuper`/`rolbypassrls`), confere linhas afetadas
+  por operação, valida que não restam colunas PII preenchidas nem nomes
+  originais de clientes em textos livres, roda em transação e exige `--yes`.
+  Qualquer divergência reverte tudo e retorna erro.
 
 ### Restore in-place (mesmo servidor, voltar no tempo)
 
@@ -174,6 +194,14 @@ sudo -i /opt/major-studio/infra/scripts/restore.sh <snapshot> # snapshot especí
 O script lista os snapshots, pede confirmação (`RESTAURAR`), faz **dump de
 segurança** do estado atual, para os serviços de aplicação, recria a base,
 restaura o storage e sobe tudo de volta.
+
+Após o `pg_restore`, `restore.sh`, `restore-package.sh` e `restore-postgres.sh`
+reaplicam explicitamente os grants/revokes (roles `major_app`/`major_system`,
+`REVOKE UPDATE, DELETE ON audit_logs` e `REVOKE ALL ... FROM PUBLIC` nas
+funções `SECURITY DEFINER`) antes de religar a aplicação. O
+`restore-postgres.sh` exige checksum SHA-256 do dump (sidecar `.dump.sha256`
+gerado pelo `backup-postgres.sh`, `MANIFEST.txt` correspondente ou
+`--sha256=<hex>`).
 
 ### Teste de restore (sem tocar em produção)
 
@@ -195,14 +223,18 @@ restore do snapshot, DNS e rollback, está em
 1. Provisionar servidor novo (`oracle-always-free.md` / `bootstrap-server.sh`).
 2. Copiar `/root/.restic-env` do cofre para o novo servidor (`chmod 600`) e
    **restaurar o `.env` antigo** em `/opt/major-studio/.env` antes do primeiro deploy
-   (mesmo `ENCRYPTION_KEY`/segredos).
+   (mesmo `ENCRYPTION_KEY`/segredos). Atualize o `.env` antigo com as variáveis
+   novas de hardening (`POSTGRES_SYSTEM_USER/PASSWORD`, `SYSTEM_DATABASE_URL`,
+   `POSTGRES_APP_PASSWORD` distinto e `PAYMENT_PROVIDER` real); em ambiente
+   existente rode o init script idempotente para criar o role `major_system`
+   (ver [`hardening-producao.md`](hardening-producao.md) §5).
 3. Subir a stack (`deploy.sh`/Portainer) e restaurar base + storage do snapshot:
    ```bash
    sudo RESTORE_TAG=HOSTNAME_ANTIGO /opt/major-studio/infra/scripts/restore.sh <SNAPSHOT_ID> --yes
    ```
    (ou `restore.sh latest` se o hostname for o mesmo). Rodar migrations se o
    snapshot for mais antigo que a release:
-   `docker compose ... run --rm --no-deps api sh -c 'DATABASE_URL="$MIGRATION_DATABASE_URL" alembic upgrade head'`.
+   `docker compose --env-file .env -f infra/compose/docker-compose.prod.yml --profile migrations run --rm --no-deps migrate`.
 4. Trocar DNS (`dominio`, `app`, `api`, opcional wildcard) para o novo IP
    reservado; aguardar TTL e emissão do certificado no Traefik.
 5. Validar login, agenda, um prontuário **com anexo** (storage), fila/worker e
@@ -231,8 +263,12 @@ restore do snapshot, DNS e rollback, está em
   sem `.env` (use restic para DR completo com segredos).
 - `restore.sh`/`restore-package.sh` exigem e validam o `MANIFEST.txt`
   (dump declarado no diretório do manifesto, sem symlink/path traversal,
-  tamanho e SHA-256 exatos) antes de executar `pg_restore`; um `*.dump`
-  vindo de anexo de clínica nunca é selecionado.
+  tamanho e SHA-256 exatos) e o SHA-256 do próprio pacote `.tar` antes de
+  extrair/executar `pg_restore`; membros inseguros ou entradas inesperadas são
+  rejeitados e um `*.dump` vindo de anexo de clínica nunca é selecionado.
+- **Neutralização e storage:** `sanitize-db.py` não sanitiza arquivos do
+  storage; por isso `--neutralize` só aceita pacote `--db-only`. O bucket do
+  ambiente de homologação deve ser separado e vazio antes do restore.
 - **Backup de anexos:** o `test-restore.sh` valida a presença do snapshot de
   storage e o dump; faça também um teste manual de abrir um anexo após restore.
 - **Versões de `restic`/`rclone`**: o bootstrap instala `restic` via release
