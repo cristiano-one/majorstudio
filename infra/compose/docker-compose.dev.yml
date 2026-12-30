@@ -150,7 +150,7 @@ services:
       APP_ENV: ${APP_ENV:-development}
       DEFAULT_TENANT_TIMEZONE: ${DEFAULT_TENANT_TIMEZONE:-America/Sao_Paulo}
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_APP_USER:-major_app}:${POSTGRES_APP_PASSWORD:-major_app_dev_only}@postgres:5432/${POSTGRES_DB:-major}
-      MIGRATION_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-major}:${POSTGRES_PASSWORD:-major_dev_only}@postgres:5432/${POSTGRES_DB:-major}
+      SYSTEM_DATABASE_URL: postgresql+asyncpg://${POSTGRES_SYSTEM_USER:-major_system}:${POSTGRES_SYSTEM_PASSWORD:-major_system_dev_only}@postgres:5432/${POSTGRES_DB:-major}
       REDIS_URL: redis://:${REDIS_PASSWORD:-major_dev_only}@redis:6379/0
       WHATSAPP_PROVIDER: ${WHATSAPP_PROVIDER:-mock}
       WORKER_QUEUE_NAME: ${WORKER_QUEUE_NAME:-default}
@@ -178,7 +178,7 @@ services:
       APP_ENV: ${APP_ENV:-development}
       DEFAULT_TENANT_TIMEZONE: ${DEFAULT_TENANT_TIMEZONE:-America/Sao_Paulo}
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_APP_USER:-major_app}:${POSTGRES_APP_PASSWORD:-major_app_dev_only}@postgres:5432/${POSTGRES_DB:-major}
-      MIGRATION_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-major}:${POSTGRES_PASSWORD:-major_dev_only}@postgres:5432/${POSTGRES_DB:-major}
+      SYSTEM_DATABASE_URL: postgresql+asyncpg://${POSTGRES_SYSTEM_USER:-major_system}:${POSTGRES_SYSTEM_PASSWORD:-major_system_dev_only}@postgres:5432/${POSTGRES_DB:-major}
       REDIS_URL: redis://:${REDIS_PASSWORD:-major_dev_only}@redis:6379/0
       WHATSAPP_PROVIDER: ${WHATSAPP_PROVIDER:-mock}
       SCHEDULER_INTERVAL_SECONDS: ${SCHEDULER_INTERVAL_SECONDS:-300}

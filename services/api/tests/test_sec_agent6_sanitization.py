@@ -3,6 +3,7 @@
 from io import BytesIO
 
 import pytest
+from app.api.schemas.tenants import TenantCreateRequest
 from app.modules.billing.dashboard_export import (
     _write_text,
     sanitize_formula_text,
@@ -11,6 +12,7 @@ from app.modules.finance.csv_safety import sanitize_spreadsheet_text
 from app.modules.finance.service import _csv_safe as finance_csv_safe
 from app.modules.payroll.service import _csv_safe as payroll_csv_safe
 from openpyxl import Workbook, load_workbook
+from pydantic import ValidationError
 
 pytestmark = [pytest.mark.security]
 
@@ -62,3 +64,26 @@ def test_write_text_stores_literal_string_without_illegal_characters() -> None:
     loaded_cell = loaded.active.cell(row=1, column=1)
     assert loaded_cell.value == "'=SUM(1,2) Clínica"
     assert loaded_cell.data_type == "s"
+
+
+def test_tenant_create_rejects_control_characters_in_name() -> None:
+    with pytest.raises(ValidationError, match="controle"):
+        TenantCreateRequest(
+            name="Clínica\x01Maliciosa",
+            slug="clinica-maliciosa",
+            tax_regime="COMPLETE",
+            owner_full_name="Owner Teste",
+            owner_email="owner@example.com",
+            owner_password="senha-forte-123",
+        )
+
+    valid = TenantCreateRequest(
+        name="  Clínica Válida  ",
+        slug="clinica-valida",
+        tax_regime="COMPLETE",
+        owner_full_name="  Owner Válido  ",
+        owner_email="owner@example.com",
+        owner_password="senha-forte-123",
+    )
+    assert valid.name == "Clínica Válida"
+    assert valid.owner_full_name == "Owner Válido"

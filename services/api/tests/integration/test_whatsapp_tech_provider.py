@@ -8,6 +8,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from app.core import whatsapp as whatsapp_core
 from app.core.config import settings
 from app.core.crypto import decrypt_text
 from app.db.rls import set_tenant_context
@@ -1075,6 +1076,79 @@ async def test_disconnect_commits_local_state_before_meta_and_invalidates_cache(
     # Credenciais em cache de fluxos em andamento foram invalidadas.
     assert cached.access_token == ""
     assert calls["revoke"] == ["EAAB-token-de-teste"]
+
+
+async def test_send_revalidates_credentials_across_process_disconnect(
+    auth_client,
+    tenant_users,
+    app_session,
+    monkeypatch,
+) -> None:
+    _patch_meta(monkeypatch)
+    owner = await _login(
+        auth_client,
+        tenant_users.users[UserRole.OWNER],
+    )
+    phone_number_id = _phone_number_id()
+    waba_id = str(10**14 + uuid4().int % 10**14)
+    assert (
+        await _connect(
+            auth_client,
+            owner,
+            phone_number_id=phone_number_id,
+            waba_id=waba_id,
+        )
+    ).status_code == 200
+
+    # Processo worker começa com o mapa local vazio e lê o token válido.
+    whatsapp_service._credential_versions.clear()
+    await set_tenant_context(app_session, tenant_users.tenant_id)
+    credentials = await whatsapp_service.get_credentials_for_tenant(
+        app_session,
+        tenant_users.tenant_id,
+    )
+    assert credentials is not None
+    assert credentials.access_token == "EAAB-token-de-teste"
+
+    # API desconecta em outro processo e limpa o banco.
+    disconnected = await auth_client.delete(CONNECTION, headers=_auth(owner))
+    assert disconnected.status_code == 200, disconnected.text
+
+    # O worker não viu a invalidação em memória; a revalidação no banco deve
+    # impedir o envio mesmo assim.
+    whatsapp_service._credential_versions.clear()
+    assert credentials.access_token == "EAAB-token-de-teste"
+
+    http_calls: list[str] = []
+
+    class _FakeResponse:
+        is_success = True
+        status_code = 200
+
+    class _FakeHttpClient:
+        def __init__(self, timeout: float | None = None) -> None:
+            self.timeout = timeout
+
+        async def __aenter__(self) -> "_FakeHttpClient":
+            return self
+
+        async def __aexit__(self, *args: object) -> None:
+            del args
+            return None
+
+        async def post(self, url: str, **kwargs: object) -> _FakeResponse:
+            del kwargs
+            http_calls.append(url)
+            return _FakeResponse()
+
+    monkeypatch.setattr(whatsapp_core.httpx, "AsyncClient", _FakeHttpClient)
+    sent = await whatsapp_core.send_whatsapp_message(
+        phone="5511999990000",
+        text="oi",
+        credentials=credentials,
+    )
+    assert sent is False
+    assert http_calls == []
 
 
 async def test_webhook_rejects_oversized_body_before_signature(

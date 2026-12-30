@@ -180,9 +180,9 @@ O script é **idempotente** e executa:
    - `SYSTEM_ADMIN_PASSWORD=` vazio (preencha manualmente para habilitar o console
      master `/sistema`; vazio faz a rota responder `503` — o bootstrap **não** gera
      essa senha para não escondê-la do operador).
-   - `SYSTEM_DATABASE_URL` com o role `major_system` (o nome legado
-     `MIGRATION_DATABASE_URL` no runtime aponta para ele; a URL owner fica só no
-     serviço one-off `migrate`).
+   - `SYSTEM_DATABASE_URL` com o role `major_system` (usada pelo console
+     master/workers; a URL owner/`MIGRATION_DATABASE_URL` fica só no serviço
+     one-off `migrate`).
    - `PAYMENT_PROVIDER=` **vazio**: preencha manualmente com o provedor real;
      `mock` é proibido em produção (o compose e a API falham fechado).
    - `AI_PROVIDER`/`AI_MODEL`/`AI_API_KEY`/`WHISPER_*` vazios: as chaves de IA são
@@ -304,7 +304,7 @@ Variáveis obrigatórias na stack: `DOMAIN_BASE`, `ACME_EMAIL`, `API_IMAGE`, `WE
 | `STORAGE_BACKUP_ENDPOINT` | Opcional (vazio) | Endpoint usado pelos scripts de backup no host; vazio reescreve `http://seaweedfs:8333` → `http://127.0.0.1:8333`. |
 | `PAYMENT_PROVIDER` | Obrigatório (sem default) | Provedor real de pagamentos; `mock` é rejeitado pelo compose e pela API em produção. |
 | `POSTGRES_APP_PASSWORD` / `POSTGRES_SYSTEM_PASSWORD` | Obrigatórios, distintos | Senhas próprias de `major_app` (`NOBYPASSRLS`) e `major_system` (sem DDL, `BYPASSRLS` p/ console/workers); o init aborta se ausentes/iguais ao owner. |
-| `SYSTEM_DATABASE_URL` | Obrigatório (bootstrap gera `major_system`) | Usada pelo console master/workers; `MIGRATION_DATABASE_URL` no runtime aponta para ela. A URL owner só existe no serviço `migrate`. |
+| `SYSTEM_DATABASE_URL` | Obrigatório (bootstrap gera `major_system`) | Usada pelo console master/workers (`major_system`, sem DDL). A URL owner só existe no serviço `migrate`. |
 | `AI_*` / `WHISPER_*` | Vazios | Chaves de IA são configuradas por tenant na UI; não são geradas. |
 
 > O compose de produção usa **variáveis de ambiente explícitas** (sem `env_file`), justamente para funcionar com o editor de variáveis do Portainer.

@@ -313,8 +313,9 @@ def test_prod_compose_has_no_insecure_defaults_and_isolates_owner_credentials() 
             "POSTGRES_SYSTEM_PASSWORD",
         ):
             assert forbidden not in env, (name, forbidden)
-        assert "${MIGRATION_DATABASE_URL" not in str(env["MIGRATION_DATABASE_URL"])
-        assert "${SYSTEM_DATABASE_URL:?" in str(env["MIGRATION_DATABASE_URL"])
+        assert "SYSTEM_DATABASE_URL" in env
+        assert "MIGRATION_DATABASE_URL" not in env
+        assert "${SYSTEM_DATABASE_URL:?" in str(env["SYSTEM_DATABASE_URL"])
         assert str(env["PAYMENT_PROVIDER"]).startswith("${PAYMENT_PROVIDER:?")
 
     migrate_env = services["migrate"]["environment"]

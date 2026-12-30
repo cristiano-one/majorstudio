@@ -52,17 +52,17 @@ async def run_all(today: date | None = None) -> BillingAccessResult:
     current = today or datetime.now(
         ZoneInfo(settings.default_tenant_timezone)
     ).date()
-    owner_engine = create_engine(settings.migration_database_url)
+    system_engine = create_engine(settings.runtime_system_database_url)
     app_engine = create_engine(settings.database_url)
-    owner_factory = create_session_factory(owner_engine)
+    system_factory = create_session_factory(system_engine)
     app_factory = create_session_factory(app_engine)
     marked_past_due = blocked = reactivated = errors = 0
     tenant_ids: list[UUID] = []
     try:
-        async with owner_factory() as owner_session:
+        async with system_factory() as system_session:
             tenant_ids = list(
                 (
-                    await owner_session.scalars(
+                    await system_session.scalars(
                         select(TenantBilling.tenant_id)
                         .where(
                             TenantBilling.paid_until.is_not(None),
@@ -167,7 +167,7 @@ async def run_all(today: date | None = None) -> BillingAccessResult:
                         tenant_id,
                     )
     finally:
-        await owner_engine.dispose()
+        await system_engine.dispose()
         await app_engine.dispose()
     return BillingAccessResult(
         tenants_checked=len(tenant_ids),

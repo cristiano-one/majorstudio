@@ -100,7 +100,11 @@ if [ -n "$SYSTEM_PASSWORD" ]; then
     -v db_name="$POSTGRES_DB" \
     -v owner_user="$POSTGRES_USER" <<'EOSQL'
 -- Role de sistema: NOSUPERUSER/NOINHERIT, sem DDL, com BYPASSRLS apenas para
--- rotas /sistema e enumeracao de tenants pelos workers.
+-- rotas /sistema e enumeracao de tenants pelos workers. Os grants são
+-- restritos pela migration 0056 (tenants/tenant_billing/tenant_payments/
+-- audit_logs); aqui só conectamos e damos USAGE no schema. Em banco existente
+-- (re-execução do init após migrations), aplicamos o conjunto restrito se as
+-- tabelas já existirem.
 SELECT CASE
   WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'system_user') THEN
     format(
@@ -116,16 +120,14 @@ END \gexec
 
 SELECT format('GRANT CONNECT ON DATABASE %I TO %I', :'db_name', :'system_user') \gexec
 SELECT format('GRANT USAGE ON SCHEMA public TO %I', :'system_user') \gexec
-SELECT format('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO %I', :'system_user') \gexec
-SELECT format('GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO %I', :'system_user') \gexec
-SELECT format(
-  'ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO %I',
-  :'owner_user', :'system_user'
-) \gexec
-SELECT format(
-  'ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO %I',
-  :'owner_user', :'system_user'
-) \gexec
+SELECT format('GRANT SELECT, UPDATE ON TABLE public.tenants TO %I', :'system_user')
+WHERE to_regclass('public.tenants') IS NOT NULL \gexec
+SELECT format('GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.tenant_billing TO %I', :'system_user')
+WHERE to_regclass('public.tenant_billing') IS NOT NULL \gexec
+SELECT format('GRANT SELECT, INSERT ON TABLE public.tenant_payments TO %I', :'system_user')
+WHERE to_regclass('public.tenant_payments') IS NOT NULL \gexec
+SELECT format('GRANT SELECT, INSERT ON TABLE public.audit_logs TO %I', :'system_user')
+WHERE to_regclass('public.audit_logs') IS NOT NULL \gexec
 EOSQL
 else
   echo "AVISO: POSTGRES_SYSTEM_PASSWORD ausente; role $SYSTEM_USER não criada (permitido apenas em dev/testes)." >&2

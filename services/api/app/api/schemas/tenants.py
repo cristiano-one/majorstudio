@@ -1,11 +1,14 @@
 """Contratos do módulo de tenants."""
 
+import re
 from decimal import Decimal
 from uuid import UUID
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 
 from app.models import BusinessProfile, CommissionBase, TaxRegime, UserRole
+
+_CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]")
 
 
 class CurrentTenantResponse(BaseModel):
@@ -67,6 +70,13 @@ class TenantCreateRequest(BaseModel):
     owner_full_name: str = Field(min_length=2, max_length=255)
     owner_email: EmailStr
     owner_password: str = Field(min_length=8, max_length=128)
+
+    @field_validator("name", "owner_full_name")
+    @classmethod
+    def _reject_control_characters(cls, value: str) -> str:
+        if _CONTROL_CHARS_RE.search(value):
+            raise ValueError("Nome contém caracteres de controle inválidos")
+        return value.strip()
 
 
 class OwnerCreatedResponse(BaseModel):

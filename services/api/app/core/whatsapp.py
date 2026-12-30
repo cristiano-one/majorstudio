@@ -18,6 +18,10 @@ class WhatsAppCredentials:
     phone_number_id: str
     access_token: str
 
+    async def validate(self) -> bool:
+        """Valida se as credenciais ainda podem ser usadas no envio."""
+        return bool(self.access_token)
+
 
 def _graph_url(path: str) -> str:
     version = settings.whatsapp_graph_version.strip("/")
@@ -55,6 +59,12 @@ async def _dispatch_payload(
     credentials: WhatsAppCredentials | None,
 ) -> bool:
     if credentials is not None:
+        if not await credentials.validate():
+            logger.warning(
+                "Credenciais WhatsApp invalidadas ou desconectadas; "
+                "envio cancelado"
+            )
+            return False
         return await _post_message(payload=payload, credentials=credentials)
 
     provider = settings.whatsapp_provider.lower()
