@@ -1,4 +1,6 @@
-"""URLs pré-assinadas do S3 usam o endpoint público configurado."""
+"""URLs assinadas do S3 passam pela API e carregam metadados do anexo."""
+
+from uuid import uuid4
 
 import pytest
 from app.core.config import settings
@@ -7,11 +9,11 @@ from app.core.storage import S3Storage
 pytestmark = pytest.mark.security
 
 
-def _configure(monkeypatch: pytest.MonkeyPatch, *, public: str = "") -> None:
+def _configure(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "storage_bucket", "major-private")
     monkeypatch.setattr(settings, "storage_region", "us-east-1")
     monkeypatch.setattr(settings, "storage_endpoint", "http://seaweedfs:8333")
-    monkeypatch.setattr(settings, "storage_public_endpoint", public)
+    monkeypatch.setattr(settings, "storage_public_endpoint", "https://storage.major.example/")
     monkeypatch.setattr(settings, "storage_access_key_id", "major_storage")
     monkeypatch.setattr(
         settings,
@@ -20,43 +22,61 @@ def _configure(monkeypatch: pytest.MonkeyPatch, *, public: str = "") -> None:
     )
 
 
-def test_presign_uses_public_endpoint_for_mobile_and_browser(
+def test_presign_returns_api_grant_with_attachment_metadata(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _configure(monkeypatch, public="https://storage.major.example/")
+    _configure(monkeypatch)
     storage = S3Storage()
+    attachment_id = uuid4()
+    tenant_id = uuid4()
+    user_id = uuid4()
+    key = "tenant/t1/clients/c1/records/r1/a1/foto.jpg"
 
     upload = storage.presign_upload(
-        "tenant/t1/clients/c1/records/r1/a1/foto.jpg",
+        key,
         "image/jpeg",
         60,
+        attachment_id=attachment_id,
+        tenant_id=tenant_id,
+        user_id=user_id,
+        auth_version=3,
     )
     download = storage.presign_download(
-        "tenant/t1/clients/c1/records/r1/a1/foto.jpg",
+        key,
         60,
+        attachment_id=attachment_id,
+        tenant_id=tenant_id,
+        user_id=user_id,
+        auth_version=3,
     )
 
-    assert upload.startswith(
-        "https://storage.major.example/major-private/"
-        "tenant/t1/clients/c1/records/r1/a1/foto.jpg?"
-    )
-    assert upload.count("X-Amz-Signature=") == 1
-    assert download.startswith(
-        "https://storage.major.example/major-private/"
-        "tenant/t1/clients/c1/records/r1/a1/foto.jpg?"
-    )
-    assert "response-content-type=application%2Foctet-stream" in download
-    assert "response-content-disposition=attachment" in download
+    assert upload.startswith("/api/v1/storage/upload/")
+    assert download.startswith("/api/v1/storage/download/")
     assert "seaweedfs" not in upload
-    assert "seaweedfs" not in download
+    assert "storage.major.example" not in upload
+    assert "X-Amz-Signature" not in upload
+
+    upload_grant = storage.verify_upload(upload.rsplit("/", 1)[-1])
+    assert upload_grant.key == key
+    assert upload_grant.content_type == "image/jpeg"
+    assert upload_grant.attachment_id == attachment_id
+    assert upload_grant.tenant_id == tenant_id
+    assert upload_grant.user_id == user_id
+    assert upload_grant.auth_version == 3
+    assert upload_grant.grant_id
+
+    download_grant = storage.verify_download(download.rsplit("/", 1)[-1])
+    assert download_grant.key == key
+    assert download_grant.action == "d"
 
 
-def test_presign_falls_back_to_internal_endpoint_when_public_is_empty(
+def test_download_grant_does_not_embed_storage_credentials(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _configure(monkeypatch, public="")
+    _configure(monkeypatch)
     storage = S3Storage()
     url = storage.presign_download("tenant/t1/arquivo.pdf", 60)
-    assert url.startswith(
-        "http://seaweedfs:8333/major-private/tenant/t1/arquivo.pdf?"
-    )
+
+    assert url.startswith("/api/v1/storage/download/")
+    assert "X-Amz-Credential" not in url
+    assert "test-secret" not in url

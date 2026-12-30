@@ -64,16 +64,43 @@ jobs:
 
       - name: Calcular owner e tag
         id: vars
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           owner="${GITHUB_REPOSITORY_OWNER,,}"
           publish="false"
+          release_tag_ok="false"
 
           if [ "${GITHUB_EVENT_NAME}" = "push" ] || [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
             if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
               case "${GITHUB_REF_NAME}" in
-                v*) tag="${GITHUB_REF_NAME}"; publish="true" ;;
-                *) tag="unpublished-${GITHUB_SHA::12}" ;;
+                v*)
+                  # Uma tag de release só pode publicar imagens se apontar para
+                  # um commit já integrado à main protegida.
+                  compare_url="${GITHUB_API_URL:-https://api.github.com}/repos/${GITHUB_REPOSITORY}/compare/main...${GITHUB_SHA}"
+                  compare_status="$(curl -fsSL \
+                    -H "Authorization: Bearer ${GH_TOKEN}" \
+                    -H "Accept: application/vnd.github+json" \
+                    "$compare_url" 2>/dev/null \
+                    | python3 -c 'import json,sys; print(json.load(sys.stdin).get("status",""))' 2>/dev/null || true)"
+                  if [ "$compare_status" = "behind" ] || [ "$compare_status" = "identical" ]; then
+                    release_tag_ok="true"
+                  else
+                    echo "::warning::Tag ${GITHUB_REF_NAME} não aponta para commit da main (status=${compare_status:-desconhecido}); não publicará imagens."
+                  fi
+                  ;;
               esac
+            fi
+          fi
+
+          if [ "${GITHUB_EVENT_NAME}" = "push" ] || [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+              if [ "$release_tag_ok" = "true" ]; then
+                tag="${GITHUB_REF_NAME}"
+                publish="true"
+              else
+                tag="unpublished-${GITHUB_SHA::12}"
+              fi
             elif [ "${GITHUB_REF_NAME}" = "develop" ]; then
               tag="develop"
               publish="true"
@@ -260,9 +287,9 @@ jobs:
           uv run ruff check .
           uv run mypy app
           uv run pytest -q --cov=app --cov-fail-under=80
-          # A suíte Zero-Leak (`-m security`) começa no Passo 2 da Fase 1.
-          # Exit 5 = nenhum teste marcado ainda; não deve quebrar o CI.
-          uv run pytest -q -m security || [ $? -eq 5 ]
+          # A suíte Zero-Leak (`-m security`) é obrigatória: exit 5 (nenhum
+          # teste coletado) deve falhar o gate, não ser tolerado.
+          uv run pytest -q -m security
 
   # ============================================================================
   # Testes e Build — Web (Next.js)

@@ -22,7 +22,7 @@ feature/* ──PR──> develop ──PR──> main
 | `feature/*` | Valida compose no PR | — |
 | `develop` | Build `develop` + deploy automático | Desenvolvimento/Homologação |
 | `main` | Build `latest` (sem deploy) | Produção via **Portainer** |
-| tag `v*.*.*` | Build imutável `v1.2.3` | Rollback / release |
+| tag `v*.*.*` | Build imutável `v1.2.3` (apenas commits da `main`) | Rollback / release |
 
 > O repositório usa `main` como branch de produção (equivalente ao "master").
 
@@ -230,7 +230,7 @@ Obtenha a host key com `ssh-keyscan -H dev.major.app`.
 | PR para `develop`/`main` | Valida os compose files |
 | Push em `develop` | Publica `major-api:develop` e `major-web:develop` + deploy no servidor de dev |
 | Push em `main` | Publica `major-api:latest` e `major-web:latest` (sem deploy) |
-| Tag `v1.2.3` | Publica imagens imutáveis `v1.2.3` |
+| Tag `v1.2.3` na `main` | Publica imagens imutáveis `v1.2.3` |
 
 Imagens:
 
@@ -257,7 +257,7 @@ Se os pacotes forem privados:
 
 A produção **não** é atualizada pelo GitHub Actions. O deploy é manual:
 
-1. Faça merge do PR `develop` → `main` (o pipeline executa os testes e publica as imagens `latest`).
+1. Faça merge do PR `develop` → `main` (o pipeline executa os testes e publica as imagens `latest` e, para tags de release `vX.Y.Z` apontando para commit da `main`, as imagens imutáveis `vX.Y.Z`). Na Stack do Portainer use `IMAGE_TAG` com uma tag imutável de release (ex.: `v1.2.3`) ou `sha-<commit>`; `latest` não é mais aceito como default.
 2. No Portainer: **Stacks → major → Pull and redeploy** (habilite *Re-pull image*).
 3. Caso a release inclua novas migrations, execute no console do container `api` (ou via SSH):
    `DATABASE_URL="$MIGRATION_DATABASE_URL" alembic upgrade head` (no servidor de `develop`, o `deploy.sh` já executa esse passo automaticamente).
@@ -274,7 +274,7 @@ A produção **não** é atualizada pelo GitHub Actions. O deploy é manual:
 | Compose path | `infra/compose/docker-compose.prod.yml` |
 | Environment variables | copiar de `/opt/major-studio/.env` |
 
-Variáveis obrigatórias na stack: `DOMAIN_BASE`, `ACME_EMAIL`, `API_IMAGE`, `WEB_IMAGE`, `IMAGE_TAG=latest`, `POSTGRES_*`, `REDIS_PASSWORD`, `REDIS_URL`, `DATABASE_URL`, `APP_SECRET_KEY`, `JWT_SECRET_KEY`, `ENCRYPTION_KEY`, `INTERNAL_API_TOKEN`, `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY`.
+Variáveis obrigatórias na stack: `DOMAIN_BASE`, `ACME_EMAIL`, `API_IMAGE`, `WEB_IMAGE`, `IMAGE_TAG=<tag imutável da release, ex.: v1.2.3; nunca latest>`, `POSTGRES_*`, `REDIS_PASSWORD`, `REDIS_URL`, `DATABASE_URL`, `APP_SECRET_KEY`, `JWT_SECRET_KEY`, `ENCRYPTION_KEY`, `INTERNAL_API_TOKEN`, `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY`.
 
 | Variável | Default / origem | Observação |
 | :--- | :--- | :--- |

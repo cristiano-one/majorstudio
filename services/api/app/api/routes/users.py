@@ -21,7 +21,7 @@ from app.core.auth.dependencies import (
     get_tenant_session,
     require_roles,
 )
-from app.core.auth.security import invite_key
+from app.core.auth.one_time_tokens import issue_one_time_token
 from app.core.auth.service import revoke_all_sessions
 from app.core.config import settings
 from app.core.email import send_email
@@ -134,10 +134,13 @@ async def invite_user_endpoint(
         ) from exc
 
     token = secrets.token_urlsafe(32)
-    await redis.set(
-        invite_key(principal.tenant_id, token),
-        str(user.id),
-        ex=7 * 24 * 60 * 60,
+    await issue_one_time_token(
+        redis,
+        tenant_id=principal.tenant_id,
+        user_id=user.id,
+        token=token,
+        ttl_seconds=7 * 24 * 60 * 60,
+        kind="invite",
     )
     tenant = await session.get(Tenant, principal.tenant_id)
     tenant_slug = tenant.slug if tenant is not None else str(principal.tenant_id)

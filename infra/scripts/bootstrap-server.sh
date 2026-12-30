@@ -288,7 +288,9 @@ CF_DNS_API_TOKEN=
 
 API_IMAGE=ghcr.io/$GHCR_OWNER/major-api
 WEB_IMAGE=ghcr.io/$GHCR_OWNER/major-web
-IMAGE_TAG=latest
+# OBRIGATÓRIO: defina a tag imutável da release (ex.: v1.2.3 ou sha-<commit>).
+# IMAGE_TAG=latest é proibido em produção.
+IMAGE_TAG=
 
 POSTGRES_DB=$PG_DB
 POSTGRES_USER=$PG_USER
@@ -425,6 +427,7 @@ cat <<EOF
       *.$DOMAIN   (opcional: subdomínio por clínica)
 
  2. Revise $ENV_PATH e preencha integrações manuais:
+      IMAGE_TAG (OBRIGATÓRIO: tag imutável da release, ex.: v1.2.3 ou sha-<commit>; nunca latest)
       SMTP_HOST/SMTP_USER/SMTP_PASSWORD (EMAIL_PROVIDER=smtp já ativo)
       WHATSAPP_APP_ID/WHATSAPP_APP_SECRET/WHATSAPP_CONFIG_ID
       SYSTEM_ADMIN_PASSWORD (opcional; necessário p/ console master /sistema)

@@ -16,6 +16,7 @@ from app.core.auth.schemas import TokenPair
 from app.core.auth.security import (
     InvalidTokenError,
     TokenType,
+    auth_version_key,
     create_access_token,
     create_refresh_token,
     decode_token,
@@ -77,6 +78,22 @@ async def revoke_access_token(
         await redis.set(denylist_key(tenant_id, jti), "1", ex=ttl)
 
 
+async def get_auth_version(
+    redis: Redis,
+    *,
+    tenant_id: UUID,
+    user_id: UUID,
+) -> int:
+    """Versão atual de credencial/sessão do usuário (0 quando nunca revogado)."""
+    raw = await redis.get(auth_version_key(tenant_id, user_id))
+    if raw is None:
+        return 0
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return 0
+
+
 async def revoke_refresh_token(
     redis: Redis,
     *,
@@ -84,13 +101,27 @@ async def revoke_refresh_token(
     user_id: UUID,
     refresh_token: str,
 ) -> None:
-    """Remove o refresh token do Redis (idempotente e sem vazar erros)."""
+    """Remove o refresh token do Redis; se já foi rotacionado, revoga a sessão.
+
+    Um logout que chega com um refresh token antigo (por exemplo, capturado
+    antes de outra aba rotacioná-lo) já não encontra a chave do jti atual.
+    Nesse caso revogamos todas as sessões do usuário para que o descendente
+    rotacionado não sobreviva ao logout.
+    """
     try:
         payload = decode_token(refresh_token, expected_type=TokenType.REFRESH)
     except InvalidTokenError:
         return
-    if payload.tenant_id == tenant_id and payload.user_id == user_id:
-        await redis.delete(refresh_key(payload.tenant_id, payload.jti))
+    if payload.tenant_id != tenant_id or payload.user_id != user_id:
+        return
+    deleted = await redis.delete(refresh_key(payload.tenant_id, payload.jti))
+    await redis.delete(refresh_reuse_key(payload.tenant_id, payload.jti))
+    if not deleted:
+        await revoke_all_sessions(
+            redis,
+            tenant_id=payload.tenant_id,
+            user_id=payload.user_id,
+        )
 
 
 async def revoke_all_sessions(
@@ -101,11 +132,16 @@ async def revoke_all_sessions(
 ) -> None:
     """Invalida todos os tokens do usuário a partir de agora."""
     ttl = settings.jwt_refresh_token_expire_days * 24 * 60 * 60
-    await redis.set(
-        revoked_at_key(tenant_id, user_id),
-        str(int(time.time() * 1000)),
-        ex=ttl,
-    )
+    version_key = auth_version_key(tenant_id, user_id)
+    async with redis.pipeline(transaction=True) as pipeline:
+        pipeline.incr(version_key)
+        pipeline.expire(version_key, ttl)
+        pipeline.set(
+            revoked_at_key(tenant_id, user_id),
+            str(int(time.time() * 1000)),
+            ex=ttl,
+        )
+        await pipeline.execute()
 
 
 class AuthService:
@@ -125,6 +161,23 @@ class AuthService:
         user = await self.session.scalar(
             select(User).where(User.email == email.strip().lower())
         )
+        if user is None:
+            verify_dummy_password(password)
+            raise InvalidCredentialsError
+        user_id = user.id
+        # Captura a versão antes de reler a senha/estado: uma revogação
+        # concorrente incrementa a versão e invalida o par emitido com a
+        # versão antiga, mesmo que o iat do token seja posterior.
+        auth_version = await get_auth_version(
+            self.redis,
+            tenant_id=tenant_id,
+            user_id=user_id,
+        )
+        user = await self.session.scalar(
+            select(User)
+            .where(User.id == user_id)
+            .execution_options(populate_existing=True)
+        )
         if user is None or not user.is_active:
             verify_dummy_password(password)
             raise InvalidCredentialsError
@@ -136,13 +189,21 @@ class AuthService:
             raise InvalidCredentialsError
         await ensure_tenant_access(self.session, tenant)
 
-        return await self._issue_pair(user)
+        return await self._issue_pair(user, auth_version=auth_version)
 
     async def refresh(self, refresh_token: str) -> TokenPair:
         try:
             payload = decode_token(refresh_token, expected_type=TokenType.REFRESH)
         except InvalidTokenError as exc:
             raise InvalidRefreshTokenError from exc
+
+        auth_version = await get_auth_version(
+            self.redis,
+            tenant_id=payload.tenant_id,
+            user_id=payload.user_id,
+        )
+        if payload.auth_version != auth_version:
+            raise InvalidRefreshTokenError
 
         revoked_at = await self.redis.get(
             revoked_at_key(payload.tenant_id, payload.user_id)
@@ -215,7 +276,7 @@ class AuthService:
         if user is None or not user.is_active:
             raise InvalidRefreshTokenError
 
-        pair = await self._issue_pair(user)
+        pair = await self._issue_pair(user, auth_version=auth_version)
         grace = settings.jwt_refresh_reuse_grace_seconds
         if grace > 0:
             await self.redis.set(
@@ -271,12 +332,18 @@ class AuthService:
             return None
         return uuid.UUID(str(value))
 
-    async def _issue_pair(self, user: User) -> TokenPair:
-        access_token, _, _ = create_access_token(user.id, user.tenant_id, user.role)
+    async def _issue_pair(self, user: User, *, auth_version: int) -> TokenPair:
+        access_token, _, _ = create_access_token(
+            user.id,
+            user.tenant_id,
+            user.role,
+            auth_version=auth_version,
+        )
         refresh_token, refresh_jti, _ = create_refresh_token(
             user.id,
             user.tenant_id,
             user.role,
+            auth_version=auth_version,
         )
         ttl = settings.jwt_refresh_token_expire_days * 24 * 60 * 60
         await self.redis.set(

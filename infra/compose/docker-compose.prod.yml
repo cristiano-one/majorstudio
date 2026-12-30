@@ -122,7 +122,7 @@ x-api-env: &api-env
 services:
   traefik:
     <<: *common
-    image: traefik:v3.3
+    image: traefik:v3.3@sha256:2cd5cc75530c8d07ae0587c743d23eb30cae2436d07017a5ff78498b1a43d09f
     environment:
       TZ: UTC
       TRAEFIK_LOG_LEVEL: ${TRAEFIK_LOG_LEVEL:-INFO}
@@ -149,7 +149,7 @@ services:
 
   postgres:
     <<: *common
-    image: postgres:16-alpine
+    image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
     environment:
       TZ: UTC
       PGTZ: UTC
@@ -174,7 +174,7 @@ services:
 
   redis:
     <<: *common
-    image: redis:7-alpine
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     environment:
       TZ: UTC
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
@@ -195,7 +195,7 @@ services:
 
   api:
     <<: *common
-    image: ${API_IMAGE:?API_IMAGE is required}:${IMAGE_TAG:-latest}
+    image: ${API_IMAGE:?API_IMAGE is required}:${IMAGE_TAG:?IMAGE_TAG is required (use immutable release tag or digest)}
     environment:
       <<: *api-env
     depends_on:
@@ -233,7 +233,7 @@ services:
 
   web:
     <<: *common
-    image: ${WEB_IMAGE:?WEB_IMAGE is required}:${IMAGE_TAG:-latest}
+    image: ${WEB_IMAGE:?WEB_IMAGE is required}:${IMAGE_TAG:?IMAGE_TAG is required (use immutable release tag or digest)}
     environment:
       TZ: UTC
       NODE_ENV: production
@@ -283,7 +283,7 @@ services:
   # ----------------------------------------------------------------------------
   seaweedfs:
     <<: *common
-    image: chrislusf/seaweedfs:4.59
+    image: chrislusf/seaweedfs:4.59@sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef
     environment:
       TZ: UTC
       STORAGE_BUCKET: ${STORAGE_BUCKET:-major-private}
@@ -326,7 +326,7 @@ services:
   # ----------------------------------------------------------------------------
   worker:
     <<: *common
-    image: ${API_IMAGE:?API_IMAGE is required}:${IMAGE_TAG:-latest}
+    image: ${API_IMAGE:?API_IMAGE is required}:${IMAGE_TAG:?IMAGE_TAG is required (use immutable release tag or digest)}
     command: ["python", "-m", "app.workers.queue"]
     environment:
       <<: *api-env
@@ -346,7 +346,7 @@ services:
   # ----------------------------------------------------------------------------
   scheduler:
     <<: *common
-    image: ${API_IMAGE:?API_IMAGE is required}:${IMAGE_TAG:-latest}
+    image: ${API_IMAGE:?API_IMAGE is required}:${IMAGE_TAG:?IMAGE_TAG is required (use immutable release tag or digest)}
     command: ["python", "-m", "app.workers.scheduler"]
     environment:
       <<: *api-env
