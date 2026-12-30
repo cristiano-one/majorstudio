@@ -82,14 +82,16 @@ async def exchange_code_for_token(code: str) -> str:
     }
     try:
         async with httpx.AsyncClient(timeout=_TIMEOUT_SECONDS) as client:
-            response = await client.get(
+            # POST com os parâmetros no corpo: o App Secret nunca vai na URL
+            # (nem para logs de acesso/proxies do httpx).
+            response = await client.post(
                 _graph_url("oauth/access_token"),
-                params=params,
+                data=params,
             )
-    except httpx.HTTPError as exc:
+    except httpx.HTTPError:
         raise MetaWhatsAppError(
             "Não foi possível falar com a Meta. Tente novamente."
-        ) from exc
+        ) from None
     if not response.is_success:
         _raise_graph_error("oauth/access_token", response)
     payload = _json_object(response)
@@ -109,10 +111,10 @@ async def subscribe_app_to_waba(waba_id: str, access_token: str) -> None:
                 _graph_url(f"{waba_id}/subscribed_apps"),
                 headers={"Authorization": f"Bearer {access_token}"},
             )
-    except httpx.HTTPError as exc:
+    except httpx.HTTPError:
         raise MetaWhatsAppError(
             "Não foi possível falar com a Meta. Tente novamente."
-        ) from exc
+        ) from None
     if not response.is_success:
         _raise_graph_error("subscribed_apps", response)
 
@@ -125,10 +127,10 @@ async def unsubscribe_app_from_waba(waba_id: str, access_token: str) -> None:
                 _graph_url(f"{waba_id}/subscribed_apps"),
                 headers={"Authorization": f"Bearer {access_token}"},
             )
-    except httpx.HTTPError as exc:
+    except httpx.HTTPError:
         raise MetaWhatsAppError(
             "Não foi possível falar com a Meta. Tente novamente."
-        ) from exc
+        ) from None
     if not response.is_success:
         _raise_graph_error("subscribed_apps/delete", response)
 
@@ -146,10 +148,10 @@ async def register_phone_number(
                 headers={"Authorization": f"Bearer {access_token}"},
                 json={"messaging_product": "whatsapp", "pin": pin},
             )
-    except httpx.HTTPError as exc:
+    except httpx.HTTPError:
         raise MetaWhatsAppError(
             "Não foi possível falar com a Meta. Tente novamente."
-        ) from exc
+        ) from None
     if not response.is_success:
         _raise_graph_error("register", response)
 
@@ -167,10 +169,10 @@ async def fetch_phone_details(
                 params={"fields": fields},
                 headers={"Authorization": f"Bearer {access_token}"},
             )
-    except httpx.HTTPError as exc:
+    except httpx.HTTPError:
         raise MetaWhatsAppError(
             "Não foi possível falar com a Meta. Tente novamente."
-        ) from exc
+        ) from None
     if not response.is_success:
         _raise_graph_error("phone_number", response)
     payload = _json_object(response)

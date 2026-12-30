@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 from app.api.schemas.clients import ClientCreateRequest
 from app.core.auth.dependencies import Principal
 from app.core.crypto import encrypt_text
+from app.core.file_validation import ALLOWED_ATTACHMENT_MIME_TYPES
 from app.models import (
     Client,
     ClientScoreEvent,
@@ -18,7 +19,7 @@ from app.models import (
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-ALLOWED_MIME_TYPES = frozenset({"image/jpeg", "image/png", "application/pdf"})
+ALLOWED_MIME_TYPES = ALLOWED_ATTACHMENT_MIME_TYPES
 MAX_ATTACHMENT_SIZE = 10 * 1024 * 1024
 WHATSAPP_CONSENT_TERMS_VERSION = "v1"
 WHATSAPP_CONSENT_SOURCE_PANEL = "PANEL"

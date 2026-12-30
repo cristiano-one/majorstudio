@@ -62,6 +62,23 @@ if ! compose exec -T postgres pg_restore --list < "$target" >/dev/null; then
   die "dump inválido (pg_restore --list falhou): $target"
 fi
 
+# Cria MANIFEST.txt com o dump mais recente (usado pelo restore para não
+# aceitar qualquer arquivo *.dump vindo do storage).
+DUMP_BASENAME="$(basename "$target")"
+DUMP_SHA="$(sha256sum "$target" | awk '{print $1}')"
+DUMP_BYTES="$(stat -c %s "$target")"
+MANIFEST="$BACKUP_DIR/MANIFEST.txt"
+{
+  echo "format=1"
+  echo "created_at=$(date -Is)"
+  echo "hostname=$(hostname -s 2>/dev/null || echo 'major-server')"
+  echo "dump_file=$DUMP_BASENAME"
+  echo "dump_sha256=$DUMP_SHA"
+  echo "dump_bytes=$DUMP_BYTES"
+} > "$MANIFEST.tmp"
+chmod 600 "$MANIFEST.tmp"
+mv "$MANIFEST.tmp" "$MANIFEST"
+
 log "Backup válido: $target ($(du -h "$target" | cut -f1))"
 
 # Retenção local

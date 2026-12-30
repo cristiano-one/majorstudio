@@ -96,8 +96,9 @@ fi
 log "== 1/6 Restaurando snapshot $SNAPSHOT =="
 restic restore "$SNAPSHOT" "${SNAP_FILTER[@]}" --target "$RESTORE_DIR"
 
-DUMP_FILE="$(find "$RESTORE_DIR" -type f -name 'major-*.dump' -printf '%T@ %p\n' 2>/dev/null | sort -rn | head -n1 | cut -d' ' -f2-)"
-[ -n "$DUMP_FILE" ] || die "dump não encontrado no snapshot $SNAPSHOT."
+MANIFEST_FILE="$(find "$RESTORE_DIR" -type f -path '*/backups/postgres/MANIFEST.txt' -print -quit 2>/dev/null)"
+[ -n "$MANIFEST_FILE" ] || die "MANIFEST.txt do backup não encontrado no snapshot $SNAPSHOT."
+DUMP_FILE="$(resolve_manifest_dump "$MANIFEST_FILE")"
 STORAGE_SRC="$(find "$RESTORE_DIR" -type d -name 'storage-snapshot' 2>/dev/null | head -n1)"
 
 log "== 2/6 Dump de segurança do estado atual =="
@@ -121,6 +122,8 @@ log "== 3/6 Parando serviços de aplicação (postgres/redis continuam) =="
 compose stop api web worker scheduler >/dev/null 2>&1 || true
 
 log "== 4/6 Recriando e restaurando a base =="
+compose exec -T postgres pg_restore --list < "$DUMP_FILE" >/dev/null \
+  || die "dump inválido (pg_restore --list falhou)."
 compose exec -T postgres psql -U "$DB_USER" -d postgres -v ON_ERROR_STOP=1 \
   -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '${DB_NAME}' AND pid <> pg_backend_pid();" \
   -c "DROP DATABASE IF EXISTS \"${DB_NAME}\";" \

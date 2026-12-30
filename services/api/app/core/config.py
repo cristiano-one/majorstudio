@@ -3,7 +3,13 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+DEFAULT_JWT_SECRET_KEY = "change-me-in-production-at-least-32-bytes"
+DEFAULT_ENCRYPTION_KEY = "change-me-encryption-key"
+DEFAULT_INTERNAL_API_TOKEN = "dev-internal-token"
+_PRODUCTION_ENVS = frozenset({"production", "prod"})
 
 # `config.py` está em services/api/app/core/config.py.
 BASE_DIR = Path(__file__).resolve().parents[2]  # services/api
@@ -43,7 +49,7 @@ class Settings(BaseSettings):
     public_rate_limit_max_requests: int = 30
     public_rate_limit_sensitive_max_requests: int = 10
     public_rate_limit_chat_messages_max_requests: int = 30
-    internal_api_token: str = "dev-internal-token"
+    internal_api_token: str = DEFAULT_INTERNAL_API_TOKEN
     payment_provider: str = "mock"
     payment_pix_key: str = "pix@major.local"
     payment_merchant_name: str = "MAJOR STUDIO"
@@ -94,7 +100,7 @@ class Settings(BaseSettings):
     redis_url: str = "redis://:major_dev_only@127.0.0.1:6380/0"
 
     # Segurança / Autenticação
-    jwt_secret_key: str = "change-me-in-production-at-least-32-bytes"
+    jwt_secret_key: str = DEFAULT_JWT_SECRET_KEY
     jwt_algorithm: str = "HS256"
     jwt_access_token_expire_minutes: int = 15
     jwt_refresh_token_expire_days: int = 7
@@ -116,7 +122,7 @@ class Settings(BaseSettings):
     storage_presigned_url_ttl_seconds: int = 60
     storage_local_path: str = "var/storage-private"
     storage_max_attachment_bytes: int = 10 * 1024 * 1024
-    encryption_key: str = "change-me-encryption-key"
+    encryption_key: str = DEFAULT_ENCRYPTION_KEY
 
     # E-mail transacional (mock em dev; SMTP em produção)
     email_provider: str = "mock"
@@ -140,6 +146,50 @@ class Settings(BaseSettings):
     queue_dedupe_ttl_seconds: int = 86400
     queue_dead_letter_ttl_seconds: int = 604800
     queue_run_once: bool = False
+
+    @model_validator(mode="after")
+    def _reject_insecure_production_secrets(self) -> "Settings":
+        """Falha fechada em produção com segredos default/placeholders."""
+        if self.app_env.strip().lower() not in _PRODUCTION_ENVS:
+            return self
+
+        def _insecure(value: str, *, minimum: int, default: str) -> bool:
+            normalized = value.strip()
+            upper = normalized.upper()
+            return (
+                not normalized
+                or len(normalized) < minimum
+                or normalized == default
+                or "CHANGE_ME" in upper
+                or "CHANGEME" in upper
+                or "CHANGE-ME" in upper
+            )
+
+        invalid: list[str] = []
+        if _insecure(
+            self.jwt_secret_key,
+            minimum=32,
+            default=DEFAULT_JWT_SECRET_KEY,
+        ):
+            invalid.append("JWT_SECRET_KEY")
+        if _insecure(
+            self.encryption_key,
+            minimum=32,
+            default=DEFAULT_ENCRYPTION_KEY,
+        ):
+            invalid.append("ENCRYPTION_KEY")
+        if _insecure(
+            self.internal_api_token,
+            minimum=16,
+            default=DEFAULT_INTERNAL_API_TOKEN,
+        ):
+            invalid.append("INTERNAL_API_TOKEN")
+        if invalid:
+            raise ValueError(
+                "Configuração insegura em produção; defina segredos fortes para: "
+                + ", ".join(invalid)
+            )
+        return self
 
 
 @lru_cache

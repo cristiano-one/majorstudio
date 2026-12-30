@@ -229,6 +229,10 @@ restore do snapshot, DNS e rollback, está em
   estiver configurado (`STORAGE_PROVIDER=s3` e `STORAGE_BUCKET`); em dev pode
   usar `SKIP_STORAGE_BACKUP=1`. O pacote portátil `backup-package.sh` continua
   sem `.env` (use restic para DR completo com segredos).
+- `restore.sh`/`restore-package.sh` exigem e validam o `MANIFEST.txt`
+  (dump declarado no diretório do manifesto, sem symlink/path traversal,
+  tamanho e SHA-256 exatos) antes de executar `pg_restore`; um `*.dump`
+  vindo de anexo de clínica nunca é selecionado.
 - **Backup de anexos:** o `test-restore.sh` valida a presença do snapshot de
   storage e o dump; faça também um teste manual de abrir um anexo após restore.
 - **Versões de `restic`/`rclone`**: o bootstrap instala `restic` via release

@@ -45,6 +45,8 @@ def test_presign_uses_public_endpoint_for_mobile_and_browser(
         "https://storage.major.example/major-private/"
         "tenant/t1/clients/c1/records/r1/a1/foto.jpg?"
     )
+    assert "response-content-type=application%2Foctet-stream" in download
+    assert "response-content-disposition=attachment" in download
     assert "seaweedfs" not in upload
     assert "seaweedfs" not in download
 
