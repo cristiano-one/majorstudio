@@ -19,6 +19,7 @@ import { buildThemeVariables } from "@/lib/theme";
 import { useTheme } from "@/components/theme-provider";
 import { useI18n } from "@/components/i18n-provider";
 import { InfoHint } from "@/components/info-hint";
+import { AssistantWidget } from "@/components/assistant/assistant-widget";
 
 const ROLE_LABEL: Record<string, string> = {
   OWNER: "Dono / Gestor",
@@ -608,6 +609,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </aside>
 
       <main className="app-main">{children}</main>
+      <AssistantWidget me={me} />
     </div>
   );
 }

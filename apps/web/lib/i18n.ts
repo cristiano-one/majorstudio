@@ -28,6 +28,11 @@ import {
   esES as profilesEsES,
   ptBR as profilesPtBR,
 } from "./i18n/dict-profiles";
+import {
+  enUS as assistantEnUS,
+  esES as assistantEsES,
+  ptBR as assistantPtBR,
+} from "./i18n/dict-assistant";
 
 export type Locale = "pt-BR" | "en-US" | "es-ES";
 
@@ -747,6 +752,7 @@ export const DICTIONARIES: Record<Locale, Record<string, string>> = {
     ...authLandingPtBR,
     ...navHintsPtBR,
     ...profilesPtBR,
+    ...assistantPtBR,
   },
   "en-US": {
     ...enUS,
@@ -756,6 +762,7 @@ export const DICTIONARIES: Record<Locale, Record<string, string>> = {
     ...authLandingEnUS,
     ...navHintsEnUS,
     ...profilesEnUS,
+    ...assistantEnUS,
   },
   "es-ES": {
     ...esES,
@@ -765,6 +772,7 @@ export const DICTIONARIES: Record<Locale, Record<string, string>> = {
     ...authLandingEsES,
     ...navHintsEsES,
     ...profilesEsES,
+    ...assistantEsES,
   },
 };
 

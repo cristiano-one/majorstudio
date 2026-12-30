@@ -64,6 +64,7 @@ from app.modules.ai.privacy import (
 )
 from app.modules.ai.providers import build_chat_model
 from app.modules.ai.service_matching import match_services_by_name
+from app.modules.ai.system_help import build_system_help
 from app.modules.commissions import load_commission_context, resolve_commission
 from app.modules.finance.service import (
     account_balances,
@@ -123,6 +124,7 @@ class AgentDeps:
     today: date
     drafts: list[DraftAction] = field(default_factory=list)
     pii_vault: PiiVault | None = None
+    can_manage_ai_inbox: bool = False
 
 
 def _tz() -> ZoneInfo:
@@ -1999,7 +2001,36 @@ async def criar_rascunho_despesa(
 criar_rascunho_lancamento_financeiro = criar_rascunho_despesa
 
 
+async def consultar_guia_sistema(
+    ctx: RunContext[AgentDeps],
+    topico: str | None = None,
+) -> str:
+    """Consulta o guia de uso do sistema filtrado pelo papel e perfil do usuário.
+
+    Use SEMPRE que a pessoa perguntar como usar o sistema, onde fica uma tela
+    ou recurso, o que um status/botão significa, quais módulos existem para o
+    perfil da clínica ou o que o papel dela pode acessar. Responda somente com
+    base no retorno e nunca ofereça recursos que não estejam listados.
+
+    Args:
+        topico: Assunto da dúvida (ex.: agenda, clientes, comanda, financeiro,
+            caixa, comissões, configurações, privacidade).
+    """
+    deps = ctx.deps
+    return build_system_help(
+        role=deps.principal.role,
+        business_profile=deps.tenant.business_profile,
+        tenant_settings=deps.tenant_settings,
+        can_manage_ai_inbox=(
+            deps.can_manage_ai_inbox
+            or deps.principal.role in (UserRole.OWNER, UserRole.ADMIN)
+        ),
+        topico=topico,
+    )
+
+
 TOOLS: list[Any] = [
+    consultar_guia_sistema,
     consultar_agenda,
     consultar_meus_horarios_livres,
     consultar_disponibilidade,
@@ -2060,6 +2091,15 @@ REGRAS INVIOLÁVEIS:
   que a pessoa queira saber se um serviço específico cabe no vão.
 - Para "quais serviços", "preços" ou "catálogo", use listar_servicos.
 - Para "quais profissionais" ou "quem atende", use listar_profissionais.
+- Para QUALQUER dúvida de como usar o sistema (onde fica uma tela/recurso,
+  como cadastrar/agendar/fechar comanda, o que um status ou botão significa,
+  quais módulos existem para o perfil da clínica, o que o papel do usuário pode
+  acessar, configurações, caixa, NFS-e, privacidade/LGPD), chame
+  consultar_guia_sistema(topico=...) antes de responder e baseie a resposta
+  somente no retorno. Nunca ofereça módulo, dado ou ação que não esteja no
+  retorno; se o retorno disser que algo é exclusivo de outro papel ou não está
+  disponível para o perfil, explique isso com clareza sem detalhar dados
+  restritos.
 - Roteamento de ferramentas:
   agenda/compromissos de um dia, soma ou valor total dos agendamentos do dia ->
   consultar_agenda (ela traz horários, serviços, preço de cada serviço, soma
@@ -2219,6 +2259,13 @@ def _missed_required_tools(
 def _suggest_tools_for_query(text: str) -> list[str]:
     normalized = _normalize_for_match(text)
     suggestions: list[str] = []
+    if re.search(
+        r"\b(como|onde|significa|funciona|usar|uso|ajuda|duvida|duvidas|"
+        r"cadastrar|cadastro|fechar|configurar|acessar|permissao|permissoes|"
+        r"pode|podem|quais|significado|explica|explicar)\b",
+        normalized,
+    ):
+        suggestions.append("consultar_guia_sistema")
     if any(
         token in normalized
         for token in (
