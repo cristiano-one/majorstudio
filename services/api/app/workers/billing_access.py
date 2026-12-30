@@ -23,7 +23,7 @@ from app.models import (
     TenantBillingStatus,
 )
 from app.modules.billing.service import evaluate_billing_status
-from sqlalchemy import select
+from app.modules.billing.system_queries import list_billing_due_tenant_ids
 
 logger = logging.getLogger(__name__)
 
@@ -52,31 +52,13 @@ async def run_all(today: date | None = None) -> BillingAccessResult:
     current = today or datetime.now(
         ZoneInfo(settings.default_tenant_timezone)
     ).date()
-    system_engine = create_engine(settings.runtime_system_database_url)
     app_engine = create_engine(settings.database_url)
-    system_factory = create_session_factory(system_engine)
     app_factory = create_session_factory(app_engine)
     marked_past_due = blocked = reactivated = errors = 0
     tenant_ids: list[UUID] = []
     try:
-        async with system_factory() as system_session:
-            tenant_ids = list(
-                (
-                    await system_session.scalars(
-                        select(TenantBilling.tenant_id)
-                        .where(
-                            TenantBilling.paid_until.is_not(None),
-                            TenantBilling.status.in_(
-                                (
-                                    TenantBillingStatus.ACTIVE,
-                                    TenantBillingStatus.PAST_DUE,
-                                )
-                            ),
-                        )
-                        .order_by(TenantBilling.tenant_id)
-                    )
-                ).all()
-            )
+        async with app_factory() as enum_session:
+            tenant_ids = await list_billing_due_tenant_ids(enum_session)
 
         async with app_factory() as session:
             for tenant_id in tenant_ids:
@@ -167,7 +149,6 @@ async def run_all(today: date | None = None) -> BillingAccessResult:
                         tenant_id,
                     )
     finally:
-        await system_engine.dispose()
         await app_engine.dispose()
     return BillingAccessResult(
         tenants_checked=len(tenant_ids),

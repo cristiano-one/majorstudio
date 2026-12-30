@@ -27,11 +27,6 @@ async def test_billing_export_sanitizes_control_chars_and_formulas(
     monkeypatch,
 ) -> None:
     monkeypatch.setattr(settings, "system_admin_password", "master-test-123")
-    monkeypatch.setattr(
-        settings,
-        "migration_database_url",
-        database_urls["owner"],
-    )
     login = await auth_client.post(
         SYSTEM_LOGIN,
         json={"password": "master-test-123"},

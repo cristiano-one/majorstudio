@@ -7,8 +7,6 @@ from typing import cast
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
-from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.schemas.system_billing import (
@@ -35,6 +33,11 @@ from app.modules.billing.service import (
     DEFAULT_GRACE_DAYS,
     BillingValidationError,
     evaluate_billing_status,
+)
+from app.modules.billing.system_queries import (
+    list_system_billings,
+    list_system_payments,
+    list_system_tenants,
 )
 
 _CENT = Decimal("0.01")
@@ -158,22 +161,19 @@ def _overdue_days(paid_until: date | None, *, today: date) -> int:
     return (today - paid_until).days
 
 
-async def _load_last_payments(
-    session: AsyncSession,
+def _load_last_payments(
+    payments: list[TenantPayment],
 ) -> dict[UUID, TenantPayment]:
-    rows = (
-        await session.scalars(
-            select(TenantPayment)
-            .ext(distinct_on(TenantPayment.tenant_id))
-            .order_by(
-                TenantPayment.tenant_id,
-                TenantPayment.paid_at.desc(),
-                TenantPayment.created_at.desc(),
-                TenantPayment.id.desc(),
-            )
-        )
-    ).all()
-    return {row.tenant_id: row for row in rows}
+    latest: dict[UUID, TenantPayment] = {}
+    for row in payments:
+        current = latest.get(row.tenant_id)
+        if current is None or (row.paid_at, row.created_at, row.id) > (
+            current.paid_at,
+            current.created_at,
+            current.id,
+        ):
+            latest[row.tenant_id] = row
+    return latest
 
 
 async def build_billing_dashboard_context(
@@ -194,33 +194,24 @@ async def build_billing_dashboard_context(
         today=reference_today,
     )
 
-    tenants = list(
-        (
-            await session.scalars(
-                select(Tenant).order_by(Tenant.name, Tenant.id)
-            )
-        ).all()
-    )
-    billing_rows = (await session.scalars(select(TenantBilling))).all()
+    tenants = await list_system_tenants(session)
+    billing_rows = await list_system_billings(session)
     billing_by_tenant = {row.tenant_id: row for row in billing_rows}
 
-    period_payments = list(
+    all_payments = await list_system_payments(session)
+    period_payments = sorted(
         (
-            await session.scalars(
-                select(TenantPayment)
-                .where(
-                    TenantPayment.paid_at >= period_from,
-                    TenantPayment.paid_at <= period_to,
-                )
-                .order_by(
-                    TenantPayment.paid_at,
-                    TenantPayment.created_at,
-                    TenantPayment.id,
-                )
-            )
-        ).all()
+            payment
+            for payment in all_payments
+            if period_from <= payment.paid_at <= period_to
+        ),
+        key=lambda payment: (
+            payment.paid_at,
+            payment.created_at,
+            payment.id,
+        ),
     )
-    last_payments = await _load_last_payments(session)
+    last_payments = _load_last_payments(all_payments)
 
     tenant_names = {tenant.id: tenant.name for tenant in tenants}
     tenant_slugs = {tenant.id: tenant.slug for tenant in tenants}

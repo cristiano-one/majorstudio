@@ -70,6 +70,9 @@ export AWS_SECRET_ACCESS_KEY="..."
 
 Ganhou `BACKUP_HEALTHCHECK_URL` (healthchecks.io, opcional) e mantém
 `BACKUP_WEBHOOK_ALERT_URL` (Slack/Discord/HTTP) para alerta de falha.
+Também guarda o segredo `SYSTEM_STEP_UP_SECRET` do step-up token do console
+master (`/sistema`), obrigatório e injetado apenas no serviço `api` — o `.env`
+completo entra criptografado no snapshot restic (`chmod 600`, nunca no git).
 
 ---
 
@@ -196,9 +199,10 @@ segurança** do estado atual, para os serviços de aplicação, recria a base,
 restaura o storage e sobe tudo de volta.
 
 Após o `pg_restore`, `restore.sh`, `restore-package.sh` e `restore-postgres.sh`
-reaplicam explicitamente os grants/revokes (roles `major_app`/`major_system`,
-`REVOKE UPDATE, DELETE ON audit_logs` e `REVOKE ALL ... FROM PUBLIC` nas
-funções `SECURITY DEFINER`) antes de religar a aplicação. O
+reaplicam explicitamente os grants/revokes (role `major_app` `NOBYPASSRLS`,
+`major_system` `NOLOGIN BYPASSRLS` sem senha, `REVOKE UPDATE, DELETE ON
+audit_logs` e `REVOKE ALL ... FROM PUBLIC` nas funções `SECURITY DEFINER` da
+migration `0057`) antes de religar a aplicação. O
 `restore-postgres.sh` exige checksum SHA-256 do dump (sidecar `.dump.sha256`
 gerado pelo `backup-postgres.sh`, `MANIFEST.txt` correspondente ou
 `--sha256=<hex>`).
@@ -224,10 +228,14 @@ restore do snapshot, DNS e rollback, está em
 2. Copiar `/root/.restic-env` do cofre para o novo servidor (`chmod 600`) e
    **restaurar o `.env` antigo** em `/opt/major-studio/.env` antes do primeiro deploy
    (mesmo `ENCRYPTION_KEY`/segredos). Atualize o `.env` antigo com as variáveis
-   novas de hardening (`POSTGRES_SYSTEM_USER/PASSWORD`, `SYSTEM_DATABASE_URL`,
-   `POSTGRES_APP_PASSWORD` distinto e `PAYMENT_PROVIDER` real); em ambiente
-   existente rode o init script idempotente para criar o role `major_system`
-   (ver [`hardening-producao.md`](hardening-producao.md) §5).
+   novas de hardening (`SYSTEM_STEP_UP_SECRET` forte — 64 chars alfanuméricos,
+   obrigatório e só na API; `POSTGRES_APP_PASSWORD` distinto do owner;
+   `POSTGRES_SYSTEM_USER=major_system` sem senha; `PAYMENT_PROVIDER` real) e
+   remova as variáveis obsoletas `POSTGRES_SYSTEM_PASSWORD` e
+   `SYSTEM_DATABASE_URL` (não existe mais login `major_system`). Em ambiente
+   existente rode o init script idempotente e aplique as migrations incluindo a
+   `0057` (funções `SECURITY DEFINER` + `major_system NOLOGIN BYPASSRLS`; ver
+   [`hardening-producao.md`](hardening-producao.md) §5).
 3. Subir a stack (`deploy.sh`/Portainer) e restaurar base + storage do snapshot:
    ```bash
    sudo RESTORE_TAG=HOSTNAME_ANTIGO /opt/major-studio/infra/scripts/restore.sh <SNAPSHOT_ID> --yes

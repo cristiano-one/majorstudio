@@ -18,9 +18,11 @@ import {
 } from "@/components/system/billing-charts";
 import { DashboardDialog } from "@/components/system/dashboard-dialog";
 import { SystemLoginCard } from "@/components/system/system-login-card";
+import { SystemStepUpDialog } from "@/components/system/step-up-dialog";
 import { SystemTenantCard } from "@/components/system/system-tenant-card";
 import { formatDateOnly, formatIsoDate, todayInTenant } from "@/lib/agenda";
 import {
+  SYSTEM_STEP_UP_ACTIONS,
   SYSTEM_UNAUTHORIZED_EVENT,
   SystemApiError,
   blockSystemTenant,
@@ -37,6 +39,7 @@ import {
   type SystemBillingDashboard,
   type SystemBillingExportFormat,
   type SystemBillingStatusFilter,
+  type SystemStepUpAction,
   type SystemTenant,
 } from "@/lib/system-api";
 import {
@@ -70,6 +73,13 @@ type ModalState =
   | { kind: "block"; clinic: SystemBillingClinicRow }
   | { kind: "activate"; clinic: SystemBillingClinicRow }
   | null;
+
+type StepUpIntent = {
+  action: SystemStepUpAction;
+  tenantId: string;
+  tenantName: string;
+  run: (stepUpToken: string) => Promise<void>;
+};
 
 const INITIAL_FILTERS: DashboardFiltersState = {
   from: "",
@@ -138,6 +148,7 @@ export default function ManagementDashboardPage() {
   const [activateUntil, setActivateUntil] = useState("");
   const [modalError, setModalError] = useState<string | null>(null);
   const [modalBusy, setModalBusy] = useState(false);
+  const [stepUpIntent, setStepUpIntent] = useState<StepUpIntent | null>(null);
 
   const requestSeq = useRef(0);
 
@@ -164,6 +175,7 @@ export default function ManagementDashboardPage() {
       setTenantsError(null);
       setDetailsId(null);
       setModal(null);
+      setStepUpIntent(null);
       setError(null);
       setNotice(null);
       return true;
@@ -180,6 +192,7 @@ export default function ManagementDashboardPage() {
       setTenantsError(null);
       setDetailsId(null);
       setModal(null);
+      setStepUpIntent(null);
       setError(null);
       setNotice(null);
     }
@@ -274,6 +287,7 @@ export default function ManagementDashboardPage() {
     setTenantsError(null);
     setDetailsId(null);
     setModal(null);
+    setStepUpIntent(null);
     setError(null);
     setNotice(null);
   }
@@ -401,12 +415,14 @@ export default function ManagementDashboardPage() {
   }, [handleAuthFailure, loadTenants]);
 
   function openBlockModal(clinic: SystemBillingClinicRow) {
+    if (modalBusy || stepUpIntent) return;
     setModal({ kind: "block", clinic });
     setBlockReason("");
     setModalError(null);
   }
 
   function openActivateModal(clinic: SystemBillingClinicRow) {
+    if (modalBusy || stepUpIntent) return;
     setModal({ kind: "activate", clinic });
     setActivateUntil(addDaysToIsoDate(referenceToday(), 7) ?? "");
     setModalError(null);
@@ -418,38 +434,68 @@ export default function ManagementDashboardPage() {
     setModalError(null);
   }
 
-  async function handleBlockSubmit(event: FormEvent<HTMLFormElement>) {
+  function handleStepUpCancel() {
+    setStepUpIntent(null);
+  }
+
+  function handleStepUpConfirm(stepUpToken: string) {
+    const intent = stepUpIntent;
+    if (!intent) return;
+    setStepUpIntent(null);
+    void intent.run(stepUpToken);
+  }
+
+  function handleBlockSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!modal || modal.kind !== "block" || modalBusy) return;
+    if (!modal || modal.kind !== "block" || modalBusy || stepUpIntent) return;
     const reason = blockReason.trim();
     if (!reason) {
       setModalError(t("system.billing.blockReasonRequired"));
       return;
     }
-    setModalBusy(true);
+    const clinic = modal.clinic;
     setModalError(null);
-    setError(null);
-    setNotice(null);
-    try {
-      const updated = await blockSystemTenant(modal.clinic.tenant_id, reason);
-      setTenants((current) => ({ ...current, [updated.id]: updated }));
-      setModal(null);
-      setBlockReason("");
-      setNotice(t("system.billing.blockedNotice", { name: modal.clinic.name }));
-      await refreshAfterAction();
-    } catch (err) {
-      if (handleAuthFailure(err)) return;
-      setModalError(
-        err instanceof Error ? err.message : t("system.billing.actionError"),
-      );
-    } finally {
-      setModalBusy(false);
-    }
+    setModal(null);
+    setStepUpIntent({
+      action: SYSTEM_STEP_UP_ACTIONS.blockTenant,
+      tenantId: clinic.tenant_id,
+      tenantName: clinic.name,
+      run: async (stepUpToken) => {
+        setModalBusy(true);
+        setError(null);
+        setNotice(null);
+        try {
+          const updated = await blockSystemTenant(
+            clinic.tenant_id,
+            reason,
+            stepUpToken,
+          );
+          setTenants((current) => ({ ...current, [updated.id]: updated }));
+          setBlockReason("");
+          setNotice(
+            t("system.billing.blockedNotice", { name: clinic.name }),
+          );
+          await refreshAfterAction();
+        } catch (err) {
+          if (handleAuthFailure(err)) return;
+          setModal({ kind: "block", clinic });
+          setModalError(
+            err instanceof Error
+              ? err.message
+              : t("system.billing.actionError"),
+          );
+        } finally {
+          setModalBusy(false);
+        }
+      },
+    });
   }
 
-  async function handleActivateSubmit(event: FormEvent<HTMLFormElement>) {
+  function handleActivateSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!modal || modal.kind !== "activate" || modalBusy) return;
+    if (!modal || modal.kind !== "activate" || modalBusy || stepUpIntent) {
+      return;
+    }
     let overrideUntil: string | null = null;
     if (activateUntil.trim()) {
       overrideUntil = parseIsoDateInput(activateUntil);
@@ -459,31 +505,51 @@ export default function ManagementDashboardPage() {
       }
     }
     const clinic = modal.clinic;
-    setModalBusy(true);
+    const blocked = clinic.status === "BLOCKED";
     setModalError(null);
-    setError(null);
-    setNotice(null);
-    try {
-      const updated =
-        clinic.status === "BLOCKED"
-          ? await unblockSystemTenant(clinic.tenant_id, overrideUntil)
-          : await reactivateSystemTenant(clinic.tenant_id, overrideUntil);
-      setTenants((current) => ({ ...current, [updated.id]: updated }));
-      setModal(null);
-      setNotice(
-        clinic.status === "BLOCKED"
-          ? t("system.billing.unblockedNotice", { name: clinic.name })
-          : t("system.billing.reactivatedNotice", { name: clinic.name }),
-      );
-      await refreshAfterAction();
-    } catch (err) {
-      if (handleAuthFailure(err)) return;
-      setModalError(
-        err instanceof Error ? err.message : t("system.billing.actionError"),
-      );
-    } finally {
-      setModalBusy(false);
-    }
+    setModal(null);
+    setStepUpIntent({
+      action: blocked
+        ? SYSTEM_STEP_UP_ACTIONS.unblockTenant
+        : SYSTEM_STEP_UP_ACTIONS.reactivateTenant,
+      tenantId: clinic.tenant_id,
+      tenantName: clinic.name,
+      run: async (stepUpToken) => {
+        setModalBusy(true);
+        setError(null);
+        setNotice(null);
+        try {
+          const updated = blocked
+            ? await unblockSystemTenant(
+                clinic.tenant_id,
+                overrideUntil,
+                stepUpToken,
+              )
+            : await reactivateSystemTenant(
+                clinic.tenant_id,
+                overrideUntil,
+                stepUpToken,
+              );
+          setTenants((current) => ({ ...current, [updated.id]: updated }));
+          setNotice(
+            blocked
+              ? t("system.billing.unblockedNotice", { name: clinic.name })
+              : t("system.billing.reactivatedNotice", { name: clinic.name }),
+          );
+          await refreshAfterAction();
+        } catch (err) {
+          if (handleAuthFailure(err)) return;
+          setModal({ kind: "activate", clinic });
+          setModalError(
+            err instanceof Error
+              ? err.message
+              : t("system.billing.actionError"),
+          );
+        } finally {
+          setModalBusy(false);
+        }
+      },
+    });
   }
 
   if (authState === "checking") {
@@ -1213,6 +1279,15 @@ export default function ManagementDashboardPage() {
           </form>
         ) : null}
       </DashboardDialog>
+
+      <SystemStepUpDialog
+        open={stepUpIntent !== null}
+        action={stepUpIntent?.action ?? null}
+        tenantId={stepUpIntent?.tenantId ?? ""}
+        tenantName={stepUpIntent?.tenantName}
+        onCancel={handleStepUpCancel}
+        onConfirm={handleStepUpConfirm}
+      />
 
       <DashboardDialog
         open={detailsId !== null}

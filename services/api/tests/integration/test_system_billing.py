@@ -20,6 +20,8 @@ from sqlalchemy import func, select, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from tests.integration.system_step_up_helpers import system_step_up_header
+
 pytestmark = [pytest.mark.security, pytest.mark.integration]
 
 SYSTEM_LOGIN = "/api/v1/system/login"
@@ -29,6 +31,17 @@ LOGIN = "/api/v1/auth/login"
 
 def _system(token: str) -> dict[str, str]:
     return {"X-System-Token": token}
+
+
+def _mutation(
+    token: str,
+    action: str,
+    tenant_id: UUID,
+) -> dict[str, str]:
+    return {
+        **_system(token),
+        **system_step_up_header(action, tenant_id),
+    }
 
 
 async def _system_token(auth_client, password: str = "master-test-123") -> str:
@@ -41,12 +54,8 @@ async def _system_token(auth_client, password: str = "master-test-123") -> str:
 
 
 def _configure_system(monkeypatch, database_urls) -> None:
+    _ = database_urls
     monkeypatch.setattr(settings, "system_admin_password", "master-test-123")
-    monkeypatch.setattr(
-        settings,
-        "migration_database_url",
-        database_urls["owner"],
-    )
 
 
 async def _tenant_login(auth_client, user) -> str:
@@ -247,7 +256,7 @@ async def test_update_billing_settings_and_audit(
 
     response = await auth_client.patch(
         f"{SYSTEM_TENANTS}/{tenant_users.tenant_id}/billing",
-        headers=_system(token),
+        headers=_mutation(token, "tenant.billing", tenant_users.tenant_id),
         json={
             "plan_name": "Plano Pro",
             "monthly_price": "299.90",
@@ -290,7 +299,7 @@ async def test_update_billing_settings_and_audit(
     late = today - timedelta(days=10)
     late_response = await auth_client.patch(
         f"{SYSTEM_TENANTS}/{tenant_users.tenant_id}/billing",
-        headers=_system(token),
+        headers=_mutation(token, "tenant.billing", tenant_users.tenant_id),
         json={
             "plan_name": "Plano Pro",
             "monthly_price": "299.90",
@@ -330,7 +339,7 @@ async def test_record_payment_updates_billing_history_and_audit(
 
     first = await auth_client.post(
         f"{base}/payments",
-        headers=_system(token),
+        headers=_mutation(token, "tenant.payment", tenant_users.tenant_id),
         json={
             "amount": "199.90",
             "paid_at": first_paid_at.isoformat(),
@@ -363,7 +372,7 @@ async def test_record_payment_updates_billing_history_and_audit(
 
     second = await auth_client.post(
         f"{base}/payments",
-        headers=_system(token),
+        headers=_mutation(token, "tenant.payment", tenant_users.tenant_id),
         json={
             "amount": "199.90",
             "paid_at": second_paid_at.isoformat(),
@@ -380,7 +389,7 @@ async def test_record_payment_updates_billing_history_and_audit(
 
     retroactive = await auth_client.post(
         f"{base}/payments",
-        headers=_system(token),
+        headers=_mutation(token, "tenant.payment", tenant_users.tenant_id),
         json={
             "amount": "199.90",
             "paid_at": today.isoformat(),
@@ -393,7 +402,7 @@ async def test_record_payment_updates_billing_history_and_audit(
 
     inverse_dates = await auth_client.post(
         f"{base}/payments",
-        headers=_system(token),
+        headers=_mutation(token, "tenant.payment", tenant_users.tenant_id),
         json={
             "amount": "199.90",
             "paid_at": (today + timedelta(days=30)).isoformat(),
@@ -446,7 +455,7 @@ async def test_historical_payment_does_not_activate_expired_coverage(
 
     paid = await auth_client.post(
         f"{base}/payments",
-        headers=_system(token),
+        headers=_mutation(token, "tenant.payment", tenant_users.tenant_id),
         json={
             "amount": "99.90",
             "paid_at": "2020-01-05",
@@ -475,7 +484,7 @@ async def test_billing_validations_and_not_found(
 
     invalid_price = await auth_client.patch(
         base,
-        headers=_system(token),
+        headers=_mutation(token, "tenant.billing", tenant_users.tenant_id),
         json={
             "plan_name": "X",
             "monthly_price": "-1.00",
@@ -488,7 +497,7 @@ async def test_billing_validations_and_not_found(
 
     invalid_due_day = await auth_client.patch(
         base,
-        headers=_system(token),
+        headers=_mutation(token, "tenant.billing", tenant_users.tenant_id),
         json={
             "plan_name": "X",
             "monthly_price": "10.00",
@@ -501,7 +510,7 @@ async def test_billing_validations_and_not_found(
 
     invalid_grace = await auth_client.patch(
         base,
-        headers=_system(token),
+        headers=_mutation(token, "tenant.billing", tenant_users.tenant_id),
         json={
             "plan_name": "X",
             "monthly_price": "10.00",
@@ -514,7 +523,7 @@ async def test_billing_validations_and_not_found(
 
     zero_payment = await auth_client.post(
         f"{base}/payments",
-        headers=_system(token),
+        headers=_mutation(token, "tenant.payment", tenant_users.tenant_id),
         json={
             "amount": "0.00",
             "paid_at": "2026-01-05",
@@ -526,7 +535,7 @@ async def test_billing_validations_and_not_found(
 
     invalid_method = await auth_client.post(
         f"{base}/payments",
-        headers=_system(token),
+        headers=_mutation(token, "tenant.payment", tenant_users.tenant_id),
         json={
             "amount": "10.00",
             "paid_at": "2026-01-05",
@@ -538,7 +547,7 @@ async def test_billing_validations_and_not_found(
 
     blank_reason = await auth_client.post(
         f"{base}/block",
-        headers=_system(token),
+        headers=_mutation(token, "tenant.block", tenant_users.tenant_id),
         json={"reason": "   "},
     )
     assert blank_reason.status_code == 422
@@ -546,12 +555,12 @@ async def test_billing_validations_and_not_found(
 
     empty_reason = await auth_client.post(
         f"{base}/block",
-        headers=_system(token),
+        headers=_mutation(token, "tenant.block", tenant_users.tenant_id),
         json={"reason": ""},
     )
     assert empty_reason.status_code == 422
 
-    for method, url, payload in (
+    for method, url, payload, action in (
         (
             "patch",
             f"{SYSTEM_TENANTS}/{missing}/billing",
@@ -562,6 +571,7 @@ async def test_billing_validations_and_not_found(
                 "grace_days": 5,
                 "paid_until": None,
             },
+            "tenant.billing",
         ),
         (
             "post",
@@ -572,21 +582,48 @@ async def test_billing_validations_and_not_found(
                 "paid_until": "2026-02-05",
                 "method": "PIX",
             },
+            "tenant.payment",
         ),
-        ("get", f"{SYSTEM_TENANTS}/{missing}/billing/payments", None),
+        (
+            "get",
+            f"{SYSTEM_TENANTS}/{missing}/billing/payments",
+            None,
+            None,
+        ),
         (
             "post",
             f"{SYSTEM_TENANTS}/{missing}/billing/block",
             {"reason": "Teste"},
+            "tenant.block",
         ),
-        ("post", f"{SYSTEM_TENANTS}/{missing}/billing/unblock", None),
-        ("post", f"{SYSTEM_TENANTS}/{missing}/billing/cancel", None),
-        ("post", f"{SYSTEM_TENANTS}/{missing}/billing/reactivate", None),
+        (
+            "post",
+            f"{SYSTEM_TENANTS}/{missing}/billing/unblock",
+            None,
+            "tenant.unblock",
+        ),
+        (
+            "post",
+            f"{SYSTEM_TENANTS}/{missing}/billing/cancel",
+            None,
+            "tenant.cancel",
+        ),
+        (
+            "post",
+            f"{SYSTEM_TENANTS}/{missing}/billing/reactivate",
+            None,
+            "tenant.reactivate",
+        ),
     ):
+        request_headers = (
+            _system(token)
+            if action is None
+            else _mutation(token, action, missing)
+        )
         response = await auth_client.request(
             method,
             url,
-            headers=_system(token),
+            headers=request_headers,
             json=payload,
         )
         assert response.status_code == 404, (method, url, response.text)
@@ -605,7 +642,7 @@ async def test_block_and_unblock_tenant_with_audit(
 
     blocked = await auth_client.post(
         f"{base}/block",
-        headers=_system(token),
+        headers=_mutation(token, "tenant.block", tenant_users.tenant_id),
         json={"reason": "Inadimplência"},
     )
     assert blocked.status_code == 200, blocked.text
@@ -630,7 +667,7 @@ async def test_block_and_unblock_tenant_with_audit(
 
     unblocked = await auth_client.post(
         f"{base}/unblock",
-        headers=_system(token),
+        headers=_mutation(token, "tenant.unblock", tenant_users.tenant_id),
     )
     assert unblocked.status_code == 200, unblocked.text
     assert unblocked.json()["is_active"] is True
@@ -653,12 +690,12 @@ async def test_block_and_unblock_tenant_with_audit(
     paid_until = today + timedelta(days=30)
     await auth_client.post(
         f"{base}/block",
-        headers=_system(token),
+        headers=_mutation(token, "tenant.block", tenant_users.tenant_id),
         json={"reason": "Inadimplência"},
     )
     paid = await auth_client.post(
         f"{base}/payments",
-        headers=_system(token),
+        headers=_mutation(token, "tenant.payment", tenant_users.tenant_id),
         json={
             "amount": "99.90",
             "paid_at": today.isoformat(),
@@ -690,12 +727,12 @@ async def test_manual_override_unblock_and_cancel_rules(
 
     await auth_client.post(
         f"{base}/block",
-        headers=_system(token),
+        headers=_mutation(token, "tenant.block", tenant_users.tenant_id),
         json={"reason": "Inadimplência"},
     )
     past_override = await auth_client.post(
         f"{base}/unblock",
-        headers=_system(token),
+        headers=_mutation(token, "tenant.unblock", tenant_users.tenant_id),
         json={"access_override_until": (today - timedelta(days=1)).isoformat()},
     )
     assert past_override.status_code == 422
@@ -703,7 +740,7 @@ async def test_manual_override_unblock_and_cancel_rules(
 
     unblocked = await auth_client.post(
         f"{base}/unblock",
-        headers=_system(token),
+        headers=_mutation(token, "tenant.unblock", tenant_users.tenant_id),
         json={"access_override_until": override_until.isoformat()},
     )
     assert unblocked.status_code == 200, unblocked.text
@@ -719,7 +756,7 @@ async def test_manual_override_unblock_and_cancel_rules(
     # Bloquear novamente limpa a liberação manual.
     await auth_client.post(
         f"{base}/block",
-        headers=_system(token),
+        headers=_mutation(token, "tenant.block", tenant_users.tenant_id),
         json={"reason": "Reincidência"},
     )
     _, billing = await _tenant_state(database_urls, tenant_users.tenant_id)
@@ -728,18 +765,18 @@ async def test_manual_override_unblock_and_cancel_rules(
 
     canceled = await auth_client.post(
         f"{base}/cancel",
-        headers=_system(token),
+        headers=_mutation(token, "tenant.cancel", tenant_users.tenant_id),
         json={"reason": "Encerramento"},
     )
     assert canceled.status_code == 200, canceled.text
     unblock_canceled = await auth_client.post(
         f"{base}/unblock",
-        headers=_system(token),
+        headers=_mutation(token, "tenant.unblock", tenant_users.tenant_id),
     )
     assert unblock_canceled.status_code == 422
     payment_canceled = await auth_client.post(
         f"{base}/payments",
-        headers=_system(token),
+        headers=_mutation(token, "tenant.payment", tenant_users.tenant_id),
         json={
             "amount": "99.90",
             "paid_at": today.isoformat(),
@@ -752,7 +789,7 @@ async def test_manual_override_unblock_and_cancel_rules(
 
     reactivated = await auth_client.post(
         f"{base}/reactivate",
-        headers=_system(token),
+        headers=_mutation(token, "tenant.reactivate", tenant_users.tenant_id),
         json={"access_override_until": override_until.isoformat()},
     )
     assert reactivated.status_code == 200, reactivated.text
@@ -779,7 +816,7 @@ async def test_cancel_and_reactivate_tenant_with_audit(
 
     canceled = await auth_client.post(
         f"{base}/cancel",
-        headers=_system(token),
+        headers=_mutation(token, "tenant.cancel", tenant_users.tenant_id),
         json={"reason": "Encerramento solicitado"},
     )
     assert canceled.status_code == 200, canceled.text
@@ -801,7 +838,7 @@ async def test_cancel_and_reactivate_tenant_with_audit(
 
     reactivated = await auth_client.post(
         f"{base}/reactivate",
-        headers=_system(token),
+        headers=_mutation(token, "tenant.reactivate", tenant_users.tenant_id),
     )
     assert reactivated.status_code == 200, reactivated.text
     assert reactivated.json()["is_active"] is True
@@ -818,7 +855,10 @@ async def test_cancel_and_reactivate_tenant_with_audit(
     assert any(a.action == "system.billing.reactivated" for a in audits)
 
     # Cancelamento sem corpo é aceito e mantém motivo vazio.
-    canceled_no_body = await auth_client.post(f"{base}/cancel", headers=_system(token))
+    canceled_no_body = await auth_client.post(
+        f"{base}/cancel",
+        headers=_mutation(token, "tenant.cancel", tenant_users.tenant_id),
+    )
     assert canceled_no_body.status_code == 200, canceled_no_body.text
     assert canceled_no_body.json()["billing"]["status"] == "CANCELED"
     assert canceled_no_body.json()["billing"]["blocked_reason"] is None

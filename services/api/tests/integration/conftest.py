@@ -15,7 +15,12 @@ from app.core.auth.security import hash_password
 from app.core.config import settings
 from app.core.redis import create_redis, get_redis
 from app.core.storage import S3Storage, get_storage
-from app.db.session import create_engine, create_session_factory, get_session
+from app.db.session import (
+    create_engine,
+    create_session_factory,
+    get_session,
+    get_system_session,
+)
 from app.main import app
 from app.models import BusinessProfile, Tenant, User, UserRole
 from moto import mock_aws
@@ -181,6 +186,9 @@ async def auth_client(
         return test_storage
 
     app.dependency_overrides[get_session] = override_get_session
+    # O console master usa a mesma sessão major_app (get_system_session é
+    # alias de get_session); o override explícito mantém a injeção nos testes.
+    app.dependency_overrides[get_system_session] = override_get_session
     app.dependency_overrides[get_redis] = override_get_redis
     app.dependency_overrides[get_storage] = override_get_storage
     try:
@@ -191,6 +199,7 @@ async def auth_client(
             yield client
     finally:
         app.dependency_overrides.pop(get_session, None)
+        app.dependency_overrides.pop(get_system_session, None)
         app.dependency_overrides.pop(get_redis, None)
         app.dependency_overrides.pop(get_storage, None)
 
@@ -245,12 +254,6 @@ async def seeded(migrated_database, database_urls) -> SeededData:
     await engine.dispose()
 
     return data
-
-
-@pytest.fixture(autouse=True)
-def _clear_system_database_url(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Mantém fixtures de integração no fallback local de migration_database_url."""
-    monkeypatch.setattr(settings, "system_database_url", "")
 
 
 @pytest.fixture

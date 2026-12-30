@@ -1,6 +1,6 @@
 """Regressões do Agente 7: fila/rate limit, Meta limitada e auditoria workers."""
 
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import AbstractAsyncContextManager
 from decimal import Decimal
 from types import SimpleNamespace
@@ -178,14 +178,33 @@ class _FakeEngine:
         self.disposed = True
 
 
+class _FakeMappings:
+    def __init__(self, rows: list[dict[str, object]]) -> None:
+        self._rows = rows
+
+    def __iter__(self) -> Iterator[dict[str, object]]:
+        return iter(self._rows)
+
+
+class _FakeResult:
+    def __init__(self, rows: list[dict[str, object]]) -> None:
+        self._rows = rows
+
+    def mappings(self) -> _FakeMappings:
+        return _FakeMappings(self._rows)
+
+
 class _FakeSession:
     def __init__(self, *, tenants: list[SimpleNamespace]) -> None:
         self._tenants = tenants
         self.rollbacks = 0
 
-    async def execute(self, *args: object, **kwargs: object) -> None:
+    async def execute(self, *args: object, **kwargs: object) -> _FakeResult:
         del args, kwargs
-        return None
+        # `system_active_tenants_for_workers()` retorna (id, slug).
+        return _FakeResult(
+            [{"id": tenant.id, "slug": tenant.slug} for tenant in self._tenants]
+        )
 
     async def rollback(self) -> None:
         self.rollbacks += 1

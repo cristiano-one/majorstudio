@@ -10,7 +10,6 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from redis.asyncio import Redis
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.schemas.system import (
@@ -29,6 +28,7 @@ from app.api.schemas.system import (
 from app.core.audit import client_ip, record_audit
 from app.core.config import settings
 from app.core.redis import get_redis
+from app.core.system_step_up import StepUpClaims, require_system_step_up
 from app.db.rls import set_tenant_context
 from app.db.session import get_system_session
 from app.models import (
@@ -49,6 +49,11 @@ from app.modules.billing.service import (
     unblock_tenant_billing,
     update_tenant_billing,
 )
+from app.modules.billing.system_queries import (
+    get_system_tenant,
+    list_system_billings,
+    list_system_tenants,
+)
 
 router = APIRouter(prefix="/system", tags=["system"])
 
@@ -56,6 +61,14 @@ SESSION_TTL_SECONDS = 30 * 60
 MAX_ATTEMPTS = 10
 ATTEMPT_WINDOW_SECONDS = 15 * 60
 _GLOBAL_ATTEMPTS_KEY = "system:admin:attempts:global"
+
+_STEP_UP_TENANT_PROFILE = require_system_step_up("tenant.profile")
+_STEP_UP_TENANT_BILLING = require_system_step_up("tenant.billing")
+_STEP_UP_TENANT_PAYMENT = require_system_step_up("tenant.payment")
+_STEP_UP_TENANT_BLOCK = require_system_step_up("tenant.block")
+_STEP_UP_TENANT_UNBLOCK = require_system_step_up("tenant.unblock")
+_STEP_UP_TENANT_CANCEL = require_system_step_up("tenant.cancel")
+_STEP_UP_TENANT_REACTIVATE = require_system_step_up("tenant.reactivate")
 
 # Reserva atômica das tentativas (IP + global) antes de comparar a senha.
 _ATTEMPTS_SCRIPT = """
@@ -181,7 +194,7 @@ async def _get_tenant_or_404(
     session: AsyncSession,
     tenant_id: UUID,
 ) -> Tenant:
-    tenant = await session.get(Tenant, tenant_id)
+    tenant = await get_system_tenant(session, tenant_id)
     if tenant is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -288,14 +301,12 @@ async def system_logout(
     response_model=list[SystemTenantResponse],
     summary="Lista todas as empresas da plataforma",
 )
-async def list_system_tenants(
+async def list_system_tenants_endpoint(
     _token: str = Depends(require_system_admin),
     session: AsyncSession = Depends(get_system_session),
 ) -> list[SystemTenantResponse]:
-    tenants = (
-        await session.scalars(select(Tenant).order_by(Tenant.name))
-    ).all()
-    billing_rows = (await session.scalars(select(TenantBilling))).all()
+    tenants = await list_system_tenants(session)
+    billing_rows = await list_system_billings(session)
     billing_by_tenant = {row.tenant_id: row for row in billing_rows}
     return [
         _tenant_response(tenant, billing_by_tenant.get(tenant.id))
@@ -313,6 +324,7 @@ async def update_tenant_profile(
     body: SystemProfileUpdateRequest,
     request: Request,
     _token: str = Depends(require_system_admin),
+    _step_up: StepUpClaims = Depends(_STEP_UP_TENANT_PROFILE),
     session: AsyncSession = Depends(get_system_session),
 ) -> SystemTenantResponse:
     tenant = await _get_tenant_or_404(session, tenant_id)
@@ -348,6 +360,7 @@ async def update_tenant_billing_endpoint(
     body: SystemTenantBillingUpdateRequest,
     request: Request,
     _token: str = Depends(require_system_admin),
+    _step_up: StepUpClaims = Depends(_STEP_UP_TENANT_BILLING),
     session: AsyncSession = Depends(get_system_session),
 ) -> SystemTenantResponse:
     tenant = await _get_tenant_or_404(session, tenant_id)
@@ -422,6 +435,7 @@ async def record_tenant_payment_endpoint(
     body: SystemPaymentCreateRequest,
     request: Request,
     _token: str = Depends(require_system_admin),
+    _step_up: StepUpClaims = Depends(_STEP_UP_TENANT_PAYMENT),
     session: AsyncSession = Depends(get_system_session),
 ) -> SystemPaymentResponse:
     tenant = await _get_tenant_or_404(session, tenant_id)
@@ -496,6 +510,7 @@ async def block_tenant_billing_endpoint(
     body: SystemBillingBlockRequest,
     request: Request,
     _token: str = Depends(require_system_admin),
+    _step_up: StepUpClaims = Depends(_STEP_UP_TENANT_BLOCK),
     session: AsyncSession = Depends(get_system_session),
 ) -> SystemTenantResponse:
     tenant = await _get_tenant_or_404(session, tenant_id)
@@ -534,6 +549,7 @@ async def unblock_tenant_billing_endpoint(
     request: Request,
     body: SystemBillingAccessRequest | None = None,
     _token: str = Depends(require_system_admin),
+    _step_up: StepUpClaims = Depends(_STEP_UP_TENANT_UNBLOCK),
     session: AsyncSession = Depends(get_system_session),
 ) -> SystemTenantResponse:
     tenant = await _get_tenant_or_404(session, tenant_id)
@@ -578,6 +594,7 @@ async def cancel_tenant_billing_endpoint(
     request: Request,
     body: SystemBillingCancelRequest | None = None,
     _token: str = Depends(require_system_admin),
+    _step_up: StepUpClaims = Depends(_STEP_UP_TENANT_CANCEL),
     session: AsyncSession = Depends(get_system_session),
 ) -> SystemTenantResponse:
     tenant = await _get_tenant_or_404(session, tenant_id)
@@ -616,6 +633,7 @@ async def reactivate_tenant_billing_endpoint(
     request: Request,
     body: SystemBillingAccessRequest | None = None,
     _token: str = Depends(require_system_admin),
+    _step_up: StepUpClaims = Depends(_STEP_UP_TENANT_REACTIVATE),
     session: AsyncSession = Depends(get_system_session),
 ) -> SystemTenantResponse:
     tenant = await _get_tenant_or_404(session, tenant_id)

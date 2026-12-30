@@ -17,7 +17,15 @@ set -Eeuo pipefail
 APP_USER="${POSTGRES_APP_USER:-major_app}"
 APP_PASSWORD="${POSTGRES_APP_PASSWORD:-}"
 SYSTEM_USER="${POSTGRES_SYSTEM_USER:-major_system}"
-SYSTEM_PASSWORD="${POSTGRES_SYSTEM_PASSWORD:-}"
+
+if ! [[ "$APP_USER" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+  echo "ERRO: POSTGRES_APP_USER inválido." >&2
+  exit 1
+fi
+if ! [[ "$SYSTEM_USER" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+  echo "ERRO: POSTGRES_SYSTEM_USER inválido." >&2
+  exit 1
+fi
 
 if [ -z "$APP_PASSWORD" ]; then
   echo "ERRO: POSTGRES_APP_PASSWORD é obrigatório (não herda POSTGRES_PASSWORD)." >&2
@@ -27,17 +35,6 @@ fi
 if [ -n "${POSTGRES_PASSWORD:-}" ] && [ "$APP_PASSWORD" = "$POSTGRES_PASSWORD" ]; then
   echo "ERRO: POSTGRES_APP_PASSWORD deve ser diferente de POSTGRES_PASSWORD (owner)." >&2
   exit 1
-fi
-
-if [ -n "$SYSTEM_PASSWORD" ]; then
-  if [ -n "${POSTGRES_PASSWORD:-}" ] && [ "$SYSTEM_PASSWORD" = "$POSTGRES_PASSWORD" ]; then
-    echo "ERRO: POSTGRES_SYSTEM_PASSWORD deve ser diferente de POSTGRES_PASSWORD (owner)." >&2
-    exit 1
-  fi
-  if [ "$SYSTEM_PASSWORD" = "$APP_PASSWORD" ]; then
-    echo "ERRO: POSTGRES_SYSTEM_PASSWORD deve ser diferente de POSTGRES_APP_PASSWORD." >&2
-    exit 1
-  fi
 fi
 
 psql -v ON_ERROR_STOP=1 \
@@ -88,47 +85,44 @@ SELECT format(
 ) \gexec
 EOSQL
 
-# Role dedicada ao console master/workers (cross-tenant, sem DDL/superuser).
-# É opcional para compatibilidade com ambientes de teste/dev antigos; em
-# produção o compose exige POSTGRES_SYSTEM_PASSWORD.
-if [ -n "$SYSTEM_PASSWORD" ]; then
-  psql -v ON_ERROR_STOP=1 \
-    --username "$POSTGRES_USER" \
-    --dbname "$POSTGRES_DB" \
-    -v system_user="$SYSTEM_USER" \
-    -v system_password="$SYSTEM_PASSWORD" \
-    -v db_name="$POSTGRES_DB" \
-    -v owner_user="$POSTGRES_USER" <<'EOSQL'
--- Role de sistema: NOSUPERUSER/NOINHERIT, sem DDL, com BYPASSRLS apenas para
--- rotas /sistema e enumeracao de tenants pelos workers. Os grants são
--- restritos pela migration 0056 (tenants/tenant_billing/tenant_payments/
--- audit_logs); aqui só conectamos e damos USAGE no schema. Em banco existente
--- (re-execução do init após migrations), aplicamos o conjunto restrito se as
--- tabelas já existirem.
+# Role de sistema: NOLOGIN e sem senha. Existe apenas como owner das funções
+# SECURITY DEFINER (migration 0057) usadas pelo console master/workers; o
+# runtime nunca conecta com ela. Mantém BYPASSRLS somente para que as funções
+# leiam tenants/billing sem contexto RLS, mas sem DML/default privileges.
+psql -v ON_ERROR_STOP=1 \
+  --username "$POSTGRES_USER" \
+  --dbname "$POSTGRES_DB" \
+  -v system_user="$SYSTEM_USER" <<'EOSQL'
 SELECT CASE
   WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'system_user') THEN
     format(
-      'ALTER ROLE %I WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT BYPASSRLS PASSWORD %L',
-      :'system_user', :'system_password'
+      'ALTER ROLE %I WITH NOLOGIN PASSWORD NULL NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT BYPASSRLS',
+      :'system_user'
     )
   ELSE
     format(
-      'CREATE ROLE %I WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT BYPASSRLS PASSWORD %L',
-      :'system_user', :'system_password'
+      'CREATE ROLE %I WITH NOLOGIN PASSWORD NULL NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT BYPASSRLS',
+      :'system_user'
     )
 END \gexec
 
-SELECT format('GRANT CONNECT ON DATABASE %I TO %I', :'db_name', :'system_user') \gexec
+-- Revoga privilégios amplos e default privileges (reexecução em banco
+-- existente também remove grants de versões antigas).
+SELECT format('REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM %I', :'system_user') \gexec
+SELECT format('REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public FROM %I', :'system_user') \gexec
+SELECT format('REVOKE ALL PRIVILEGES ON ALL ROUTINES IN SCHEMA public FROM %I', :'system_user') \gexec
+SELECT format('ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM %I', :'system_user') \gexec
+SELECT format('ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM %I', :'system_user') \gexec
+SELECT format('ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON FUNCTIONS FROM %I', :'system_user') \gexec
+SELECT format('REVOKE ALL ON SCHEMA public FROM %I', :'system_user') \gexec
 SELECT format('GRANT USAGE ON SCHEMA public TO %I', :'system_user') \gexec
-SELECT format('GRANT SELECT, UPDATE ON TABLE public.tenants TO %I', :'system_user')
+
+-- Somente leitura das 3 tabelas usadas pelas funções system_*, se existirem
+-- (ex.: init reexecutado em banco já migrado).
+SELECT format('GRANT SELECT ON TABLE public.tenants TO %I', :'system_user')
 WHERE to_regclass('public.tenants') IS NOT NULL \gexec
-SELECT format('GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.tenant_billing TO %I', :'system_user')
+SELECT format('GRANT SELECT ON TABLE public.tenant_billing TO %I', :'system_user')
 WHERE to_regclass('public.tenant_billing') IS NOT NULL \gexec
-SELECT format('GRANT SELECT, INSERT ON TABLE public.tenant_payments TO %I', :'system_user')
+SELECT format('GRANT SELECT ON TABLE public.tenant_payments TO %I', :'system_user')
 WHERE to_regclass('public.tenant_payments') IS NOT NULL \gexec
-SELECT format('GRANT SELECT, INSERT ON TABLE public.audit_logs TO %I', :'system_user')
-WHERE to_regclass('public.audit_logs') IS NOT NULL \gexec
 EOSQL
-else
-  echo "AVISO: POSTGRES_SYSTEM_PASSWORD ausente; role $SYSTEM_USER não criada (permitido apenas em dev/testes)." >&2
-fi

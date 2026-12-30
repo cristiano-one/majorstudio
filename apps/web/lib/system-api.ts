@@ -186,6 +186,20 @@ export type SystemPaymentInput = {
 
 const TOKEN_KEY = "major-system-token";
 export const SYSTEM_UNAUTHORIZED_EVENT = "major:system-unauthorized";
+export const SYSTEM_STEP_UP_HEADER = "X-System-Step-Up-Token";
+
+export const SYSTEM_STEP_UP_ACTIONS = {
+  updateProfile: "tenant.profile",
+  updateBilling: "tenant.billing",
+  recordPayment: "tenant.payment",
+  blockTenant: "tenant.block",
+  unblockTenant: "tenant.unblock",
+  cancelTenant: "tenant.cancel",
+  reactivateTenant: "tenant.reactivate",
+} as const;
+
+export type SystemStepUpAction =
+  (typeof SYSTEM_STEP_UP_ACTIONS)[keyof typeof SYSTEM_STEP_UP_ACTIONS];
 
 export class SystemApiError extends Error {
   readonly status: number;
@@ -250,6 +264,34 @@ async function systemRequest<T>(
 
 function systemTenantPath(tenantId: string, suffix = ""): string {
   return `/api/v1/system/tenants/${encodeURIComponent(tenantId)}${suffix}`;
+}
+
+/**
+ * Valida o token step-up antes de qualquer mutação. Token ausente ou vazio
+ * falha fechado sem chamar a API.
+ */
+function requireSystemStepUpToken(stepUpToken: string): string {
+  const token = typeof stepUpToken === "string" ? stepUpToken.trim() : "";
+  if (!token) {
+    throw new SystemApiError(
+      "Token step-up obrigatório para esta ação.",
+      400,
+    );
+  }
+  return token;
+}
+
+function systemMutationInit(
+  stepUpToken: string,
+  method: "POST" | "PATCH",
+  body: unknown,
+): RequestInit {
+  const token = requireSystemStepUpToken(stepUpToken);
+  return {
+    method,
+    body: JSON.stringify(body),
+    headers: { [SYSTEM_STEP_UP_HEADER]: token },
+  };
 }
 
 export async function systemLogin(password: string): Promise<void> {
@@ -361,36 +403,35 @@ export async function downloadSystemBillingExport(
 export async function updateSystemProfile(
   tenantId: string,
   profile: BusinessProfile,
+  stepUpToken: string,
 ): Promise<SystemTenant> {
   return systemRequest<SystemTenant>(
     systemTenantPath(tenantId, "/profile"),
-    {
-      method: "PATCH",
-      body: JSON.stringify({ business_profile: profile }),
-    },
+    systemMutationInit(stepUpToken, "PATCH", {
+      business_profile: profile,
+    }),
   );
 }
 
 export async function updateSystemBilling(
   tenantId: string,
   input: SystemBillingUpdateInput,
+  stepUpToken: string,
 ): Promise<SystemTenant> {
-  return systemRequest<SystemTenant>(systemTenantPath(tenantId, "/billing"), {
-    method: "PATCH",
-    body: JSON.stringify(input),
-  });
+  return systemRequest<SystemTenant>(
+    systemTenantPath(tenantId, "/billing"),
+    systemMutationInit(stepUpToken, "PATCH", input),
+  );
 }
 
 export async function recordSystemPayment(
   tenantId: string,
   input: SystemPaymentInput,
+  stepUpToken: string,
 ): Promise<SystemPayment> {
   return systemRequest<SystemPayment>(
     systemTenantPath(tenantId, "/billing/payments"),
-    {
-      method: "POST",
-      body: JSON.stringify(input),
-    },
+    systemMutationInit(stepUpToken, "POST", input),
   );
 }
 
@@ -405,60 +446,60 @@ export async function getSystemPayments(
 export async function blockSystemTenant(
   tenantId: string,
   reason: string,
+  stepUpToken: string,
 ): Promise<SystemTenant> {
   return systemRequest<SystemTenant>(
     systemTenantPath(tenantId, "/billing/block"),
-    {
-      method: "POST",
-      body: JSON.stringify({ reason }),
-    },
+    systemMutationInit(stepUpToken, "POST", { reason }),
   );
 }
 
 export async function unblockSystemTenant(
   tenantId: string,
-  accessOverrideUntil?: string | null,
+  accessOverrideUntil: string | null | undefined,
+  stepUpToken: string,
 ): Promise<SystemTenant> {
   return systemRequest<SystemTenant>(
     systemTenantPath(tenantId, "/billing/unblock"),
-    {
-      method: "POST",
-      body: JSON.stringify(
-        accessOverrideUntil
-          ? { access_override_until: accessOverrideUntil }
-          : {},
-      ),
-    },
+    systemMutationInit(
+      stepUpToken,
+      "POST",
+      accessOverrideUntil
+        ? { access_override_until: accessOverrideUntil }
+        : {},
+    ),
   );
 }
 
 export async function cancelSystemTenant(
   tenantId: string,
-  reason?: string,
+  reason: string | undefined,
+  stepUpToken: string,
 ): Promise<SystemTenant> {
   const trimmed = reason?.trim();
   return systemRequest<SystemTenant>(
     systemTenantPath(tenantId, "/billing/cancel"),
-    {
-      method: "POST",
-      body: JSON.stringify(trimmed ? { reason: trimmed } : {}),
-    },
+    systemMutationInit(
+      stepUpToken,
+      "POST",
+      trimmed ? { reason: trimmed } : {},
+    ),
   );
 }
 
 export async function reactivateSystemTenant(
   tenantId: string,
-  accessOverrideUntil?: string | null,
+  accessOverrideUntil: string | null | undefined,
+  stepUpToken: string,
 ): Promise<SystemTenant> {
   return systemRequest<SystemTenant>(
     systemTenantPath(tenantId, "/billing/reactivate"),
-    {
-      method: "POST",
-      body: JSON.stringify(
-        accessOverrideUntil
-          ? { access_override_until: accessOverrideUntil }
-          : {},
-      ),
-    },
+    systemMutationInit(
+      stepUpToken,
+      "POST",
+      accessOverrideUntil
+        ? { access_override_until: accessOverrideUntil }
+        : {},
+    ),
   );
 }

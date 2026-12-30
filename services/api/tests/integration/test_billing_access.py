@@ -25,6 +25,8 @@ from app.modules.billing.access import TENANT_ACCESS_BLOCKED_DETAIL
 from app.workers import billing_access
 from sqlalchemy import func, select
 
+from tests.integration.system_step_up_helpers import system_step_up_header
+
 pytestmark = [pytest.mark.security, pytest.mark.integration]
 
 TZ = ZoneInfo("America/Sao_Paulo")
@@ -142,12 +144,8 @@ def _configure_system(
     monkeypatch: pytest.MonkeyPatch,
     database_urls: dict[str, str],
 ) -> None:
+    _ = database_urls
     monkeypatch.setattr(settings, "system_admin_password", "master-test-123")
-    monkeypatch.setattr(
-        settings,
-        "migration_database_url",
-        database_urls["owner"],
-    )
 
 
 async def _system_token(auth_client) -> str:
@@ -161,6 +159,17 @@ async def _system_token(auth_client) -> str:
 
 def _system(token: str) -> dict[str, str]:
     return {"X-System-Token": token}
+
+
+def _mutation(
+    token: str,
+    action: str,
+    tenant_id: UUID,
+) -> dict[str, str]:
+    return {
+        **_system(token),
+        **system_step_up_header(action, tenant_id),
+    }
 
 
 async def _seed_whatsapp_account(
@@ -296,7 +305,7 @@ async def test_admin_block_enforces_login_refresh_and_existing_tokens(
 
     blocked = await auth_client.post(
         f"{base}/block",
-        headers=_system(system_token),
+        headers=_mutation(system_token, "tenant.block", auth_user.tenant_id),
         json={"reason": "Inadimplência"},
     )
     assert blocked.status_code == 200, blocked.text
@@ -329,7 +338,7 @@ async def test_admin_block_enforces_login_refresh_and_existing_tokens(
 
     unblocked = await auth_client.post(
         f"{base}/unblock",
-        headers=_system(system_token),
+        headers=_mutation(system_token, "tenant.unblock", auth_user.tenant_id),
     )
     assert unblocked.status_code == 200, unblocked.text
 
@@ -348,7 +357,7 @@ async def test_admin_block_enforces_login_refresh_and_existing_tokens(
     # Cancelamento bloqueia e reativação restaura o acesso.
     canceled = await auth_client.post(
         f"{base}/cancel",
-        headers=_system(system_token),
+        headers=_mutation(system_token, "tenant.cancel", auth_user.tenant_id),
         json={"reason": "Encerramento"},
     )
     assert canceled.status_code == 200, canceled.text
@@ -357,7 +366,11 @@ async def test_admin_block_enforces_login_refresh_and_existing_tokens(
     ).status_code == 403
     reactivated = await auth_client.post(
         f"{base}/reactivate",
-        headers=_system(system_token),
+        headers=_mutation(
+            system_token,
+            "tenant.reactivate",
+            auth_user.tenant_id,
+        ),
     )
     assert reactivated.status_code == 200, reactivated.text
     assert (
@@ -368,14 +381,14 @@ async def test_admin_block_enforces_login_refresh_and_existing_tokens(
     assert (
         await auth_client.post(
             f"{base}/block",
-            headers=_system(system_token),
+            headers=_mutation(system_token, "tenant.block", auth_user.tenant_id),
             json={"reason": "Inadimplência"},
         )
     ).status_code == 200
     paid_until = datetime.now(TZ).date() + timedelta(days=30)
     payment = await auth_client.post(
         f"{base}/payments",
-        headers=_system(system_token),
+        headers=_mutation(system_token, "tenant.payment", auth_user.tenant_id),
         json={
             "amount": "199.90",
             "paid_at": datetime.now(TZ).date().isoformat(),
@@ -683,11 +696,6 @@ async def test_billing_access_worker_transitions_and_is_idempotent(
     monkeypatch,
 ) -> None:
     _configure_system(monkeypatch, database_urls)
-    monkeypatch.setattr(
-        settings,
-        "migration_database_url",
-        database_urls["owner"],
-    )
     monkeypatch.setattr(settings, "database_url", database_urls["app"])
     today = date(2020, 1, 10)
     await _seed_billing(
@@ -775,7 +783,7 @@ async def test_billing_access_worker_transitions_and_is_idempotent(
     paid_until = real_today + timedelta(days=30)
     payment = await auth_client.post(
         f"{SYSTEM_TENANTS}/{auth_user.tenant_id}/billing/payments",
-        headers=_system(system_token),
+        headers=_mutation(system_token, "tenant.payment", auth_user.tenant_id),
         json={
             "amount": "199.90",
             "paid_at": real_today.isoformat(),
@@ -830,7 +838,7 @@ async def test_billing_access_worker_respects_manual_override_until(
     base = f"{SYSTEM_TENANTS}/{auth_user.tenant_id}/billing"
     unblocked = await auth_client.post(
         f"{base}/unblock",
-        headers=_system(system_token),
+        headers=_mutation(system_token, "tenant.unblock", auth_user.tenant_id),
         json={"access_override_until": override_until.isoformat()},
     )
     assert unblocked.status_code == 200, unblocked.text
@@ -883,11 +891,6 @@ async def test_billing_access_worker_preserves_terminal_and_recovers_past_due(
     database_urls,
     monkeypatch,
 ) -> None:
-    monkeypatch.setattr(
-        settings,
-        "migration_database_url",
-        database_urls["owner"],
-    )
     monkeypatch.setattr(settings, "database_url", database_urls["app"])
     today = date(2020, 1, 10)
 

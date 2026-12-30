@@ -394,6 +394,30 @@ export const ptBR: Record<string, string> = {
     "O fim do contrato deve ser igual ou posterior ao início.",
   "system.billing.status.UNCONFIGURED": "Sem cobrança",
 
+  // Token step-up (console master)
+  "system.stepUp.title": "Confirmar com token step-up",
+  "system.stepUp.subtitle":
+    "Ação protegida: {action} em {tenant}. Informe o token gerado no terminal para continuar.",
+  "system.stepUp.instructions":
+    "Gere o token no terminal do servidor:",
+  "system.stepUp.expiryHint":
+    "O token expira em 60 segundos e só pode ser usado uma vez.",
+  "system.stepUp.tokenLabel": "Token step-up",
+  "system.stepUp.tokenPlaceholder": "Cole o token gerado",
+  "system.stepUp.tokenHint": "O token não será salvo no navegador.",
+  "system.stepUp.tokenRequired":
+    "Informe o token step-up para continuar.",
+  "system.stepUp.confirm": "Confirmar ação",
+  "system.stepUp.action.tenant.profile": "Atualizar perfil",
+  "system.stepUp.action.tenant.billing": "Atualizar cobrança",
+  "system.stepUp.action.tenant.payment": "Registrar pagamento",
+  "system.stepUp.action.tenant.block": "Bloquear clínica",
+  "system.stepUp.action.tenant.unblock": "Desbloquear clínica",
+  "system.stepUp.action.tenant.cancel": "Cancelar assinatura",
+  "system.stepUp.action.tenant.reactivate": "Reativar clínica",
+  "system.stepUp.pageHint":
+    "Alterações exigem um token step-up gerado no terminal, válido por 60s e de uso único.",
+
   // Painel de gestão comercial (/gestao)
   "system.dashboard.loading": "Carregando painel de gestão…",
   "system.dashboard.title": "Painel de Gestão",
@@ -1058,6 +1082,30 @@ export const enUS: Record<string, string> = {
   "system.billing.invalidContractRange":
     "Contract end must be on or after the start date.",
   "system.billing.status.UNCONFIGURED": "No billing",
+
+  // Step-up token (master console)
+  "system.stepUp.title": "Confirm with step-up token",
+  "system.stepUp.subtitle":
+    "Protected action: {action} on {tenant}. Enter the token generated in the terminal to continue.",
+  "system.stepUp.instructions":
+    "Generate the token in the server terminal:",
+  "system.stepUp.expiryHint":
+    "The token expires in 60 seconds and can only be used once.",
+  "system.stepUp.tokenLabel": "Step-up token",
+  "system.stepUp.tokenPlaceholder": "Paste the generated token",
+  "system.stepUp.tokenHint": "The token will not be stored in the browser.",
+  "system.stepUp.tokenRequired":
+    "Enter the step-up token to continue.",
+  "system.stepUp.confirm": "Confirm action",
+  "system.stepUp.action.tenant.profile": "Update profile",
+  "system.stepUp.action.tenant.billing": "Update billing",
+  "system.stepUp.action.tenant.payment": "Record payment",
+  "system.stepUp.action.tenant.block": "Block clinic",
+  "system.stepUp.action.tenant.unblock": "Unblock clinic",
+  "system.stepUp.action.tenant.cancel": "Cancel subscription",
+  "system.stepUp.action.tenant.reactivate": "Reactivate clinic",
+  "system.stepUp.pageHint":
+    "Changes require a step-up token generated in the terminal, valid for 60s and single-use.",
 
   // Commercial management dashboard (/gestao)
   "system.dashboard.loading": "Loading management panel…",
@@ -1728,6 +1776,30 @@ export const esES: Record<string, string> = {
   "system.billing.invalidContractRange":
     "El fin del contrato debe ser igual o posterior al inicio.",
   "system.billing.status.UNCONFIGURED": "Sin cobro",
+
+  // Token step-up (consola maestra)
+  "system.stepUp.title": "Confirmar con token step-up",
+  "system.stepUp.subtitle":
+    "Acción protegida: {action} en {tenant}. Ingrese el token generado en la terminal para continuar.",
+  "system.stepUp.instructions":
+    "Genere el token en la terminal del servidor:",
+  "system.stepUp.expiryHint":
+    "El token caduca en 60 segundos y solo puede usarse una vez.",
+  "system.stepUp.tokenLabel": "Token step-up",
+  "system.stepUp.tokenPlaceholder": "Pegue el token generado",
+  "system.stepUp.tokenHint": "El token no se guardará en el navegador.",
+  "system.stepUp.tokenRequired":
+    "Ingrese el token step-up para continuar.",
+  "system.stepUp.confirm": "Confirmar acción",
+  "system.stepUp.action.tenant.profile": "Actualizar perfil",
+  "system.stepUp.action.tenant.billing": "Actualizar cobro",
+  "system.stepUp.action.tenant.payment": "Registrar pago",
+  "system.stepUp.action.tenant.block": "Bloquear clínica",
+  "system.stepUp.action.tenant.unblock": "Desbloquear clínica",
+  "system.stepUp.action.tenant.cancel": "Cancelar suscripción",
+  "system.stepUp.action.tenant.reactivate": "Reactivar clínica",
+  "system.stepUp.pageHint":
+    "Los cambios exigen un token step-up generado en la terminal, válido por 60s y de un solo uso.",
 
   // Panel de gestión comercial (/gestao)
   "system.dashboard.loading": "Cargando panel de gestión…",
