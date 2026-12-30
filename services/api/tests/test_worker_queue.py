@@ -21,6 +21,7 @@ from app.workers import queue as queue_module
 from app.workers.queue import (
     QueueJob,
     QueueJobStatus,
+    QueueLimitExceededError,
     dead_letter_key,
     enqueue_job,
     process_next,
@@ -64,10 +65,17 @@ class _FakeRedis:
         self,
         script: str,
         numkeys: int,
-        key: str,
-        token: str,
+        *keys_and_args: str,
     ) -> int:
-        del script, numkeys
+        del numkeys
+        if "LLEN" in script:
+            key, raw, limit_raw = keys_and_args
+            bucket = self.lists.setdefault(key, deque())
+            if len(bucket) >= int(limit_raw):
+                return 0
+            bucket.appendleft(raw)
+            return 1
+        key, token = keys_and_args
         if self.values.get(key) == token:
             del self.values[key]
             self.ttls.pop(key, None)
@@ -217,6 +225,42 @@ async def test_enqueue_uses_tenant_prefix_and_dedupes() -> None:
     dedupe = queue_dedupe_key(tenant_id, "default", "job-1")
     assert redis.ttls[dedupe] > 0
     assert all(item.startswith(f"tenant:{tenant_id}:") for item in redis.values)
+
+
+async def test_enqueue_rejects_when_tenant_queue_is_full_atomically() -> None:
+    redis = _FakeRedis()
+    tenant_id = uuid4()
+    await enqueue_job(
+        redis,  # type: ignore[arg-type]
+        tenant_id,
+        "noop",
+        job_id="job-1",
+        max_queue_length=2,
+    )
+    await enqueue_job(
+        redis,  # type: ignore[arg-type]
+        tenant_id,
+        "noop",
+        job_id="job-2",
+        max_queue_length=2,
+    )
+
+    with pytest.raises(QueueLimitExceededError):
+        await enqueue_job(
+            redis,  # type: ignore[arg-type]
+            tenant_id,
+            "noop",
+            job_id="job-3",
+            max_queue_length=2,
+        )
+
+    key = queue_key(tenant_id, "default")
+    assert len(redis.lists[key]) == 2
+    # Dedupe do job rejeitado é removido para permitir retry posterior.
+    assert (
+        queue_dedupe_key(tenant_id, "default", "job-3")
+        not in redis.values
+    )
 
 
 async def test_process_next_sets_rls_tenant_and_releases_lock() -> None:

@@ -59,6 +59,7 @@ def test_presign_returns_api_grant_with_attachment_metadata(
     upload_grant = storage.verify_upload(upload.rsplit("/", 1)[-1])
     assert upload_grant.key == key
     assert upload_grant.content_type == "image/jpeg"
+    assert upload_grant.max_size == settings.storage_max_attachment_bytes
     assert upload_grant.attachment_id == attachment_id
     assert upload_grant.tenant_id == tenant_id
     assert upload_grant.user_id == user_id
@@ -80,3 +81,16 @@ def test_download_grant_does_not_embed_storage_credentials(
     assert url.startswith("/api/v1/storage/download/")
     assert "X-Amz-Credential" not in url
     assert "test-secret" not in url
+
+
+def test_presign_upload_binds_configured_max_attachment_size(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _configure(monkeypatch)
+    monkeypatch.setattr(settings, "storage_max_attachment_bytes", 4096)
+    storage = S3Storage()
+
+    url = storage.presign_upload("tenant/t1/anexo.pdf", "application/pdf", 60)
+    grant = storage.verify_upload(url.rsplit("/", 1)[-1])
+
+    assert grant.max_size == 4096

@@ -3,7 +3,7 @@
 from decimal import Decimal
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.schemas.tenants import TenantSettingsResponse
@@ -112,12 +112,21 @@ async def update_tenant_settings(
     tenant_id: UUID,
     changes: dict[str, object],
 ) -> TenantSettingsResponse:
+    changes = dict(changes)
+    if changes.get("cash_register_enabled") is False:
+        # Serializa com open_cash_session, que lê tenant_settings para conferir
+        # a flag: ACCESS EXCLUSIVE bloqueia também SELECTs concorrentes até o
+        # fim desta transação, garantindo que sessões abertas em andamento
+        # sejam vistas pela contagem abaixo e que novas aberturas esperem o
+        # novo valor ser confirmado.
+        await session.execute(
+            text("LOCK TABLE tenant_settings IN ACCESS EXCLUSIVE MODE")
+        )
+
     settings = await get_tenant_settings(session, tenant_id)
     if settings is None:
         settings = TenantSettings(tenant_id=tenant_id)
         session.add(settings)
-
-    changes = dict(changes)
     ai_key = changes.pop("ai_api_key", None)
     clear_ai_key = bool(changes.pop("clear_ai_api_key", False))
     if ai_key is not None and clear_ai_key:

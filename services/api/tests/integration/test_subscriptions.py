@@ -1,11 +1,14 @@
 """Testes de assinaturas de clientes, cotas e isolamento multi-tenant."""
 
+import asyncio
 from urllib.parse import parse_qs, urlparse
 from uuid import uuid4
 
 import pytest
 from app.core.config import settings
-from app.models import UserRole
+from app.db.session import create_engine, create_session_factory
+from app.models import AuditLog, UserRole
+from sqlalchemy import select
 
 pytestmark = [pytest.mark.security, pytest.mark.integration]
 
@@ -300,6 +303,116 @@ async def test_public_subscription_conflicts_for_same_active_plan(
         second.json()["detail"]
         == "Você já possui uma assinatura aguardando pagamento."
     )
+
+
+async def _audit_records(database_urls, tenant_id):
+    engine = create_engine(database_urls["owner"])
+    factory = create_session_factory(engine)
+    query = select(
+        AuditLog.action,
+        AuditLog.details,
+        AuditLog.actor_user_id,
+        AuditLog.actor_role,
+        AuditLog.resource_id,
+        AuditLog.resource_type,
+    ).where(AuditLog.tenant_id == tenant_id)
+    try:
+        async with factory() as session:
+            rows = (await session.execute(query)).all()
+    finally:
+        await engine.dispose()
+    return list(rows)
+
+
+async def test_subscription_mutations_are_audited(
+    auth_client,
+    tenant_users,
+    database_urls,
+) -> None:
+    owner = tenant_users.users[UserRole.OWNER]
+    token = await _login(auth_client, owner)
+    service = await _create_service(auth_client, token)
+    plan = await _create_plan(auth_client, token, service["id"])
+    client = await _create_client(auth_client, token)
+
+    created = await auth_client.post(
+        f"{CLIENTS}/{client['id']}/subscriptions",
+        headers=_auth(token),
+        json={"plan_id": plan["id"]},
+    )
+    assert created.status_code == 201, created.text
+    subscription_id = created.json()["id"]
+    cancelled = await auth_client.post(
+        f"{SUBSCRIPTIONS}/{subscription_id}/cancel",
+        headers=_auth(token),
+    )
+    assert cancelled.status_code == 200, cancelled.text
+    deleted = await auth_client.delete(
+        f"{SUBSCRIPTIONS}/{subscription_id}",
+        headers=_auth(token),
+    )
+    assert deleted.status_code == 204, deleted.text
+
+    rows = await _audit_records(database_urls, tenant_users.tenant_id)
+    actions = {row.action for row in rows}
+    assert {
+        "client_subscription.create",
+        "client_subscription.cancel",
+        "client_subscription.delete",
+    }.issubset(actions)
+    subscription_rows = [
+        row
+        for row in rows
+        if row.action.startswith("client_subscription.")
+    ]
+    assert len(subscription_rows) == 3
+    for row in subscription_rows:
+        assert row.resource_type == "client_subscription"
+        assert row.resource_id == subscription_id
+        assert row.actor_user_id == owner.user_id
+        assert row.actor_role == UserRole.OWNER.value
+    cancel_row = next(
+        row for row in subscription_rows
+        if row.action == "client_subscription.cancel"
+    )
+    cancel_details = dict(cancel_row.details or {})
+    assert cancel_details["before"]["status"] == "ACTIVE"
+    assert cancel_details["after"]["status"] == "CANCELLED"
+
+
+async def test_concurrent_active_subscriptions_create_only_one(
+    auth_client,
+    tenant_users,
+) -> None:
+    owner = tenant_users.users[UserRole.OWNER]
+    token = await _login(auth_client, owner)
+    service = await _create_service(auth_client, token)
+    plan = await _create_plan(auth_client, token, service["id"])
+    client = await _create_client(auth_client, token)
+
+    responses = await asyncio.gather(
+        *[
+            auth_client.post(
+                f"{CLIENTS}/{client['id']}/subscriptions",
+                headers=_auth(token),
+                json={"plan_id": plan["id"]},
+            )
+            for _ in range(5)
+        ]
+    )
+    statuses = [response.status_code for response in responses]
+    assert statuses.count(201) == 1, statuses
+    assert statuses.count(409) == 4, statuses
+
+    listed = await auth_client.get(
+        f"{CLIENTS}/{client['id']}/subscriptions",
+        headers=_auth(token),
+    )
+    assert listed.status_code == 200
+    active = [
+        item for item in listed.json() if item["status"] == "ACTIVE"
+    ]
+    assert len(active) == 1
 
 
 async def test_collaborator_cannot_list_subscriptions(

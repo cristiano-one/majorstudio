@@ -10,6 +10,7 @@ from uuid import UUID, uuid4
 import pytest
 from app.core.config import settings
 from app.core.crypto import decrypt_text
+from app.db.rls import set_tenant_context
 from app.db.session import create_engine, create_session_factory
 from app.integrations.meta_whatsapp import MetaPhoneDetails, MetaWhatsAppError
 from app.models import (
@@ -75,6 +76,7 @@ def _patch_meta(
         "unsubscribe": [],
         "details": [],
         "register": [],
+        "revoke": [],
     }
 
     async def fake_exchange(code: str) -> str:
@@ -115,6 +117,9 @@ def _patch_meta(
         if fail_register:
             raise MetaWhatsAppError("Falha simulada no registro")
 
+    async def fake_revoke(access_token: str) -> None:
+        calls["revoke"].append(access_token)
+
     monkeypatch.setattr(
         whatsapp_service,
         "exchange_code_for_token",
@@ -139,6 +144,11 @@ def _patch_meta(
         whatsapp_service,
         "register_phone_number",
         fake_register,
+    )
+    monkeypatch.setattr(
+        whatsapp_service,
+        "revoke_access_token",
+        fake_revoke,
     )
     return calls
 
@@ -898,7 +908,7 @@ async def test_test_connection_cross_tenant_conflict_and_meta_failure(
     other_owner = await _login(auth_client, auth_user)
     phone_number_id = _phone_number_id()
 
-    # Falha na validação da Meta desfaz a inscrição e não persiste conexão.
+    # Falha na validação da Meta não inscreve nem persiste conexão.
     failed_calls = _patch_meta(monkeypatch, fail_details=True)
     broken = await _connect_test_number(
         auth_client,
@@ -909,12 +919,8 @@ async def test_test_connection_cross_tenant_conflict_and_meta_failure(
     assert broken.status_code == 502
     assert "EAAB-token-falha" not in broken.text
     assert await _account(database_urls, tenant_users.tenant_id) is None
-    assert failed_calls["subscribe"] == [
-        ("987654321012345", "EAAB-token-falha")
-    ]
-    assert failed_calls["unsubscribe"] == [
-        ("987654321012345", "EAAB-token-falha")
-    ]
+    assert failed_calls["subscribe"] == []
+    assert failed_calls["unsubscribe"] == []
 
     # Conecta no tenant A e outro tenant não pode reutilizar o phone id.
     _patch_meta(monkeypatch)
@@ -933,3 +939,227 @@ async def test_test_connection_cross_tenant_conflict_and_meta_failure(
     other_read = await auth_client.get(CONNECTION, headers=_auth(other_owner))
     assert other_read.status_code == 200
     assert other_read.json()["phone_number_id"] is None
+
+
+async def test_connect_invalid_code_does_not_reveal_phone_owner(
+    auth_client,
+    tenant_users,
+    auth_user,
+    webhook_secret,
+    monkeypatch,
+) -> None:
+    _patch_meta(monkeypatch)
+    owner = await _login(
+        auth_client,
+        tenant_users.users[UserRole.OWNER],
+    )
+    other_owner = await _login(auth_client, auth_user)
+    phone_number_id = _phone_number_id()
+    connected = await _connect(
+        auth_client,
+        owner,
+        phone_number_id=phone_number_id,
+    )
+    assert connected.status_code == 200, connected.text
+
+    _patch_meta(monkeypatch, fail_exchange=True)
+    probing = await _connect(
+        auth_client,
+        other_owner,
+        phone_number_id=phone_number_id,
+    )
+    # Código inválido falha antes de verificar o dono do phone_number_id.
+    assert probing.status_code == 502
+    other = await auth_client.get(CONNECTION, headers=_auth(other_owner))
+    assert other.json()["status"] == "DISCONNECTED"
+
+
+async def test_disconnect_shared_waba_only_unsubscribes_last_tenant_and_revokes(
+    auth_client,
+    tenant_users,
+    auth_user,
+    monkeypatch,
+) -> None:
+    calls = _patch_meta(monkeypatch)
+    owner = await _login(
+        auth_client,
+        tenant_users.users[UserRole.OWNER],
+    )
+    other_owner = await _login(auth_client, auth_user)
+    waba_id = "999888777666555"
+    assert (
+        await _connect(
+            auth_client,
+            owner,
+            phone_number_id=_phone_number_id(),
+            waba_id=waba_id,
+        )
+    ).status_code == 200
+    assert (
+        await _connect(
+            auth_client,
+            other_owner,
+            phone_number_id=_phone_number_id(),
+            waba_id=waba_id,
+        )
+    ).status_code == 200
+
+    first = await auth_client.delete(CONNECTION, headers=_auth(owner))
+    assert first.status_code == 200, first.text
+    assert first.json()["status"] == "DISCONNECTED"
+    # Outro tenant ainda usa a WABA: a inscrição compartilhada é mantida.
+    assert calls["unsubscribe"] == []
+    assert len(calls["revoke"]) == 1
+
+    second = await auth_client.delete(
+        CONNECTION,
+        headers=_auth(other_owner),
+    )
+    assert second.status_code == 200, second.text
+    assert calls["unsubscribe"] == [
+        (waba_id, "EAAB-token-de-teste")
+    ]
+    assert len(calls["revoke"]) == 2
+
+
+async def test_disconnect_commits_local_state_before_meta_and_invalidates_cache(
+    auth_client,
+    tenant_users,
+    app_session,
+    database_urls,
+    monkeypatch,
+) -> None:
+    calls = _patch_meta(monkeypatch)
+    owner = await _login(
+        auth_client,
+        tenant_users.users[UserRole.OWNER],
+    )
+    waba_id = str(10**14 + uuid4().int % 10**14)
+    assert (
+        await _connect(
+            auth_client,
+            owner,
+            phone_number_id=_phone_number_id(),
+            waba_id=waba_id,
+        )
+    ).status_code == 200
+
+    await set_tenant_context(app_session, tenant_users.tenant_id)
+    cached = await whatsapp_service.get_credentials_for_tenant(
+        app_session,
+        tenant_users.tenant_id,
+    )
+    assert cached is not None
+    assert cached.access_token == "EAAB-token-de-teste"
+
+    observed: dict[str, object] = {}
+
+    async def inspecting_unsubscribe(waba_id: str, token: str) -> None:
+        del waba_id, token
+        account = await _account(database_urls, tenant_users.tenant_id)
+        assert account is not None
+        observed["status"] = account.status
+        observed["encrypted"] = account.access_token_encrypted
+
+    monkeypatch.setattr(
+        whatsapp_service,
+        "unsubscribe_app_from_waba",
+        inspecting_unsubscribe,
+    )
+
+    response = await auth_client.delete(CONNECTION, headers=_auth(owner))
+    assert response.status_code == 200, response.text
+    # O estado local já estava desconectado antes da chamada externa.
+    assert observed["status"] is WhatsAppConnectionStatus.DISCONNECTED
+    assert observed["encrypted"] is None
+    # Credenciais em cache de fluxos em andamento foram invalidadas.
+    assert cached.access_token == ""
+    assert calls["revoke"] == ["EAAB-token-de-teste"]
+
+
+async def test_webhook_rejects_oversized_body_before_signature(
+    auth_client,
+    webhook_secret,
+) -> None:
+    oversized = b'{"x":"' + (b"a" * (1024 * 1024)) + b'"}'
+    response = await auth_client.post(
+        WEBHOOK,
+        content=oversized,
+        headers={
+            "Content-Type": "application/json",
+            "X-Hub-Signature-256": "sha256=" + ("0" * 64),
+        },
+    )
+    assert response.status_code == 413
+
+
+async def test_webhook_rate_limit_discards_before_enqueue(
+    auth_client,
+    tenant_users,
+    test_redis,
+    webhook_secret,
+    monkeypatch,
+) -> None:
+    _patch_meta(monkeypatch)
+    owner = await _login(
+        auth_client,
+        tenant_users.users[UserRole.OWNER],
+    )
+    phone_number_id = _phone_number_id()
+    assert (
+        await _connect(auth_client, owner, phone_number_id=phone_number_id)
+    ).status_code == 200
+
+    async def deny(*args: object, **kwargs: object) -> bool:
+        del args, kwargs
+        return False
+
+    monkeypatch.setattr(
+        "app.api.routes.whatsapp.allow_whatsapp_inbound_message",
+        deny,
+    )
+    payload = _payload(
+        phone_number_id=phone_number_id,
+        phone=f"119{uuid4().int % 10**8:08d}",
+        text="Oi",
+        message_id="wamid.rate-limited",
+    )
+    body, headers = _signed(payload, webhook_secret)
+    response = await auth_client.post(WEBHOOK, content=body, headers=headers)
+    assert response.status_code == 200
+    queue_name = settings.worker_queue_name
+    assert (
+        await test_redis.llen(queue_key(tenant_users.tenant_id, queue_name))
+        == 0
+    )
+
+
+async def test_reconnect_revokes_previous_meta_token(
+    auth_client,
+    tenant_users,
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(settings, "whatsapp_test_number_enabled", True)
+    monkeypatch.setattr(settings, "app_env", "development")
+    calls = _patch_meta(monkeypatch)
+    owner = await _login(
+        auth_client,
+        tenant_users.users[UserRole.OWNER],
+    )
+    phone_number_id = _phone_number_id()
+    first = await _connect_test_number(
+        auth_client,
+        owner,
+        phone_number_id=phone_number_id,
+        access_token="EAAB-token-antigo-123456",
+    )
+    assert first.status_code == 200, first.text
+    second = await _connect_test_number(
+        auth_client,
+        owner,
+        phone_number_id=phone_number_id,
+        access_token="EAAB-token-novo-654321",
+    )
+    assert second.status_code == 200, second.text
+    assert "EAAB-token-antigo-123456" in calls["revoke"]
+    assert "EAAB-token-novo-654321" not in calls["revoke"]

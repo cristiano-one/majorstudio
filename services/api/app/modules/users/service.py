@@ -53,6 +53,8 @@ def _validate_update(
 ) -> None:
     if target.role == UserRole.OWNER and actor.role != UserRole.OWNER:
         raise InvalidRoleChangeError
+    if actor.role == UserRole.ADMIN and target.role != UserRole.COLLABORATOR:
+        raise InvalidRoleChangeError
 
     new_role = changes.get("role")
     if new_role is not None:
@@ -117,7 +119,10 @@ async def update_user(
     _validate_update(actor, target, changes)
     for field in _ALLOWED_UPDATE_FIELDS:
         if field in changes:
-            setattr(target, field, changes[field])
+            value = changes[field]
+            if field == "full_name" and isinstance(value, str):
+                value = value.strip()
+            setattr(target, field, value)
     if target.role != UserRole.COLLABORATOR:
         target.can_manage_ai_inbox = False
     await session.commit()

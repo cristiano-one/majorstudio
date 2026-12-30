@@ -249,9 +249,12 @@ gera todos os segredos aleatórios):
 - [ ] Base/domínio/imagens: `DOMAIN_BASE`, `ACME_EMAIL`, `API_IMAGE`,
       `WEB_IMAGE`, `IMAGE_TAG`.
 - [ ] Banco/Redis: `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`,
-      `POSTGRES_APP_USER`, `POSTGRES_APP_PASSWORD`,
-      `DATABASE_URL` (role `major_app`, sem bypass RLS), `MIGRATION_DATABASE_URL`
-      (owner `major`), `REDIS_PASSWORD`, `REDIS_URL`.
+      `POSTGRES_APP_USER`, `POSTGRES_APP_PASSWORD` (distinto do owner),
+      `POSTGRES_SYSTEM_USER`, `POSTGRES_SYSTEM_PASSWORD` (distinto),
+      `DATABASE_URL` (role `major_app`, sem bypass RLS),
+      `SYSTEM_DATABASE_URL` (role `major_system`, sem DDL) e
+      `MIGRATION_DATABASE_URL` (owner `major`, usada só no serviço one-off
+      `migrate`), `REDIS_PASSWORD`, `REDIS_URL`.
 - [ ] App/segurança: `APP_ENV=production`, `APP_SECRET_KEY`, `ENCRYPTION_KEY`,
       `JWT_SECRET_KEY`, `INTERNAL_API_TOKEN` (obrigatório; bootstrap gera 48
       chars), `WEB_BASE_URL` (compose define `https://app.${DOMAIN_BASE}`;
@@ -264,8 +267,8 @@ gera todos os segredos aleatórios):
       `WHATSAPP_APP_SECRET`, `WHATSAPP_CONFIG_ID`,
       `WHATSAPP_VERIFY_TOKEN` (gerado pelo bootstrap; use exatamente o mesmo na
       Meta). `WHATSAPP_TEST_NUMBER_ENABLED` deve ficar ausente/`false`.
-- [ ] Pagamentos: `PAYMENT_PROVIDER=mock` ainda (Pix real não integrado nesta
-      fase); `PAYMENT_WEBHOOK_SECRET` gerado.
+- [ ] Pagamentos: `PAYMENT_PROVIDER` real definido (`mock` é proibido pelo
+      compose e pela API em produção); `PAYMENT_WEBHOOK_SECRET` gerado.
 - [ ] Storage/SeaweedFS: `STORAGE_PROVIDER=s3`, `STORAGE_BUCKET=major-private`,
       `STORAGE_REGION=us-east-1`, `STORAGE_ENDPOINT=http://seaweedfs:8333`,
       `STORAGE_PUBLIC_ENDPOINT=https://storage.<domínio>` (URLs pré-assinadas de
@@ -292,10 +295,12 @@ gera todos os segredos aleatórios):
       `infra/compose/docker-compose.prod.yml` (ou adicionar
       `infra/compose/docker-compose.tls-dns.yml`), branch `main`, variáveis
       copiadas do `/opt/major-studio/.env`, **Pull and redeploy**.
-- [ ] Migrations: `alembic upgrade head` com `MIGRATION_DATABASE_URL`
-      (no deploy CLI o `deploy.sh` executa automaticamente; no Portainer rodar
-      no container `api` ou via SSH). Confirmar `0047_whatsapp_window_templates`
-      e `0048_whatsapp_consent_optout` aplicadas.
+- [ ] Migrations: serviço one-off `migrate` com `MIGRATION_DATABASE_URL`
+      (`docker compose --env-file .env -f infra/compose/docker-compose.prod.yml
+      --profile migrations run --rm --no-deps migrate`; no deploy CLI o
+      `deploy.sh` executa automaticamente). Confirmar a head atual do Alembic
+      aplicada (inclui `0047_whatsapp_window_templates` e
+      `0048_whatsapp_consent_optout`).
 - [ ] Subir/confirmar `traefik`, `api`, `web`, `worker`, `scheduler`,
       `postgres`, `redis`, `seaweedfs` (volume `major_seaweedfsdata`); bucket
       criado no startup do `seaweedfs`.

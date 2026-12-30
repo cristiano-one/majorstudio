@@ -1,5 +1,6 @@
 """Motor de agenda: locks, anti-conflito, RBAC e disponibilidade."""
 
+import secrets
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from typing import cast
@@ -17,7 +18,10 @@ from app.models import (
     AppointmentStatus,
     Client,
     ClientSubscription,
+    ClientSubscriptionStatus,
+    PaymentStatus,
     Service,
+    SubscriptionUsage,
     TenantSettings,
     User,
     UserRole,
@@ -33,6 +37,7 @@ from app.modules.payments.service import (
     cancel_pending_payments,
     create_payment_intent,
     expire_pending_payments,
+    get_payment_for_appointment,
 )
 from app.modules.subscriptions.service import (
     consume_quota,
@@ -52,6 +57,36 @@ SLOT_STEP_MINUTES = 30
 LOCK_TTL_SECONDS = 10
 PENDING_DEPOSIT_TTL_MINUTES = 10
 BLOCKED_STATUSES = (AppointmentStatus.CANCELLED, AppointmentStatus.EXPIRED)
+TERMINAL_STATUSES = (
+    AppointmentStatus.CANCELLED,
+    AppointmentStatus.EXPIRED,
+    AppointmentStatus.COMPLETED,
+    AppointmentStatus.NO_SHOW,
+)
+_ALLOWED_STATUS_TRANSITIONS: dict[AppointmentStatus, set[AppointmentStatus]] = {
+    AppointmentStatus.SCHEDULED: {
+        AppointmentStatus.CONFIRMED,
+        AppointmentStatus.CANCELLED,
+        AppointmentStatus.EXPIRED,
+        AppointmentStatus.COMPLETED,
+        AppointmentStatus.NO_SHOW,
+    },
+    AppointmentStatus.PENDING_DEPOSIT: {
+        AppointmentStatus.CONFIRMED,
+        AppointmentStatus.CANCELLED,
+        AppointmentStatus.EXPIRED,
+    },
+    AppointmentStatus.CONFIRMED: {
+        AppointmentStatus.CANCELLED,
+        AppointmentStatus.EXPIRED,
+        AppointmentStatus.COMPLETED,
+        AppointmentStatus.NO_SHOW,
+    },
+    AppointmentStatus.CANCELLED: set(),
+    AppointmentStatus.EXPIRED: set(),
+    AppointmentStatus.COMPLETED: set(),
+    AppointmentStatus.NO_SHOW: set(),
+}
 
 
 class InvalidAppointmentError(Exception):
@@ -133,6 +168,158 @@ async def _resolve_service(session: AsyncSession, service_id: UUID) -> Service:
     if service is None or not service.is_active:
         raise InvalidAppointmentError("Serviço inválido")
     return service
+
+
+def _rotate_checkin_token(appointment: Appointment) -> None:
+    """Invalida links públicos de check-in antigos (reschedule/terminal)."""
+    appointment.checkin_token = secrets.token_urlsafe(24)
+
+
+async def _ensure_appointment_client_unblocked(
+    session: AsyncSession,
+    appointment: Appointment,
+) -> None:
+    client = await session.scalar(
+        select(Client)
+        .where(Client.id == appointment.client_id)
+        .execution_options(populate_existing=True)
+    )
+    if client is None:
+        raise InvalidAppointmentError("Cliente inválido")
+    if client.is_blocked:
+        raise InvalidAppointmentError("Cliente bloqueado para agendamento")
+
+
+async def _validate_status_transition(
+    session: AsyncSession,
+    *,
+    appointment: Appointment,
+    new_status: AppointmentStatus,
+    principal: Principal,
+) -> None:
+    """Valida transições explícitas e pré-condições de confirmação/conclusão."""
+    current = appointment.status
+    if new_status == current:
+        return
+    if new_status not in _ALLOWED_STATUS_TRANSITIONS.get(current, set()):
+        raise InvalidAppointmentError("Transição de status inválida")
+    if new_status == AppointmentStatus.PENDING_DEPOSIT:
+        raise InvalidAppointmentError("Transição de status inválida")
+    if (
+        new_status == AppointmentStatus.CONFIRMED
+        and current == AppointmentStatus.PENDING_DEPOSIT
+    ):
+        if principal.role not in (UserRole.OWNER, UserRole.ADMIN):
+            raise ForbiddenAgendaError
+        payment = await get_payment_for_appointment(session, appointment.id)
+        if payment is None or payment.status != PaymentStatus.PAID:
+            raise InvalidAppointmentError("Pagamento pendente para confirmação")
+    if new_status == AppointmentStatus.COMPLETED:
+        if current not in (
+            AppointmentStatus.SCHEDULED,
+            AppointmentStatus.CONFIRMED,
+        ):
+            raise InvalidAppointmentError("Transição de status inválida")
+        if (
+            principal.role == UserRole.COLLABORATOR
+            and appointment.starts_at > datetime.now(UTC)
+        ):
+            raise ForbiddenAgendaError
+
+
+async def _apply_status_transition_effects(
+    session: AsyncSession,
+    *,
+    appointment: Appointment,
+    previous_status: AppointmentStatus,
+) -> None:
+    if appointment.status in BLOCKED_STATUSES:
+        await release_quota(session, appointment_id=appointment.id)
+        await cancel_pending_payments(session, appointment_id=appointment.id)
+    if (
+        appointment.status == AppointmentStatus.CONFIRMED
+        and previous_status == AppointmentStatus.PENDING_DEPOSIT
+    ):
+        appointment.deposit_expires_at = None
+    if appointment.status == AppointmentStatus.COMPLETED:
+        await snapshot_appointment_commission(session, appointment)
+    else:
+        appointment.commission_amount = None
+        appointment.commission_rule_id = None
+    if appointment.status in TERMINAL_STATUSES:
+        _rotate_checkin_token(appointment)
+
+
+async def _revalidate_subscription_reschedule(
+    session: AsyncSession,
+    *,
+    appointment: Appointment,
+    new_start: datetime,
+) -> None:
+    """Revalida cobertura/cota da assinatura para o novo horário.
+
+    Libera temporariamente o uso do próprio agendamento para não contar a
+    cota duas vezes, reavalia cobertura/regras e restaura ou atualiza o uso.
+    """
+    if appointment.subscription_id is None:
+        return
+    subscription = await session.get(
+        ClientSubscription,
+        appointment.subscription_id,
+    )
+    if (
+        subscription is None
+        or subscription.status != ClientSubscriptionStatus.ACTIVE
+    ):
+        raise InvalidAppointmentError(
+            "Assinatura não cobre o novo horário"
+        )
+    usage = await session.scalar(
+        select(SubscriptionUsage)
+        .where(
+            SubscriptionUsage.appointment_id == appointment.id,
+            SubscriptionUsage.released_at.is_(None),
+        )
+        .limit(1)
+    )
+    previous_released = usage.released_at if usage is not None else None
+    if usage is not None:
+        usage.released_at = datetime.now(UTC)
+        await session.flush()
+    try:
+        decision = await quota_decision(
+            session,
+            subscription=subscription,
+            service_id=appointment.service_id,
+            starts_at=new_start,
+        )
+    except Exception:
+        if usage is not None:
+            usage.released_at = previous_released
+            await session.flush()
+        raise
+    if not decision.available:
+        if usage is not None:
+            usage.released_at = previous_released
+            await session.flush()
+        raise InvalidAppointmentError(
+            "Assinatura não cobre o novo horário"
+        )
+    if usage is not None:
+        usage.released_at = None
+        usage.used_at = new_start
+        usage.period_start = subscription.current_period_start
+        usage.period_end = subscription.current_period_end
+        await session.flush()
+    else:
+        await consume_quota(
+            session,
+            subscription=subscription,
+            service=appointment.service,
+            appointment_id=appointment.id,
+            used_at=new_start,
+        )
+        await session.flush()
 
 
 async def eligible_collaborators(session: AsyncSession) -> list[User]:
@@ -220,6 +407,7 @@ async def expire_pending_deposits(
 
     for appointment in expired:
         appointment.status = AppointmentStatus.EXPIRED
+        _rotate_checkin_token(appointment)
         await release_quota(session, appointment_id=appointment.id)
     await expire_pending_payments(
         session,
@@ -495,10 +683,32 @@ async def update_appointment(
 
     new_start = changes.get("starts_at")
     new_collaborator_id = changes.get("collaborator_id")
+    requested_status: AppointmentStatus | None = None
+    if "status" in changes and changes.get("status") is not None:
+        raw_status = changes["status"]
+        requested_status = (
+            raw_status
+            if isinstance(raw_status, AppointmentStatus)
+            else AppointmentStatus(str(raw_status))
+        )
+    current_status = appointment.status
+    rescheduling = new_start is not None or new_collaborator_id is not None
 
-    if new_start is not None or new_collaborator_id is not None:
+    if rescheduling:
         if principal.role == UserRole.COLLABORATOR and new_collaborator_id is not None:
             raise ForbiddenAgendaError
+        if current_status in TERMINAL_STATUSES:
+            raise InvalidAppointmentError(
+                "Agendamento não pode ser reagendado neste status"
+            )
+        await _ensure_appointment_client_unblocked(session, appointment)
+        if requested_status is not None:
+            await _validate_status_transition(
+                session,
+                appointment=appointment,
+                new_status=requested_status,
+                principal=principal,
+            )
 
         start = (
             _as_utc(new_start)
@@ -527,41 +737,35 @@ async def update_appointment(
             raise AgendaBusyError
 
         old_start = appointment.starts_at
+        old_collaborator_id = appointment.collaborator_id
         try:
             appointment.starts_at = start
             appointment.ends_at = ends_at
             appointment.collaborator = collaborator
             appointment.collaborator_id = collaborator.id
-            if "status" in changes:
-                new_status = changes["status"]
-                if new_status is not None:
-                    appointment.status = cast(AppointmentStatus, new_status)
-                    if appointment.status in (
-                        AppointmentStatus.CANCELLED,
-                        AppointmentStatus.EXPIRED,
-                    ):
-                        await release_quota(
-                            session,
-                            appointment_id=appointment.id,
-                        )
-                        await cancel_pending_payments(
-                            session,
-                            appointment_id=appointment.id,
-                        )
+            if start != old_start:
+                await _revalidate_subscription_reschedule(
+                    session,
+                    appointment=appointment,
+                    new_start=start,
+                )
+            if start != old_start or collaborator.id != old_collaborator_id:
+                _rotate_checkin_token(appointment)
             if "notes" in changes:
                 appointment.notes = cast(str | None, changes["notes"])
-            if "status" in changes:
-                if appointment.status == AppointmentStatus.COMPLETED:
-                    await snapshot_appointment_commission(session, appointment)
-                else:
-                    appointment.commission_amount = None
-                    appointment.commission_rule_id = None
+            if requested_status is not None and requested_status != current_status:
+                appointment.status = requested_status
+                await _apply_status_transition_effects(
+                    session,
+                    appointment=appointment,
+                    previous_status=current_status,
+                )
+            elif requested_status is not None and requested_status == current_status:
+                # Status inalterado no reagendamento: não reaplica efeitos.
+                appointment.status = requested_status
             await session.commit()
             await set_tenant_context(session, appointment.tenant_id)
-            if appointment.status in (
-                AppointmentStatus.CANCELLED,
-                AppointmentStatus.EXPIRED,
-            ):
+            if appointment.status in BLOCKED_STATUSES:
                 await skip_pending_for_appointment(
                     session,
                     tenant_id=appointment.tenant_id,
@@ -595,36 +799,29 @@ async def update_appointment(
 
         return appointment
 
-    if "status" in changes:
-        new_status = changes["status"]
-        if new_status is not None:
-            appointment.status = cast(AppointmentStatus, new_status)
-            if appointment.status in (
-                AppointmentStatus.CANCELLED,
-                AppointmentStatus.EXPIRED,
-            ):
-                await release_quota(
-                    session,
-                    appointment_id=appointment.id,
-                )
-                await cancel_pending_payments(
-                    session,
-                    appointment_id=appointment.id,
-                )
+    if requested_status is not None and requested_status != current_status:
+        await _validate_status_transition(
+            session,
+            appointment=appointment,
+            new_status=requested_status,
+            principal=principal,
+        )
+        if requested_status in (
+            AppointmentStatus.CONFIRMED,
+            AppointmentStatus.COMPLETED,
+        ):
+            await _ensure_appointment_client_unblocked(session, appointment)
+        appointment.status = requested_status
+        await _apply_status_transition_effects(
+            session,
+            appointment=appointment,
+            previous_status=current_status,
+        )
     if "notes" in changes:
         appointment.notes = cast(str | None, changes["notes"])
-    if "status" in changes:
-        if appointment.status == AppointmentStatus.COMPLETED:
-            await snapshot_appointment_commission(session, appointment)
-        else:
-            appointment.commission_amount = None
-            appointment.commission_rule_id = None
     await session.commit()
     await set_tenant_context(session, appointment.tenant_id)
-    if appointment.status in (
-        AppointmentStatus.CANCELLED,
-        AppointmentStatus.EXPIRED,
-    ):
+    if appointment.status in BLOCKED_STATUSES:
         await skip_pending_for_appointment(
             session,
             tenant_id=appointment.tenant_id,

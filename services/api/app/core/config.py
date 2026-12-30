@@ -9,7 +9,19 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 DEFAULT_JWT_SECRET_KEY = "change-me-in-production-at-least-32-bytes"
 DEFAULT_ENCRYPTION_KEY = "change-me-encryption-key"
 DEFAULT_INTERNAL_API_TOKEN = "dev-internal-token"
+DEFAULT_DATABASE_URL = (
+    "postgresql+asyncpg://major_app:major_app_dev_only@127.0.0.1:5433/major"
+)
+DEFAULT_MIGRATION_DATABASE_URL = (
+    "postgresql+asyncpg://major:major_dev_only@127.0.0.1:5433/major"
+)
+DEFAULT_REDIS_URL = "redis://:major_dev_only@127.0.0.1:6380/0"
+DEFAULT_STORAGE_ACCESS_KEY_ID = "major_minio"
+DEFAULT_STORAGE_SECRET_ACCESS_KEY = "major_minio_dev_only"
+DEFAULT_PAYMENT_PROVIDER = "mock"
 _PRODUCTION_ENVS = frozenset({"production", "prod"})
+_PLACEHOLDER_MARKERS = ("CHANGE_ME", "CHANGEME", "CHANGE-ME")
+_DEV_CREDENTIAL_MARKERS = ("DEV_ONLY",)
 
 # `config.py` está em services/api/app/core/config.py.
 BASE_DIR = Path(__file__).resolve().parents[2]  # services/api
@@ -50,7 +62,7 @@ class Settings(BaseSettings):
     public_rate_limit_sensitive_max_requests: int = 10
     public_rate_limit_chat_messages_max_requests: int = 30
     internal_api_token: str = DEFAULT_INTERNAL_API_TOKEN
-    payment_provider: str = "mock"
+    payment_provider: str = DEFAULT_PAYMENT_PROVIDER
     payment_pix_key: str = "pix@major.local"
     payment_merchant_name: str = "MAJOR STUDIO"
     payment_merchant_city: str = "SAO PAULO"
@@ -95,9 +107,9 @@ class Settings(BaseSettings):
     ai_whatsapp_agent_timeout_seconds: float = 8.0
 
     # Infraestrutura (portas do HOST do compose de dev; ver .env.example)
-    database_url: str = "postgresql+asyncpg://major_app:major_app_dev_only@127.0.0.1:5433/major"
-    migration_database_url: str = "postgresql+asyncpg://major:major_dev_only@127.0.0.1:5433/major"
-    redis_url: str = "redis://:major_dev_only@127.0.0.1:6380/0"
+    database_url: str = DEFAULT_DATABASE_URL
+    migration_database_url: str = DEFAULT_MIGRATION_DATABASE_URL
+    redis_url: str = DEFAULT_REDIS_URL
 
     # Segurança / Autenticação
     jwt_secret_key: str = DEFAULT_JWT_SECRET_KEY
@@ -108,6 +120,20 @@ class Settings(BaseSettings):
     jwt_issuer: str = "major-api"
     jwt_audience: str = "major-clients"
     system_admin_password: str = ""
+    # Limites de autenticação (força bruta / abuso de endpoints públicos)
+    auth_rate_limit_window_seconds: int = 15 * 60
+    auth_login_max_attempts: int = 10
+    auth_login_ip_max_attempts: int = 10
+    auth_refresh_ip_max_requests: int = 20
+    auth_forgot_password_max_requests: int = 5
+    auth_forgot_password_ip_max_requests: int = 10
+    auth_password_reset_max_attempts: int = 10
+    # Proxies reversos confiáveis (lista separada por vírgula de IPs/CIDRs).
+    # Vazio = fail-closed: X-Forwarded-For não é confiado.
+    trusted_proxies: str = ""
+    # Limite padrão de corpo HTTP da API (upload de anexos e transcrição têm
+    # limites próprios e maiores).
+    max_request_body_bytes: int = 1024 * 1024
 
     # Storage privado (local assinado em dev; S3/MinIO/R2 em produção)
     storage_provider: str = "local"
@@ -117,8 +143,8 @@ class Settings(BaseSettings):
     # Endpoint público usado SOMENTE para gerar URLs pré-assinadas (celular/web).
     # Vazio = usa storage_endpoint. Em produção self-hosted: https://storage.<dominio>.
     storage_public_endpoint: str = ""
-    storage_access_key_id: str = "major_minio"
-    storage_secret_access_key: str = "major_minio_dev_only"
+    storage_access_key_id: str = DEFAULT_STORAGE_ACCESS_KEY_ID
+    storage_secret_access_key: str = DEFAULT_STORAGE_SECRET_ACCESS_KEY
     storage_presigned_url_ttl_seconds: int = 60
     storage_local_path: str = "var/storage-private"
     storage_max_attachment_bytes: int = 10 * 1024 * 1024
@@ -149,9 +175,12 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _reject_insecure_production_secrets(self) -> "Settings":
-        """Falha fechada em produção com segredos default/placeholders."""
+        """Falha fechada em produção com segredos/credenciais default."""
         if self.app_env.strip().lower() not in _PRODUCTION_ENVS:
             return self
+
+        def _has_placeholder(upper: str) -> bool:
+            return any(marker in upper for marker in _PLACEHOLDER_MARKERS)
 
         def _insecure(value: str, *, minimum: int, default: str) -> bool:
             normalized = value.strip()
@@ -160,9 +189,29 @@ class Settings(BaseSettings):
                 not normalized
                 or len(normalized) < minimum
                 or normalized == default
-                or "CHANGE_ME" in upper
-                or "CHANGEME" in upper
-                or "CHANGE-ME" in upper
+                or _has_placeholder(upper)
+            )
+
+        def _insecure_url(value: str, *, default: str) -> bool:
+            normalized = value.strip()
+            if not normalized or normalized == default:
+                return True
+            upper = normalized.upper()
+            if _has_placeholder(upper):
+                return True
+            return any(
+                marker in upper for marker in _DEV_CREDENTIAL_MARKERS
+            )
+
+        def _insecure_credential(value: str, *, default: str) -> bool:
+            normalized = value.strip()
+            if not normalized or normalized == default:
+                return True
+            upper = normalized.upper()
+            if _has_placeholder(upper):
+                return True
+            return any(
+                marker in upper for marker in _DEV_CREDENTIAL_MARKERS
             )
 
         invalid: list[str] = []
@@ -184,9 +233,31 @@ class Settings(BaseSettings):
             default=DEFAULT_INTERNAL_API_TOKEN,
         ):
             invalid.append("INTERNAL_API_TOKEN")
+        if _insecure_url(self.database_url, default=DEFAULT_DATABASE_URL):
+            invalid.append("DATABASE_URL")
+        if _insecure_url(
+            self.migration_database_url,
+            default=DEFAULT_MIGRATION_DATABASE_URL,
+        ):
+            invalid.append("MIGRATION_DATABASE_URL")
+        if _insecure_url(self.redis_url, default=DEFAULT_REDIS_URL):
+            invalid.append("REDIS_URL")
+        if self.storage_provider.strip().lower() != "local":
+            if _insecure_credential(
+                self.storage_access_key_id,
+                default=DEFAULT_STORAGE_ACCESS_KEY_ID,
+            ):
+                invalid.append("STORAGE_ACCESS_KEY_ID")
+            if _insecure_credential(
+                self.storage_secret_access_key,
+                default=DEFAULT_STORAGE_SECRET_ACCESS_KEY,
+            ):
+                invalid.append("STORAGE_SECRET_ACCESS_KEY")
+        if self.payment_provider.strip().lower() in {"", "mock"}:
+            invalid.append("PAYMENT_PROVIDER")
         if invalid:
             raise ValueError(
-                "Configuração insegura em produção; defina segredos fortes para: "
+                "Configuração insegura em produção; defina valores fortes para: "
                 + ", ".join(invalid)
             )
         return self

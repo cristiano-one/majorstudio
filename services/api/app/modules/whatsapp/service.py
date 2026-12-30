@@ -1,6 +1,7 @@
 """Conexão WhatsApp Business por tenant (modelo Tech Provider)."""
 
 import logging
+import threading
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -16,6 +17,7 @@ from app.integrations.meta_whatsapp import (
     exchange_code_for_token,
     fetch_phone_details,
     register_phone_number,
+    revoke_access_token,
     subscribe_app_to_waba,
     unsubscribe_app_from_waba,
 )
@@ -27,6 +29,12 @@ from app.models import (
 
 logger = logging.getLogger(__name__)
 
+# Versão em memória da conexão por tenant. Fluxos de envio que guardam
+# credenciais decifradas recebem esta versão; ao desconectar/reconectar a
+# versão muda e o token em cache deixa de ser utilizável imediatamente.
+_credential_versions: dict[UUID, int] = {}
+_credential_versions_lock = threading.Lock()
+
 
 class WhatsAppAlreadyConnectedError(Exception):
     """Número já vinculado a outra clínica."""
@@ -34,6 +42,46 @@ class WhatsAppAlreadyConnectedError(Exception):
 
 class WhatsAppConnectionNotFoundError(Exception):
     """Clínica ainda não possui conexão WhatsApp."""
+
+
+class _TenantWhatsAppCredentials(WhatsAppCredentials):
+    """Credenciais que se invalidam quando a conexão do tenant muda."""
+
+    _tenant_id: UUID
+    _token: str
+    _version: int
+
+    def __init__(
+        self,
+        *,
+        tenant_id: UUID,
+        phone_number_id: str,
+        access_token: str,
+        version: int,
+    ) -> None:
+        object.__setattr__(self, "phone_number_id", phone_number_id)
+        object.__setattr__(self, "_tenant_id", tenant_id)
+        object.__setattr__(self, "_token", access_token)
+        object.__setattr__(self, "_version", version)
+
+    @property
+    def access_token(self) -> str:
+        if _current_credential_version(self._tenant_id) != self._version:
+            return ""
+        return self._token
+
+
+def _current_credential_version(tenant_id: UUID) -> int:
+    with _credential_versions_lock:
+        return _credential_versions.get(tenant_id, 0)
+
+
+def invalidate_tenant_credentials(tenant_id: UUID) -> None:
+    """Invalida credenciais já entregues a fluxos em andamento."""
+    with _credential_versions_lock:
+        _credential_versions[tenant_id] = (
+            _credential_versions.get(tenant_id, 0) + 1
+        )
 
 
 def test_connection_enabled() -> bool:
@@ -56,6 +104,23 @@ async def resolve_tenant_id_by_phone_number_id(
     if value is None:
         return None
     return value if isinstance(value, UUID) else UUID(str(value))
+
+
+async def waba_has_other_connected_account(
+    session: AsyncSession,
+    *,
+    waba_id: str,
+    tenant_id: UUID,
+) -> bool:
+    """Indica se outro tenant mantém conta CONECTADA na mesma WABA."""
+    value = await session.scalar(
+        text(
+            "SELECT public.waba_has_other_connected_whatsapp_account("
+            ":waba_id, :tenant_id)"
+        ),
+        {"waba_id": waba_id, "tenant_id": tenant_id},
+    )
+    return bool(value)
 
 
 async def get_account(
@@ -84,10 +149,77 @@ async def get_credentials_for_tenant(
     except ValueError:
         logger.error("Token WhatsApp inválido para o tenant %s", tenant_id)
         return None
-    return WhatsAppCredentials(
+    return _TenantWhatsAppCredentials(
+        tenant_id=tenant_id,
         phone_number_id=account.phone_number_id,
         access_token=token,
+        version=_current_credential_version(tenant_id),
     )
+
+
+def _decrypt_token_best_effort(
+    account: TenantWhatsAppAccount,
+    tenant_id: UUID,
+) -> str | None:
+    if not account.access_token_encrypted:
+        return None
+    try:
+        return decrypt_text(account.access_token_encrypted)
+    except ValueError:
+        logger.error("Token WhatsApp inválido para o tenant %s", tenant_id)
+        return None
+
+
+async def _ensure_phone_not_owned_by_other_tenant(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    phone_number_id: str,
+) -> None:
+    owner_tenant = await resolve_tenant_id_by_phone_number_id(
+        session,
+        phone_number_id,
+    )
+    if owner_tenant is not None and owner_tenant != tenant_id:
+        raise WhatsAppAlreadyConnectedError
+
+
+async def _revoke_token_best_effort(token: str) -> None:
+    try:
+        await revoke_access_token(token)
+    except MetaWhatsAppError:
+        logger.warning("Falha ao revogar token WhatsApp na Meta")
+
+
+async def _maybe_unsubscribe_waba(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    waba_id: str,
+    token: str,
+    previous_same_waba: bool = False,
+) -> None:
+    """Desinscreve o app do WABA somente quando coerente com o estado local.
+
+    Em falha de conexão não se remove uma inscrição pré-existente (reconexão
+    do mesmo tenant/WABA). Em qualquer caso, se outro tenant conectado usa a
+    mesma WABA, a inscrição do app é compartilhada e não pode ser removida.
+    """
+    if previous_same_waba:
+        return
+    if await waba_has_other_connected_account(
+        session,
+        waba_id=waba_id,
+        tenant_id=tenant_id,
+    ):
+        return
+    try:
+        await unsubscribe_app_from_waba(waba_id, token)
+    except MetaWhatsAppError:
+        logger.warning(
+            "Falha ao remover inscrição do WhatsApp na Meta; "
+            "credenciais locais seguem sem uso"
+        )
 
 
 async def connect_tenant(
@@ -102,31 +234,32 @@ async def connect_tenant(
 ) -> TenantWhatsAppAccount:
     """Valida o Embedded Signup na Meta e salva a conexão cifrada.
 
-    A ordem importa: só gravamos no banco depois de trocar o code, inscrever o
-    app no WABA, confirmar o número e tentar registrá-lo na Cloud API. Falha de
-    registro (por exemplo, número já registrado) não descarta a conexão; ela é
-    exposta no estado para o gestor decidir se reconecta.
+    A ordem importa: primeiro trocamos o code e confirmamos o número na Meta
+    (provando o controle do ``phone_number_id``), só depois verificamos
+    conflito com outro tenant, inscrevemos o app no WABA e gravamos no banco.
+    Assim, um código inválido nunca revela se outro tenant possui o número.
     """
-    owner_tenant = await resolve_tenant_id_by_phone_number_id(
-        session,
-        phone_number_id,
-    )
-    if owner_tenant is not None and owner_tenant != tenant_id:
-        raise WhatsAppAlreadyConnectedError
-
     token = await exchange_code_for_token(code)
-    subscribed = False
-    try:
-        await subscribe_app_to_waba(waba_id, token)
-        subscribed = True
-        details = await fetch_phone_details(phone_number_id, token)
-    except MetaWhatsAppError:
-        if subscribed:
-            try:
-                await unsubscribe_app_from_waba(waba_id, token)
-            except MetaWhatsAppError:
-                logger.warning("Falha ao desfazer inscrição após erro de conexão")
-        raise
+    details = await fetch_phone_details(phone_number_id, token)
+    await _ensure_phone_not_owned_by_other_tenant(
+        session,
+        tenant_id=tenant_id,
+        phone_number_id=phone_number_id,
+    )
+
+    existing_account = await session.get(TenantWhatsAppAccount, tenant_id)
+    old_token = (
+        _decrypt_token_best_effort(existing_account, tenant_id)
+        if existing_account is not None
+        else None
+    )
+    previous_same_waba = (
+        existing_account is not None
+        and existing_account.status is WhatsAppConnectionStatus.CONNECTED
+        and existing_account.waba_id == waba_id
+    )
+
+    await subscribe_app_to_waba(waba_id, token)
 
     now = datetime.now(UTC)
     registration_status = WhatsAppRegistrationStatus.REGISTERED
@@ -141,7 +274,7 @@ async def connect_tenant(
         )[:500]
         registered_at = None
 
-    account = await session.get(TenantWhatsAppAccount, tenant_id)
+    account = existing_account
     if account is None:
         account = TenantWhatsAppAccount(tenant_id=tenant_id)
         session.add(account)
@@ -165,16 +298,23 @@ async def connect_tenant(
     account.last_error = None
     account.is_test_connection = False
 
+    invalidate_tenant_credentials(tenant_id)
     try:
         await session.commit()
     except IntegrityError as exc:
         await session.rollback()
-        try:
-            await unsubscribe_app_from_waba(waba_id, token)
-        except MetaWhatsAppError:
-            logger.warning("Falha ao desfazer inscrição após conflito de número")
+        await _maybe_unsubscribe_waba(
+            session,
+            tenant_id=tenant_id,
+            waba_id=waba_id,
+            token=token,
+            previous_same_waba=previous_same_waba,
+        )
+        await _revoke_token_best_effort(token)
         raise WhatsAppAlreadyConnectedError from exc
 
+    if old_token and old_token != token:
+        await _revoke_token_best_effort(old_token)
     return account
 
 
@@ -190,31 +330,32 @@ async def connect_test_tenant(
     """Conecta o número de teste da Meta para homologação local.
 
     Não usa Embedded Signup e não registra o número (o número de teste já é
-    ativo na Cloud API). Valida token/número na Graph API, inscreve o app no
-    WABA e guarda o token cifrado. Nunca usar em produção.
+    ativo na Cloud API). Valida número/token na Graph API antes de verificar
+    conflito de tenant e inscrever o app no WABA. Nunca usar em produção.
     """
-    owner_tenant = await resolve_tenant_id_by_phone_number_id(
+    details = await fetch_phone_details(phone_number_id, access_token)
+    await _ensure_phone_not_owned_by_other_tenant(
         session,
-        phone_number_id,
+        tenant_id=tenant_id,
+        phone_number_id=phone_number_id,
     )
-    if owner_tenant is not None and owner_tenant != tenant_id:
-        raise WhatsAppAlreadyConnectedError
 
-    subscribed = False
-    try:
-        await subscribe_app_to_waba(waba_id, access_token)
-        subscribed = True
-        details = await fetch_phone_details(phone_number_id, access_token)
-    except MetaWhatsAppError:
-        if subscribed:
-            try:
-                await unsubscribe_app_from_waba(waba_id, access_token)
-            except MetaWhatsAppError:
-                logger.warning("Falha ao desfazer inscrição de homologação")
-        raise
+    existing_account = await session.get(TenantWhatsAppAccount, tenant_id)
+    old_token = (
+        _decrypt_token_best_effort(existing_account, tenant_id)
+        if existing_account is not None
+        else None
+    )
+    previous_same_waba = (
+        existing_account is not None
+        and existing_account.status is WhatsAppConnectionStatus.CONNECTED
+        and existing_account.waba_id == waba_id
+    )
+
+    await subscribe_app_to_waba(waba_id, access_token)
 
     now = datetime.now(UTC)
-    account = await session.get(TenantWhatsAppAccount, tenant_id)
+    account = existing_account
     if account is None:
         account = TenantWhatsAppAccount(tenant_id=tenant_id)
         session.add(account)
@@ -234,16 +375,23 @@ async def connect_test_tenant(
     account.last_error = None
     account.is_test_connection = True
 
+    invalidate_tenant_credentials(tenant_id)
     try:
         await session.commit()
     except IntegrityError as exc:
         await session.rollback()
-        try:
-            await unsubscribe_app_from_waba(waba_id, access_token)
-        except MetaWhatsAppError:
-            logger.warning("Falha ao desfazer inscrição de homologação")
+        await _maybe_unsubscribe_waba(
+            session,
+            tenant_id=tenant_id,
+            waba_id=waba_id,
+            token=access_token,
+            previous_same_waba=previous_same_waba,
+        )
+        await _revoke_token_best_effort(access_token)
         raise WhatsAppAlreadyConnectedError from exc
 
+    if old_token and old_token != access_token:
+        await _revoke_token_best_effort(old_token)
     return account
 
 
@@ -252,23 +400,20 @@ async def disconnect_tenant(
     *,
     tenant_id: UUID,
 ) -> TenantWhatsAppAccount:
-    """Remove a inscrição na Meta (best effort) e apaga as credenciais locais."""
+    """Invalida credenciais locais primeiro e desfaz a inscrição na Meta.
+
+    O estado local é gravado como DISCONNECTED e o token é apagado em uma
+    transação commitada antes de qualquer chamada externa. Depois, de forma
+    best-effort: remove a inscrição do app no WABA (apenas se nenhum outro
+    tenant conectado usa a mesma WABA) e revoga o token na Meta.
+    """
     account = await session.get(TenantWhatsAppAccount, tenant_id)
     if account is None:
         raise WhatsAppConnectionNotFoundError
 
-    credentials = await get_credentials_for_tenant(session, tenant_id)
-    if credentials is not None and account.waba_id:
-        try:
-            await unsubscribe_app_from_waba(
-                account.waba_id,
-                credentials.access_token,
-            )
-        except MetaWhatsAppError:
-            logger.warning(
-                "Falha ao remover inscrição do WhatsApp na Meta; "
-                "credenciais locais serão apagadas"
-            )
+    token = _decrypt_token_best_effort(account, tenant_id)
+    waba_id = account.waba_id
+    was_connected = account.status is WhatsAppConnectionStatus.CONNECTED
 
     account.status = WhatsAppConnectionStatus.DISCONNECTED
     account.waba_id = None
@@ -282,5 +427,28 @@ async def disconnect_tenant(
     account.connected_by = None
     account.last_error = None
     account.is_test_connection = False
+    invalidate_tenant_credentials(tenant_id)
     await session.commit()
+
+    if token and waba_id:
+        if await waba_has_other_connected_account(
+            session,
+            waba_id=waba_id,
+            tenant_id=tenant_id,
+        ):
+            logger.info(
+                "WABA compartilhada por outro tenant; inscrição mantida "
+                "tenant=%s",
+                tenant_id,
+            )
+        elif was_connected:
+            try:
+                await unsubscribe_app_from_waba(waba_id, token)
+            except MetaWhatsAppError:
+                logger.warning(
+                    "Falha ao remover inscrição do WhatsApp na Meta; "
+                    "credenciais locais já foram apagadas"
+                )
+    if token:
+        await _revoke_token_best_effort(token)
     return account

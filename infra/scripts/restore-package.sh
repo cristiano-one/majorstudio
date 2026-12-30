@@ -7,12 +7,17 @@
 #
 #   ./infra/scripts/restore-package.sh backups/local/major-<ts>.tar
 #   ./infra/scripts/restore-package.sh <arquivo.tar> --yes
-#   ./infra/scripts/restore-package.sh <arquivo.tar> --neutralize  # anonimiza PII
+#   ./infra/scripts/restore-package.sh <pacote-db-only.tar> --neutralize
+#
+# Exige checksum SHA-256 do pacote (sidecar <arquivo>.sha256 ou --sha256=<hex>),
+# valida membros antes de extrair e rejeita --neutralize com storage-snapshot
+# (use pacote gerado com backup-package.sh --db-only).
 #
 # Opções:
 #   --yes             não pede confirmação interativa
-#   --neutralize      roda sanitize-db.py (anonimiza PII p/ homolog)
+#   --neutralize      roda sanitize-db.py (exige pacote --db-only)
 #   --no-safety-dump  não faz o dump de segurança antes de dropar
+#   --sha256=<hex>    checksum SHA-256 esperado do pacote .tar
 #
 # Antes de dropar, faz um dump de segurança do estado atual em backups/pre-restore/.
 # ==============================================================================
@@ -29,6 +34,7 @@ cd "$MAJOR_ROOT"
 BACKUP_DIR="${BACKUP_DIR:-$MAJOR_ROOT/backups}"
 install -d -m 700 "$BACKUP_DIR"
 TAR_FILE=""
+TAR_SHA256=""
 ASSUME_YES=0
 NEUTRALIZE=0
 SAFETY_DUMP=1
@@ -38,13 +44,17 @@ for a in "$@"; do
     --yes|-y) ASSUME_YES=1 ;;
     --neutralize) NEUTRALIZE=1 ;;
     --no-safety-dump) SAFETY_DUMP=0 ;;
-    -*) die "opção desconhecida: $a (use --yes, --neutralize ou --no-safety-dump)" ;;
+    --sha256=*) TAR_SHA256="${a#*=}" ;;
+    -*) die "opção desconhecida: $a (use --yes, --neutralize, --no-safety-dump ou --sha256=<hex>)" ;;
     *) TAR_FILE="$a" ;;
   esac
 done
 
 [ -n "$TAR_FILE" ] || die "informe o arquivo .tar (gerado por backup-package.sh)."
 [ -f "$TAR_FILE" ] || die "arquivo não encontrado: $TAR_FILE"
+umask 077
+verify_package_checksum "$TAR_FILE" "$TAR_SHA256"
+validate_backup_tar "$TAR_FILE"
 tar -tf "$TAR_FILE" 2>/dev/null | grep -qE '(^|/)MANIFEST\.txt$' \
   || die "o pacote não contém MANIFEST.txt."
 
@@ -74,11 +84,26 @@ EOF
 trap on_exit EXIT
 
 log "== 1/7 Extraindo pacote =="
-tar -xf "$TAR_FILE" -C "$RESTORE_DIR"
+tar -xf "$TAR_FILE" -C "$RESTORE_DIR" --no-same-owner --no-same-permissions
 MANIFEST_FILE="$RESTORE_DIR/MANIFEST.txt"
 [ -f "$MANIFEST_FILE" ] || die "MANIFEST.txt não encontrado dentro do pacote."
 DUMP_FILE="$(resolve_manifest_dump "$MANIFEST_FILE")"
 STORAGE_SRC="$(find "$RESTORE_DIR" -type d -name 'storage-snapshot' | head -n1)"
+
+# Rejeita conteúdo extra inesperado mesmo depois de validar os membros do tar.
+while IFS= read -r entry; do
+  case "$entry" in
+    MANIFEST.txt|"$(basename "$DUMP_FILE")"|storage-snapshot) ;;
+    *) die "entrada inesperada no pacote extraído: $entry" ;;
+  esac
+done < <(find "$RESTORE_DIR" -mindepth 1 -maxdepth 1 -printf '%f\n')
+if [ -e "$RESTORE_DIR/storage-snapshot" ] && [ ! -d "$RESTORE_DIR/storage-snapshot" ]; then
+  die "storage-snapshot no pacote não é um diretório."
+fi
+
+if [ "$NEUTRALIZE" -eq 1 ] && [ -n "$STORAGE_SRC" ]; then
+  die "pacote contém storage-snapshot; --neutralize exige pacote gerado com --db-only (o storage não é sanitizado)."
+fi
 
 if [ "$ASSUME_YES" -ne 1 ]; then
   printf 'Isso substituirá os dados atuais da base%s. Digite "RESTAURAR" para continuar: ' \
@@ -115,8 +140,9 @@ compose exec -T postgres psql -U "$DB_USER" -d postgres -v ON_ERROR_STOP=1 \
   -c "DROP DATABASE IF EXISTS \"${DB_NAME}\";" \
   -c "CREATE DATABASE \"${DB_NAME}\";" >/dev/null
 compose exec -T postgres pg_restore \
-  --clean --if-exists --no-owner --no-privileges -U "$DB_USER" -d "$DB_NAME" \
+  --clean --if-exists --no-owner -U "$DB_USER" -d "$DB_NAME" \
   < "$DUMP_FILE"
+reapply_restore_privileges
 
 log "== 5/7 Restaurando storage (se houver no pacote) =="
 if [ -n "$STORAGE_SRC" ]; then
@@ -135,7 +161,8 @@ fi
 
 if [ "$NEUTRALIZE" -eq 1 ]; then
   log "== 6/7 Neutralizando PII (sanitize-db.py) =="
-  compose run --rm --no-deps -T api python - --yes < "$SCRIPT_DIR/sanitize-db.py"
+  compose --profile migrations run --rm --no-deps -T \
+    --entrypoint python migrate - --yes < "$SCRIPT_DIR/sanitize-db.py"
 else
   log "== 6/7 Neutralização pulada =="
 fi

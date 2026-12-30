@@ -264,6 +264,7 @@ async def test_public_booking_consumes_quota(
             "collaborator_id": str(collaborator.user_id),
             "starts_at": _at(DAY, 13).isoformat(),
             "full_name": client["full_name"],
+            "consent": True,
         },
     )
 

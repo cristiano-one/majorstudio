@@ -4,11 +4,12 @@ import secrets
 from collections.abc import Callable
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from redis.asyncio import Redis
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.audit import client_ip, record_audit
 from app.core.auth.dependencies import Principal, get_current_principal
 from app.core.auth.one_time_tokens import (
     clear_user_credential_tokens,
@@ -37,7 +38,13 @@ from app.core.auth.service import (
     revoke_refresh_token,
 )
 from app.core.config import settings
-from app.core.email import send_email
+from app.core.email import dispatch_email
+from app.core.rate_limit import (
+    RateLimitExceededError,
+    auth_rate_limit_key,
+    enforce_key_rate_limit,
+    global_auth_rate_limit_key,
+)
 from app.core.redis import get_redis
 from app.db.rls import set_tenant_context
 from app.db.session import get_session
@@ -67,6 +74,45 @@ def _tenant_access_blocked() -> HTTPException:
     )
 
 
+def _too_many_requests(exc: RateLimitExceededError) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        detail="Muitas solicitações. Tente novamente em instantes.",
+        headers={"Retry-After": str(exc.retry_after)},
+    )
+
+
+async def _enforce_global_auth_limit(
+    redis: Redis,
+    *,
+    scope: str,
+    identity: str,
+    limit: int,
+) -> None:
+    await enforce_key_rate_limit(
+        redis,
+        key=global_auth_rate_limit_key(scope, identity),
+        limit=limit,
+        window_seconds=settings.auth_rate_limit_window_seconds,
+    )
+
+
+async def _enforce_tenant_auth_limit(
+    redis: Redis,
+    *,
+    tenant_id: UUID,
+    scope: str,
+    identities: tuple[str, ...],
+    limit: int,
+) -> None:
+    await enforce_key_rate_limit(
+        redis,
+        key=auth_rate_limit_key(tenant_id, scope, *identities),
+        limit=limit,
+        window_seconds=settings.auth_rate_limit_window_seconds,
+    )
+
+
 @router.post(
     "/login",
     response_model=TokenPair,
@@ -74,6 +120,7 @@ def _tenant_access_blocked() -> HTTPException:
 )
 async def login(
     body: LoginRequest,
+    request: Request,
     session: AsyncSession = Depends(get_session),
     redis: Redis = Depends(get_redis),
 ) -> TokenPair:
@@ -82,7 +129,10 @@ async def login(
             tenant_slug=body.tenant_slug,
             email=str(body.email),
             password=body.password,
+            client_ip=client_ip(request),
         )
+    except RateLimitExceededError as exc:
+        raise _too_many_requests(exc) from exc
     except InvalidCredentialsError as exc:
         raise _invalid_credentials() from exc
     except TenantAccessBlockedError as exc:
@@ -96,11 +146,20 @@ async def login(
 )
 async def refresh(
     body: RefreshRequest,
+    request: Request,
     session: AsyncSession = Depends(get_session),
     redis: Redis = Depends(get_redis),
 ) -> TokenPair:
     try:
+        await _enforce_global_auth_limit(
+            redis,
+            scope="refresh_ip",
+            identity=client_ip(request) or "unknown",
+            limit=settings.auth_refresh_ip_max_requests,
+        )
         return await AuthService(session, redis).refresh(body.refresh_token)
+    except RateLimitExceededError as exc:
+        raise _too_many_requests(exc) from exc
     except InvalidRefreshTokenError as exc:
         raise _invalid_credentials() from exc
     except TenantAccessBlockedError as exc:
@@ -187,20 +246,56 @@ async def _find_tenant(session: AsyncSession, slug: str) -> UUID | None:
 )
 async def forgot_password(
     body: ForgotPasswordRequest,
+    request: Request,
     session: AsyncSession = Depends(get_session),
     redis: Redis = Depends(get_redis),
 ) -> dict[str, str]:
-    tenant_id = await _find_tenant(session, body.tenant_slug)
+    ip_identity = client_ip(request) or "unknown"
+    normalized_email = str(body.email).strip().lower()
+    normalized_slug = body.tenant_slug.strip().lower()
+    try:
+        await _enforce_global_auth_limit(
+            redis,
+            scope="forgot_password_ip",
+            identity=ip_identity,
+            limit=settings.auth_forgot_password_ip_max_requests,
+        )
+        tenant_id = await _find_tenant(session, body.tenant_slug)
+        if tenant_id is not None:
+            await _enforce_tenant_auth_limit(
+                redis,
+                tenant_id=tenant_id,
+                scope="forgot_password_ip",
+                identities=(ip_identity,),
+                limit=settings.auth_forgot_password_ip_max_requests,
+            )
+            await _enforce_tenant_auth_limit(
+                redis,
+                tenant_id=tenant_id,
+                scope="forgot_password_email",
+                identities=(normalized_email,),
+                limit=settings.auth_forgot_password_max_requests,
+            )
+        else:
+            await _enforce_global_auth_limit(
+                redis,
+                scope="forgot_password_email",
+                identity=f"{normalized_slug}|{normalized_email}",
+                limit=settings.auth_forgot_password_max_requests,
+            )
+    except RateLimitExceededError as exc:
+        raise _too_many_requests(exc) from exc
+
     if tenant_id is not None:
         await set_tenant_context(session, tenant_id)
         user = await session.scalar(
             select(User).where(
-                User.email == str(body.email).strip().lower(),
+                User.email == normalized_email,
                 User.is_active.is_(True),
             )
         )
+        token = secrets.token_urlsafe(32)
         if user is not None:
-            token = secrets.token_urlsafe(32)
             await issue_one_time_token(
                 redis,
                 tenant_id=tenant_id,
@@ -211,9 +306,9 @@ async def forgot_password(
             )
             link = (
                 f"{settings.web_base_url}/redefinir-senha"
-                f"?tenant={body.tenant_slug.strip().lower()}&token={token}"
+                f"?tenant={normalized_slug}&token={token}"
             )
-            send_email(
+            dispatch_email(
                 to=user.email,
                 subject="Recuperação de senha — Major Studio",
                 body=(
@@ -235,13 +330,30 @@ async def _reset_password(
     *,
     body: ResetPasswordRequest,
     key_factory: Callable[[UUID, str], str],
+    request: Request,
+    scope: str,
+    audit_action: str,
 ) -> None:
+    ip_identity = client_ip(request) or "unknown"
+    await _enforce_global_auth_limit(
+        redis,
+        scope=f"{scope}_ip",
+        identity=ip_identity,
+        limit=settings.auth_password_reset_max_attempts,
+    )
     tenant_id = await _find_tenant(session, body.tenant_slug)
     if tenant_id is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Token inválido ou expirado",
         )
+    await _enforce_tenant_auth_limit(
+        redis,
+        tenant_id=tenant_id,
+        scope=f"{scope}_ip",
+        identities=(ip_identity,),
+        limit=settings.auth_password_reset_max_attempts,
+    )
     key = key_factory(tenant_id, body.token)
     user_id = await redis.get(key)
     if user_id is None:
@@ -258,16 +370,30 @@ async def _reset_password(
         )
     user.hashed_password = hash_password(body.new_password)
     await session.commit()
+    resolved_user_id = user.id
+    resolved_role = user.role.value
     await clear_user_credential_tokens(
         redis,
         tenant_id=tenant_id,
-        user_id=user.id,
+        user_id=resolved_user_id,
         presented_key=key,
     )
     await revoke_all_sessions(
         redis,
         tenant_id=tenant_id,
-        user_id=user.id,
+        user_id=resolved_user_id,
+    )
+    await record_audit(
+        session,
+        tenant_id=tenant_id,
+        actor=None,
+        actor_user_id=resolved_user_id,
+        actor_role=resolved_role,
+        action=audit_action,
+        resource_type="user",
+        resource_id=resolved_user_id,
+        ip_address=client_ip(request),
+        details={"scope": scope},
     )
 
 
@@ -278,15 +404,22 @@ async def _reset_password(
 )
 async def reset_password(
     body: ResetPasswordRequest,
+    request: Request,
     session: AsyncSession = Depends(get_session),
     redis: Redis = Depends(get_redis),
 ) -> Response:
-    await _reset_password(
-        session,
-        redis,
-        body=body,
-        key_factory=password_reset_key,
-    )
+    try:
+        await _reset_password(
+            session,
+            redis,
+            body=body,
+            key_factory=password_reset_key,
+            request=request,
+            scope="reset",
+            audit_action="auth.password_reset",
+        )
+    except RateLimitExceededError as exc:
+        raise _too_many_requests(exc) from exc
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -297,13 +430,20 @@ async def reset_password(
 )
 async def accept_invite(
     body: ResetPasswordRequest,
+    request: Request,
     session: AsyncSession = Depends(get_session),
     redis: Redis = Depends(get_redis),
 ) -> Response:
-    await _reset_password(
-        session,
-        redis,
-        body=body,
-        key_factory=invite_key,
-    )
+    try:
+        await _reset_password(
+            session,
+            redis,
+            body=body,
+            key_factory=invite_key,
+            request=request,
+            scope="invite",
+            audit_action="auth.invite_accepted",
+        )
+    except RateLimitExceededError as exc:
+        raise _too_many_requests(exc) from exc
     return Response(status_code=status.HTTP_204_NO_CONTENT)

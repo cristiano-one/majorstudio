@@ -3,7 +3,7 @@
 import secrets
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from redis.asyncio import Redis
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,6 +15,7 @@ from app.api.schemas.users import (
     UserResponse,
     UserUpdateRequest,
 )
+from app.core.audit import client_ip, record_audit
 from app.core.auth.dependencies import (
     Principal,
     get_current_principal,
@@ -24,7 +25,7 @@ from app.core.auth.dependencies import (
 from app.core.auth.one_time_tokens import issue_one_time_token
 from app.core.auth.service import revoke_all_sessions
 from app.core.config import settings
-from app.core.email import send_email
+from app.core.email import dispatch_email
 from app.core.redis import get_redis
 from app.models import Tenant, User, UserRole
 from app.modules.users.service import (
@@ -40,6 +41,23 @@ from app.modules.users.service import (
 router = APIRouter(prefix="/users", tags=["users"])
 
 _require_manager = require_roles(UserRole.OWNER, UserRole.ADMIN)
+
+
+def _user_audit_snapshot(user: User) -> dict[str, object]:
+    """Dados não sensíveis do usuário para o AuditLog (sem PII/senha)."""
+    return {
+        "role": user.role.value,
+        "is_active": user.is_active,
+        "commission_percentage": (
+            str(user.commission_percentage)
+            if user.commission_percentage is not None
+            else None
+        ),
+        "commission_base": user.commission_base.value,
+        "employment_type": user.employment_type.value,
+        "can_manage_ai_inbox": user.can_manage_ai_inbox,
+        "can_earn_product_commission": user.can_earn_product_commission,
+    }
 
 
 @router.get(
@@ -67,11 +85,12 @@ async def list_users(
 )
 async def create_user_endpoint(
     body: UserCreateRequest,
+    request: Request,
     principal: Principal = Depends(_require_manager),
     session: AsyncSession = Depends(get_tenant_session),
 ) -> User:
     try:
-        return await create_user(
+        user = await create_user(
             session,
             actor=principal,
             full_name=body.full_name,
@@ -94,6 +113,17 @@ async def create_user_endpoint(
             status_code=status.HTTP_409_CONFLICT,
             detail="E-mail já cadastrado",
         ) from exc
+    await record_audit(
+        session,
+        tenant_id=principal.tenant_id,
+        actor=principal,
+        action="user.create",
+        resource_type="user",
+        resource_id=user.id,
+        ip_address=client_ip(request),
+        details={"after": _user_audit_snapshot(user)},
+    )
+    return user
 
 
 @router.post(
@@ -104,6 +134,7 @@ async def create_user_endpoint(
 )
 async def invite_user_endpoint(
     body: UserInviteRequest,
+    request: Request,
     principal: Principal = Depends(_require_manager),
     session: AsyncSession = Depends(get_tenant_session),
     redis: Redis = Depends(get_redis),
@@ -148,7 +179,7 @@ async def invite_user_endpoint(
         f"{settings.web_base_url}/aceitar-convite"
         f"?tenant={tenant_slug}&token={token}"
     )
-    send_email(
+    dispatch_email(
         to=user.email,
         subject="Convite para a Major Studio",
         body=(
@@ -156,6 +187,16 @@ async def invite_user_endpoint(
             f"Você foi convidado para a equipe. Defina sua senha em:\n"
             f"{link}\n\nO convite expira em 7 dias."
         ),
+    )
+    await record_audit(
+        session,
+        tenant_id=principal.tenant_id,
+        actor=principal,
+        action="user.invite",
+        resource_type="user",
+        resource_id=user.id,
+        ip_address=client_ip(request),
+        details={"after": _user_audit_snapshot(user)},
     )
     return user
 
@@ -168,6 +209,7 @@ async def invite_user_endpoint(
 async def update_user_endpoint(
     user_id: UUID,
     body: UserUpdateRequest,
+    request: Request,
     principal: Principal = Depends(_require_manager),
     session: AsyncSession = Depends(get_tenant_session),
     redis: Redis = Depends(get_redis),
@@ -180,6 +222,7 @@ async def update_user_endpoint(
         )
 
     changes = body.model_dump(exclude_unset=True)
+    before = _user_audit_snapshot(target)
     try:
         updated = await update_user(
             session,
@@ -192,6 +235,21 @@ async def update_user_endpoint(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Alteração de papel não permitida",
         ) from exc
+
+    await record_audit(
+        session,
+        tenant_id=principal.tenant_id,
+        actor=principal,
+        action="user.update",
+        resource_type="user",
+        resource_id=updated.id,
+        ip_address=client_ip(request),
+        details={
+            "fields": sorted(changes.keys()),
+            "before": before,
+            "after": _user_audit_snapshot(updated),
+        },
+    )
 
     if any(field in changes for field in ("role", "is_active")):
         await revoke_all_sessions(
@@ -210,6 +268,7 @@ async def update_user_endpoint(
 )
 async def delete_user_endpoint(
     user_id: UUID,
+    request: Request,
     principal: Principal = Depends(_require_manager),
     session: AsyncSession = Depends(get_tenant_session),
     redis: Redis = Depends(get_redis),
@@ -221,6 +280,7 @@ async def delete_user_endpoint(
             detail="Usuário não encontrado",
         )
     tenant_id = target.tenant_id
+    before = _user_audit_snapshot(target)
     try:
         await delete_user(session, actor=principal, target=target)
     except CannotDeleteUserError as exc:
@@ -233,6 +293,16 @@ async def delete_user_endpoint(
             status_code=status.HTTP_409_CONFLICT,
             detail="Usuário possui vínculos e não pode ser excluído",
         ) from exc
+    await record_audit(
+        session,
+        tenant_id=tenant_id,
+        actor=principal,
+        action="user.delete",
+        resource_type="user",
+        resource_id=user_id,
+        ip_address=client_ip(request),
+        details={"before": before},
+    )
     await revoke_all_sessions(
         redis,
         tenant_id=tenant_id,

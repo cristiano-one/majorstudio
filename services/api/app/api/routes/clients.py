@@ -405,7 +405,7 @@ async def create_score_event_endpoint(
     client_id: UUID,
     body: ScoreEventCreateRequest,
     request: Request,
-    principal: Principal = Depends(get_current_principal),
+    principal: Principal = Depends(_require_manager),
     session: AsyncSession = Depends(get_tenant_session),
 ) -> ScoreEventResponse:
     client = await _get_client(session, client_id)

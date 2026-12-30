@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+from app.core.audit import record_audit
 from app.core.config import settings
 from app.db.rls import set_tenant_context
 from app.db.session import create_engine, create_session_factory
@@ -80,6 +81,19 @@ async def run_all() -> AutomationRunResult:
                     result = await run_due(
                         session,
                         tenant_id=tenant.id,
+                    )
+                    audit_details: dict[str, object] = dict(result)
+                    audit_details["source"] = "scheduler"
+                    await record_audit(
+                        session,
+                        tenant_id=tenant.id,
+                        actor=None,
+                        actor_role="SYSTEM",
+                        action="system.automation.run",
+                        resource_type="automation_run",
+                        resource_id=None,
+                        ip_address=None,
+                        details=audit_details,
                     )
                     processed += result["processed"]
                     sent += result["sent"]

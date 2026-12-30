@@ -230,6 +230,7 @@ export default function ClinicGuestBookingPage() {
         starts_at: toTenantIso(date, selectedSlot),
         full_name: fullName.trim(),
         phone: phone.trim(),
+        consent: true,
       });
       rememberBookingToken(slug, result.booking_token);
       setAppointment(result);

@@ -22,6 +22,7 @@ from app.core.auth.dependencies import (
     require_roles,
 )
 from app.models import PayrollEntry, PayrollKind, User, UserRole
+from app.modules.finance.service import CashRegisterConflictError
 from app.modules.payroll.service import (
     PartnerNotFoundError,
     PayrollNotFoundError,
@@ -86,6 +87,11 @@ def _map_error(exc: Exception) -> HTTPException:
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Usuário não encontrado",
         )
+    if isinstance(exc, CashRegisterConflictError):
+        return HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        )
     return HTTPException(
         status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
         detail=str(exc),
@@ -102,16 +108,18 @@ async def list_payroll_endpoint(
     to_date: date = Query(...),
     user_id: UUID | None = Query(default=None),
     settlement: Literal["PAYROLL", "PARTNER"] | None = Query(default=None),
+    limit: int = Query(default=200, ge=1, le=200),
     principal: Principal = Depends(_require_owner),
     session: AsyncSession = Depends(get_tenant_session),
 ) -> list[PayrollEntryResponse]:
-    _validate_period(from_date, to_date)
+    _validate_period(from_date, to_date, enforce_max_days=True)
     rows = await list_payroll(
         session,
         from_date=from_date,
         to_date=to_date,
         user_id=user_id,
         settlement=settlement,
+        limit=limit,
     )
     return [_response(entry, name) for entry, name in rows]
 
@@ -136,7 +144,7 @@ async def create_payroll_endpoint(
             body=body,
         )
         user = await session.get(User, entry.user_id)
-    except PayrollValidationError as exc:
+    except (PayrollValidationError, CashRegisterConflictError) as exc:
         raise _map_error(exc) from exc
     await record_audit(
         session,
@@ -274,7 +282,11 @@ async def update_payroll_endpoint(
             body=body,
         )
         user = await session.get(User, entry.user_id)
-    except (PayrollNotFoundError, PayrollValidationError) as exc:
+    except (
+        PayrollNotFoundError,
+        PayrollValidationError,
+        CashRegisterConflictError,
+    ) as exc:
         raise _map_error(exc) from exc
     await record_audit(
         session,
@@ -302,7 +314,11 @@ async def delete_payroll_endpoint(
     try:
         entry = await get_payroll_entry(session, entry_id)
         await delete_payroll_entry(session, entry=entry)
-    except PayrollNotFoundError as exc:
+    except (
+        PayrollNotFoundError,
+        PayrollValidationError,
+        CashRegisterConflictError,
+    ) as exc:
         raise _map_error(exc) from exc
     await record_audit(
         session,

@@ -4,6 +4,7 @@ import asyncio
 import logging
 from dataclasses import dataclass
 
+from app.core.audit import record_audit
 from app.core.config import settings
 from app.db.rls import set_tenant_context
 from app.db.session import create_engine, create_session_factory
@@ -63,6 +64,22 @@ async def run_all() -> BirthdayRunResult:
                     result = await create_birthday_credits(
                         session,
                         tenant_id=tenant.id,
+                    )
+                    await record_audit(
+                        session,
+                        tenant_id=tenant.id,
+                        actor=None,
+                        actor_role="SYSTEM",
+                        action="system.birthday_credits.run",
+                        resource_type="client_credit",
+                        resource_id=None,
+                        ip_address=None,
+                        details={
+                            "source": "scheduler",
+                            "year": result.year,
+                            "created": result.created,
+                            "total_amount": str(result.total_amount),
+                        },
                     )
                     created += result.created
                     logger.info(

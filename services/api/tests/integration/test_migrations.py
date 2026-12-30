@@ -215,7 +215,8 @@ def test_whatsapp_consent_migration_default_false_and_downgrade(
         finally:
             await connection.close()
         assert len(columns) == 4
-        assert old_default is True
+        # 0053 corrige o valor legado sem evidência de consentimento.
+        assert old_default is False
         assert old_opted_out is False
         assert new_default is False
 
@@ -667,5 +668,309 @@ def test_whatsapp_window_migration_backfills_last_inbound(database_urls) -> None
         asyncio.run(seed())
         command.upgrade(config, "head")
         asyncio.run(assert_backfill())
+    finally:
+        asyncio.run(_drop_database(owner_url))
+
+
+def test_whatsapp_opt_in_corrective_migration_resets_only_unverified_legacy(
+    database_urls,
+) -> None:
+    owner_url = database_urls["owner"]
+    asyncio.run(_create_database(owner_url))
+    migration_url = make_url(owner_url).set(database=MIGRATION_DB_NAME)
+    config = Config(str(API_DIR / "alembic.ini"))
+    config.set_main_option("script_location", str(API_DIR / "migrations"))
+    config.set_main_option(
+        "sqlalchemy.url",
+        migration_url.render_as_string(hide_password=False),
+    )
+    tenant_id = uuid4()
+    legacy_id = uuid4()
+    verified_id = uuid4()
+    opted_out_id = uuid4()
+
+    async def seed() -> None:
+        connection = await _connect(owner_url, database=MIGRATION_DB_NAME)
+        try:
+            await connection.execute(
+                "INSERT INTO tenants (id, name, slug) VALUES ($1, $2, $3)",
+                tenant_id,
+                "Tenant Opt-in",
+                f"optin-{tenant_id.hex[:8]}",
+            )
+            await connection.execute(
+                "INSERT INTO clients "
+                "(id, tenant_id, full_name, phone, whatsapp_opt_in) "
+                "VALUES ($1, $2, $3, $4, true)",
+                legacy_id,
+                tenant_id,
+                "Legado Sem Evidência",
+                "11999990001",
+            )
+            await connection.execute(
+                "INSERT INTO clients "
+                "(id, tenant_id, full_name, phone, whatsapp_opt_in, "
+                "whatsapp_opt_in_at, whatsapp_consent_source, "
+                "whatsapp_consent_terms_version) "
+                "VALUES ($1, $2, $3, $4, true, now(), 'PANEL', 'v1')",
+                verified_id,
+                tenant_id,
+                "Opt-in Com Evidência",
+                "11999990002",
+            )
+            await connection.execute(
+                "INSERT INTO clients "
+                "(id, tenant_id, full_name, phone, whatsapp_opt_in) "
+                "VALUES ($1, $2, $3, $4, false)",
+                opted_out_id,
+                tenant_id,
+                "Opt-out",
+                "11999990003",
+            )
+        finally:
+            await connection.close()
+
+    async def assert_corrected() -> None:
+        connection = await _connect(owner_url, database=MIGRATION_DB_NAME)
+        new_id = uuid4()
+        try:
+            values = {
+                str(row["id"]): bool(row["whatsapp_opt_in"])
+                for row in await connection.fetch(
+                    "SELECT id, whatsapp_opt_in FROM clients "
+                    "WHERE id = ANY($1::uuid[])",
+                    [legacy_id, verified_id, opted_out_id],
+                )
+            }
+            await connection.execute(
+                "INSERT INTO clients (id, tenant_id, full_name, phone) "
+                "VALUES ($1, $2, $3, $4)",
+                new_id,
+                tenant_id,
+                "Novo Cliente",
+                f"119{uuid4().int % 10**8:08d}",
+            )
+            new_default = await connection.fetchval(
+                "SELECT whatsapp_opt_in FROM clients WHERE id = $1",
+                new_id,
+            )
+            column_default = await connection.fetchval(
+                "SELECT column_default FROM information_schema.columns "
+                "WHERE table_name = 'clients' "
+                "AND column_name = 'whatsapp_opt_in'"
+            )
+        finally:
+            await connection.close()
+        assert values[str(legacy_id)] is False
+        assert values[str(verified_id)] is True
+        assert values[str(opted_out_id)] is False
+        assert new_default is False
+        assert "false" in str(column_default).lower()
+
+    try:
+        command.upgrade(config, "0052_billing_contract_fields")
+        asyncio.run(seed())
+        command.upgrade(config, "head")
+        asyncio.run(assert_corrected())
+        command.downgrade(config, "0052_billing_contract_fields")
+        command.upgrade(config, "head")
+        asyncio.run(assert_corrected())
+    finally:
+        asyncio.run(_drop_database(owner_url))
+
+
+def test_tenant_scoped_composite_fks_and_waba_function(database_urls) -> None:
+    owner_url = database_urls["owner"]
+    asyncio.run(_create_database(owner_url))
+    migration_url = make_url(owner_url).set(database=MIGRATION_DB_NAME)
+    config = Config(str(API_DIR / "alembic.ini"))
+    config.set_main_option("script_location", str(API_DIR / "migrations"))
+    config.set_main_option(
+        "sqlalchemy.url",
+        migration_url.render_as_string(hide_password=False),
+    )
+    tenant_a = uuid4()
+    tenant_b = uuid4()
+    client_b = uuid4()
+    conversation_a = uuid4()
+
+    async def seed_before_fix() -> None:
+        connection = await _connect(owner_url, database=MIGRATION_DB_NAME)
+        try:
+            for tenant_id, name in (
+                (tenant_a, "Tenant FK A"),
+                (tenant_b, "Tenant FK B"),
+            ):
+                await connection.execute(
+                    "INSERT INTO tenants (id, name, slug) "
+                    "VALUES ($1, $2, $3)",
+                    tenant_id,
+                    name,
+                    f"fk-{tenant_id.hex[:8]}",
+                )
+            await connection.execute(
+                "INSERT INTO clients (id, tenant_id, full_name, phone) "
+                "VALUES ($1, $2, $3, $4)",
+                client_b,
+                tenant_b,
+                "Cliente B",
+                "11999990010",
+            )
+            # Vínculo cross-tenant em coluna nullable: deve ser limpo no upgrade.
+            await connection.execute(
+                "INSERT INTO ai_conversations (id, tenant_id, client_id, phone) "
+                "VALUES ($1, $2, $3, $4)",
+                conversation_a,
+                tenant_a,
+                client_b,
+                "11999990011",
+            )
+        finally:
+            await connection.close()
+
+    async def assert_after_fix() -> None:
+        connection = await _connect(owner_url, database=MIGRATION_DB_NAME)
+        try:
+            indexes = {
+                str(row["indexname"])
+                for row in await connection.fetch(
+                    "SELECT indexname FROM pg_indexes "
+                    "WHERE schemaname = 'public' "
+                    "AND indexname = ANY($1::text[])",
+                    [
+                        "uq_clients_tenant_id_id",
+                        "uq_appointments_tenant_id_id",
+                        "uq_financial_entries_tenant_id_id",
+                        "uq_users_tenant_id_id",
+                    ],
+                )
+            }
+            constraints = {
+                str(row["conname"])
+                for row in await connection.fetch(
+                    "SELECT conname FROM pg_constraint "
+                    "WHERE conrelid = 'public.lgpd_consents'::regclass"
+                )
+            }
+            cleaned = await connection.fetchval(
+                "SELECT client_id FROM ai_conversations WHERE id = $1",
+                conversation_a,
+            )
+            cross_tenant_blocked = False
+            try:
+                await connection.execute(
+                    "INSERT INTO lgpd_consents "
+                    "(tenant_id, client_id, terms_version) "
+                    "VALUES ($1, $2, $3)",
+                    tenant_a,
+                    client_b,
+                    "v1",
+                )
+            except asyncpg.ForeignKeyViolationError:
+                cross_tenant_blocked = True
+            await connection.execute(
+                "INSERT INTO lgpd_consents "
+                "(id, tenant_id, client_id, terms_version) "
+                "VALUES ($1, $2, $3, $4)",
+                uuid4(),
+                tenant_b,
+                client_b,
+                "v1",
+            )
+            delete_client_id = uuid4()
+            conversation_b = uuid4()
+            await connection.execute(
+                "INSERT INTO clients (id, tenant_id, full_name, phone) "
+                "VALUES ($1, $2, $3, $4)",
+                delete_client_id,
+                tenant_b,
+                "Cliente Delete",
+                f"119{uuid4().int % 10**8:08d}",
+            )
+            await connection.execute(
+                "INSERT INTO ai_conversations (id, tenant_id, client_id, phone) "
+                "VALUES ($1, $2, $3, $4)",
+                conversation_b,
+                tenant_b,
+                delete_client_id,
+                f"118{uuid4().int % 10**8:08d}",
+            )
+            # ON DELETE SET NULL deve anular apenas client_id, preservando tenant.
+            await connection.execute(
+                "DELETE FROM clients WHERE id = $1",
+                delete_client_id,
+            )
+            after_delete = await connection.fetchrow(
+                "SELECT tenant_id, client_id FROM ai_conversations WHERE id = $1",
+                conversation_b,
+            )
+            waba_fn = await connection.fetchrow(
+                "SELECT prosecdef FROM pg_proc "
+                "WHERE proname = 'waba_has_other_connected_whatsapp_account'"
+            )
+            public_exec = await connection.fetchval(
+                "SELECT EXISTS ("
+                "  SELECT 1 FROM pg_proc p, "
+                "  aclexplode(COALESCE(p.proacl, "
+                "    acldefault('f', p.proowner))) a "
+                "  WHERE p.proname = "
+                "    'waba_has_other_connected_whatsapp_account' "
+                "  AND a.grantee = 0 AND a.privilege_type = 'EXECUTE'"
+                ")"
+            )
+            app_exec = await connection.fetchval(
+                "SELECT has_function_privilege("
+                "'major_app', "
+                "'public.waba_has_other_connected_whatsapp_account(text, uuid)', "
+                "'EXECUTE')"
+            )
+        finally:
+            await connection.close()
+        assert indexes == {
+            "uq_clients_tenant_id_id",
+            "uq_appointments_tenant_id_id",
+            "uq_financial_entries_tenant_id_id",
+            "uq_users_tenant_id_id",
+        }
+        assert "fk_lgpd_consents_tenant_client_id" in constraints
+        assert "fk_lgpd_consents_client_id_clients" not in constraints
+        assert cleaned is None
+        assert cross_tenant_blocked is True
+        assert after_delete is not None
+        assert after_delete["tenant_id"] == tenant_b
+        assert after_delete["client_id"] is None
+        assert waba_fn is not None and waba_fn["prosecdef"] is True
+        assert public_exec is False
+        assert app_exec is True
+
+    async def assert_after_downgrade() -> None:
+        connection = await _connect(owner_url, database=MIGRATION_DB_NAME)
+        try:
+            constraints = {
+                str(row["conname"])
+                for row in await connection.fetch(
+                    "SELECT conname FROM pg_constraint "
+                    "WHERE conrelid = 'public.lgpd_consents'::regclass"
+                )
+            }
+            unique_index = await connection.fetchval(
+                "SELECT 1 FROM pg_indexes WHERE schemaname = 'public' "
+                "AND indexname = 'uq_clients_tenant_id_id'"
+            )
+        finally:
+            await connection.close()
+        assert "fk_lgpd_consents_client_id_clients" in constraints
+        assert "fk_lgpd_consents_tenant_client_id" not in constraints
+        assert unique_index is None
+
+    try:
+        command.upgrade(config, "0054_whatsapp_shared_waba_lookup")
+        asyncio.run(seed_before_fix())
+        command.upgrade(config, "head")
+        asyncio.run(assert_after_fix())
+        command.downgrade(config, "0054_whatsapp_shared_waba_lookup")
+        asyncio.run(assert_after_downgrade())
+        command.upgrade(config, "head")
+        asyncio.run(assert_after_fix())
     finally:
         asyncio.run(_drop_database(owner_url))

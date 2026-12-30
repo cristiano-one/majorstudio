@@ -16,9 +16,9 @@ from app.api.schemas.system_billing import DashboardStatusFilter
 from app.core.config import settings
 from app.models import TenantPayment
 from app.modules.billing.dashboard import BillingDashboardContext
+from app.modules.finance.csv_safety import sanitize_spreadsheet_text
 
 _CENT = Decimal("0.01")
-_FORMULA_PREFIXES = ("=", "+", "-", "@")
 _CLINIC_HEADERS = [
     "Clínica",
     "Slug",
@@ -56,13 +56,8 @@ _PAYMENT_HEADERS = [
 
 
 def sanitize_formula_text(value: str | None) -> str:
-    """Neutraliza injeção de fórmula em CSV/Excel (inclusive após espaços)."""
-    if value is None:
-        return ""
-    stripped = value.lstrip()
-    if stripped and stripped[0] in _FORMULA_PREFIXES:
-        return f"'{value}"
-    return value
+    """Neutraliza injeção de fórmula e remove controles ilegais de CSV/XLSX."""
+    return sanitize_spreadsheet_text(value)
 
 
 def _money(value: Decimal | None) -> str:
@@ -267,11 +262,10 @@ def build_billing_export_csv(
 
 
 def _write_text(ws: Worksheet, row: int, column: int, value: str | None) -> None:
-    ws.cell(
-        row=row,
-        column=column,
-        value=sanitize_formula_text(value),
-    )
+    text = sanitize_formula_text(value)
+    cell = ws.cell(row=row, column=column, value=text)
+    if text:
+        cell.data_type = "s"
 
 
 def _write_date(ws: Worksheet, row: int, column: int, value: date | None) -> None:
