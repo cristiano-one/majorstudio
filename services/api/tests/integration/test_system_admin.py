@@ -171,3 +171,29 @@ async def test_system_admin_is_disabled_without_password(
         json={"password": "qualquer"},
     )
     assert response.status_code == 503
+
+
+async def test_master_password_rotation_invalidates_console_sessions(
+    auth_client,
+    database_urls,
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(settings, "system_admin_password", "master-test-123")
+    monkeypatch.setattr(
+        settings,
+        "migration_database_url",
+        database_urls["owner"],
+    )
+    token = await _system_token(auth_client)
+
+    monkeypatch.setattr(settings, "system_admin_password", "nova-master-456")
+    old = await auth_client.get(SYSTEM_TENANTS, headers=_system(token))
+    assert old.status_code == 401
+
+    new_token = await _system_token(auth_client, "nova-master-456")
+    listed = await auth_client.get(SYSTEM_TENANTS, headers=_system(new_token))
+    assert listed.status_code == 200
+
+    monkeypatch.setattr(settings, "system_admin_password", "")
+    cleared = await auth_client.get(SYSTEM_TENANTS, headers=_system(new_token))
+    assert cleared.status_code == 401

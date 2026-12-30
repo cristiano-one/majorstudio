@@ -45,6 +45,7 @@ class TokenPayload:
     issued_at: datetime
     issued_at_ms: int
     expires_at: datetime
+    auth_version: int = 0
 
 
 def hash_password(password: str) -> str:
@@ -72,6 +73,7 @@ def _create_token(
     role: UserRole,
     token_type: TokenType,
     expires_delta: timedelta,
+    auth_version: int = 0,
 ) -> tuple[str, str, datetime]:
     now = datetime.now(UTC)
     expires_at = now + expires_delta
@@ -82,6 +84,7 @@ def _create_token(
         "role": role.value,
         "type": token_type.value,
         "jti": jti,
+        "av": auth_version,
         "iat": now,
         "iat_ms": int(now.timestamp() * 1000),
         "exp": expires_at,
@@ -96,6 +99,8 @@ def create_access_token(
     user_id: uuid.UUID,
     tenant_id: uuid.UUID,
     role: UserRole,
+    *,
+    auth_version: int = 0,
 ) -> tuple[str, str, datetime]:
     """Emite um access token de curta duração."""
     return _create_token(
@@ -104,6 +109,7 @@ def create_access_token(
         role=role,
         token_type=TokenType.ACCESS,
         expires_delta=timedelta(minutes=settings.jwt_access_token_expire_minutes),
+        auth_version=auth_version,
     )
 
 
@@ -111,6 +117,8 @@ def create_refresh_token(
     user_id: uuid.UUID,
     tenant_id: uuid.UUID,
     role: UserRole,
+    *,
+    auth_version: int = 0,
 ) -> tuple[str, str, datetime]:
     """Emite um refresh token de longa duração (rotativo no Redis)."""
     return _create_token(
@@ -119,6 +127,7 @@ def create_refresh_token(
         role=role,
         token_type=TokenType.REFRESH,
         expires_delta=timedelta(days=settings.jwt_refresh_token_expire_days),
+        auth_version=auth_version,
     )
 
 
@@ -150,6 +159,14 @@ def decode_token(token: str, *, expected_type: TokenType) -> TokenPayload:
     if payload.get("type") != expected_type.value:
         raise InvalidTokenError
 
+    auth_version = payload.get("av", 0)
+    if (
+        not isinstance(auth_version, int)
+        or isinstance(auth_version, bool)
+        or auth_version < 0
+    ):
+        raise InvalidTokenError
+
     try:
         return TokenPayload(
             user_id=uuid.UUID(payload["sub"]),
@@ -160,6 +177,7 @@ def decode_token(token: str, *, expected_type: TokenType) -> TokenPayload:
             issued_at=datetime.fromtimestamp(int(payload["iat"]), tz=UTC),
             issued_at_ms=int(payload["iat_ms"]),
             expires_at=datetime.fromtimestamp(int(payload["exp"]), tz=UTC),
+            auth_version=auth_version,
         )
     except (KeyError, TypeError, ValueError) as exc:
         raise InvalidTokenError from exc
@@ -185,11 +203,29 @@ def revoked_at_key(tenant_id: uuid.UUID, user_id: uuid.UUID) -> str:
     return tenant_key(tenant_id, "auth", "revoked_at", str(user_id))
 
 
+def auth_version_key(tenant_id: uuid.UUID, user_id: uuid.UUID) -> str:
+    """Chave Redis da versão de credencial/sessão do usuário."""
+    return tenant_key(tenant_id, "auth", "session_version", str(user_id))
+
+
 def password_reset_key(tenant_id: uuid.UUID, token: str) -> str:
     """Chave Redis do token de recuperação de senha."""
     return tenant_key(tenant_id, "auth", "password_reset", token)
 
 
+def password_reset_pointer_key(
+    tenant_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> str:
+    """Chave Redis do token de reset ativo do usuário."""
+    return tenant_key(tenant_id, "auth", "reset_pointer", str(user_id))
+
+
 def invite_key(tenant_id: uuid.UUID, token: str) -> str:
     """Chave Redis do convite de colaborador."""
     return tenant_key(tenant_id, "auth", "invite", token)
+
+
+def invite_pointer_key(tenant_id: uuid.UUID, user_id: uuid.UUID) -> str:
+    """Chave Redis do convite ativo do usuário."""
+    return tenant_key(tenant_id, "auth", "invite_pointer", str(user_id))

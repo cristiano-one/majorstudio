@@ -8,6 +8,7 @@ from app.api.schemas.clients import ClientCreateRequest
 from app.core.auth.dependencies import Principal
 from app.core.crypto import encrypt_text
 from app.core.file_validation import ALLOWED_ATTACHMENT_MIME_TYPES
+from app.core.storage import StoragePort, StorageTokenError
 from app.models import (
     Client,
     ClientScoreEvent,
@@ -16,6 +17,7 @@ from app.models import (
     MedicalRecord,
     MedicalRecordAttachment,
 )
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -32,6 +34,10 @@ class InvalidAttachmentError(Exception):
 
 class ClientInUseError(Exception):
     """Cliente possui agendamentos/registros que impedem a exclusão."""
+
+
+class AttachmentCleanupError(Exception):
+    """Falha ao remover os objetos de anexos do storage."""
 
 
 async def create_client(
@@ -161,9 +167,33 @@ async def delete_client(
     session: AsyncSession,
     *,
     client: Client,
+    storage: StoragePort,
 ) -> None:
-    """Exclui o cliente quando não há agendamentos vinculados."""
+    """Exclui o cliente, seus anexos no storage e os metadados em cascata."""
+    attachment_keys = list(
+        await session.scalars(
+            select(MedicalRecordAttachment.storage_key)
+            .join(
+                MedicalRecord,
+                MedicalRecord.id == MedicalRecordAttachment.record_id,
+            )
+            .where(MedicalRecord.client_id == client.id)
+        )
+    )
     await session.delete(client)
+    try:
+        await session.flush()
+    except IntegrityError as exc:
+        await session.rollback()
+        raise ClientInUseError from exc
+
+    try:
+        for key in attachment_keys:
+            storage.delete(key)
+    except (OSError, StorageTokenError) as exc:
+        await session.rollback()
+        raise AttachmentCleanupError from exc
+
     try:
         await session.commit()
     except IntegrityError as exc:

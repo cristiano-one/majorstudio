@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.auth.security import (
     InvalidTokenError,
     TokenType,
+    auth_version_key,
     decode_token,
     denylist_key,
     revoked_at_key,
@@ -41,6 +42,7 @@ class Principal:
     jti: str
     issued_at: datetime
     expires_at: datetime
+    auth_version: int = 0
 
 
 def _unauthorized() -> HTTPException:
@@ -74,6 +76,7 @@ async def get_current_principal(
     async with redis.pipeline(transaction=False) as pipeline:
         pipeline.exists(denylist_key(payload.tenant_id, payload.jti))
         pipeline.get(revoked_at_key(payload.tenant_id, payload.user_id))
+        pipeline.get(auth_version_key(payload.tenant_id, payload.user_id))
         results = await pipeline.execute()
 
     if results[0]:
@@ -81,6 +84,14 @@ async def get_current_principal(
 
     revoked_at = results[1]
     if revoked_at is not None and payload.issued_at_ms < int(revoked_at):
+        raise _unauthorized()
+
+    raw_version = results[2]
+    try:
+        current_version = int(raw_version) if raw_version is not None else 0
+    except (TypeError, ValueError) as exc:
+        raise _unauthorized() from exc
+    if payload.auth_version != current_version:
         raise _unauthorized()
 
     await set_tenant_context(session, payload.tenant_id)
@@ -102,6 +113,7 @@ async def get_current_principal(
         jti=payload.jti,
         issued_at=payload.issued_at,
         expires_at=payload.expires_at,
+        auth_version=payload.auth_version,
     )
 
 

@@ -10,6 +10,10 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth.dependencies import Principal, get_current_principal
+from app.core.auth.one_time_tokens import (
+    clear_user_credential_tokens,
+    issue_one_time_token,
+)
 from app.core.auth.schemas import (
     ForgotPasswordRequest,
     LoginRequest,
@@ -197,10 +201,13 @@ async def forgot_password(
         )
         if user is not None:
             token = secrets.token_urlsafe(32)
-            await redis.set(
-                password_reset_key(tenant_id, token),
-                str(user.id),
-                ex=30 * 60,
+            await issue_one_time_token(
+                redis,
+                tenant_id=tenant_id,
+                user_id=user.id,
+                token=token,
+                ttl_seconds=30 * 60,
+                kind="reset",
             )
             link = (
                 f"{settings.web_base_url}/redefinir-senha"
@@ -251,7 +258,12 @@ async def _reset_password(
         )
     user.hashed_password = hash_password(body.new_password)
     await session.commit()
-    await redis.delete(key)
+    await clear_user_credential_tokens(
+        redis,
+        tenant_id=tenant_id,
+        user_id=user.id,
+        presented_key=key,
+    )
     await revoke_all_sessions(
         redis,
         tenant_id=tenant_id,

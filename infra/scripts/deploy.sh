@@ -6,7 +6,7 @@
 #   IMAGE_TAG=v1.2.3 SERVICES="api web" ./infra/scripts/deploy.sh
 #
 # Variáveis:
-#   IMAGE_TAG       Tag das imagens (padrão: latest)
+#   IMAGE_TAG       Tag imutável das imagens (ex.: v1.2.3; obrigatória, latest proibido)
 #   SERVICES        Serviços a subir (padrão: "api web")
 #   COMPOSE_FILES   Arquivos compose separados por ':' (padrão: prod)
 #   AUTO_PULL       "1" para git pull antes do deploy (padrão: 1)
@@ -22,7 +22,9 @@ source "$SCRIPT_DIR/common.sh"
 require_env_file
 cd "$MAJOR_ROOT"
 
-IMAGE_TAG="${IMAGE_TAG:-latest}"
+IMAGE_TAG="${IMAGE_TAG:-$(env_get IMAGE_TAG)}"
+[ -n "$IMAGE_TAG" ] || die "IMAGE_TAG obrigatório no ambiente ou no .env (use tag imutável de release, ex.: v1.2.3)."
+[ "$IMAGE_TAG" != "latest" ] || die "IMAGE_TAG=latest não é permitido em produção; use uma tag imutável de release (ex.: v1.2.3) ou sha-<commit>."
 SERVICES="${SERVICES:-api web}"
 AUTO_PULL="${AUTO_PULL:-1}"
 RUN_MIGRATIONS="${RUN_MIGRATIONS:-1}"

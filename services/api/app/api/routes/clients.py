@@ -50,6 +50,7 @@ from app.models import (
 from app.modules.clients.service import (
     WHATSAPP_CONSENT_SOURCE_PANEL,
     WHATSAPP_CONSENT_TERMS_VERSION,
+    AttachmentCleanupError,
     ClientInUseError,
     InvalidAttachmentError,
     add_consent,
@@ -368,14 +369,20 @@ async def delete_client_endpoint(
     request: Request,
     principal: Principal = Depends(_require_manager),
     session: AsyncSession = Depends(get_tenant_session),
+    storage: StoragePort = Depends(get_storage),
 ) -> None:
     client = await _get_client(session, client_id)
     try:
-        await delete_client(session, client=client)
+        await delete_client(session, client=client, storage=storage)
     except ClientInUseError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Cliente possui agendamentos e não pode ser excluído",
+        ) from exc
+    except AttachmentCleanupError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Falha ao excluir anexos do cliente",
         ) from exc
     await record_audit(
         session,
@@ -579,6 +586,10 @@ async def presign_attachment_endpoint(
         attachment.storage_key,
         attachment.content_type,
         ttl,
+        attachment_id=attachment.id,
+        tenant_id=principal.tenant_id,
+        user_id=principal.user_id,
+        auth_version=principal.auth_version,
     )
     await record_audit(
         session,
@@ -626,7 +637,14 @@ async def presign_attachment_url_endpoint(
         )
 
     ttl = settings.storage_presigned_url_ttl_seconds
-    url = storage.presign_download(attachment.storage_key, ttl)
+    url = storage.presign_download(
+        attachment.storage_key,
+        ttl,
+        attachment_id=attachment.id,
+        tenant_id=principal.tenant_id,
+        user_id=principal.user_id,
+        auth_version=principal.auth_version,
+    )
     await record_audit(
         session,
         tenant_id=principal.tenant_id,
