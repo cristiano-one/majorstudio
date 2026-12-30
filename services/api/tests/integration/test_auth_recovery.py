@@ -128,6 +128,17 @@ async def test_invite_creates_user_with_initial_password(
     assert len(keys) == 1
     invite_token = keys[0].rsplit(":", 1)[-1]
 
+    forgot = await auth_client.post(
+        FORGOT,
+        json={"tenant_slug": tenant_users.tenant_slug, "email": email},
+    )
+    assert forgot.status_code == 202
+    reset_keys = await test_redis.keys(
+        f"tenant:{tenant_users.tenant_id}:auth:password_reset:*"
+    )
+    assert len(reset_keys) == 1
+    reset_token = reset_keys[0].rsplit(":", 1)[-1]
+
     accepted = await auth_client.post(
         ACCEPT,
         json={
@@ -137,6 +148,16 @@ async def test_invite_creates_user_with_initial_password(
         },
     )
     assert accepted.status_code == 204, accepted.text
+
+    sibling_reset = await auth_client.post(
+        RESET,
+        json={
+            "tenant_slug": tenant_users.tenant_slug,
+            "token": reset_token,
+            "new_password": "outra-senha-123",
+        },
+    )
+    assert sibling_reset.status_code == 400
 
     login = await _login(
         auth_client,
@@ -162,3 +183,53 @@ async def test_invite_creates_user_with_initial_password(
         },
     )
     assert forbidden.status_code == 403
+
+
+async def test_new_reset_token_invalidates_previous_one(
+    auth_client,
+    tenant_users,
+    test_redis,
+) -> None:
+    owner = tenant_users.users[UserRole.OWNER]
+    first = await auth_client.post(
+        FORGOT,
+        json={"tenant_slug": tenant_users.tenant_slug, "email": owner.email},
+    )
+    assert first.status_code == 202
+    keys_first = await test_redis.keys(
+        f"tenant:{tenant_users.tenant_id}:auth:password_reset:*"
+    )
+    assert len(keys_first) == 1
+    first_token = keys_first[0].rsplit(":", 1)[-1]
+
+    second = await auth_client.post(
+        FORGOT,
+        json={"tenant_slug": tenant_users.tenant_slug, "email": owner.email},
+    )
+    assert second.status_code == 202
+    keys_second = await test_redis.keys(
+        f"tenant:{tenant_users.tenant_id}:auth:password_reset:*"
+    )
+    assert len(keys_second) == 1
+    second_token = keys_second[0].rsplit(":", 1)[-1]
+    assert first_token != second_token
+
+    old = await auth_client.post(
+        RESET,
+        json={
+            "tenant_slug": tenant_users.tenant_slug,
+            "token": first_token,
+            "new_password": "senha-antiga-token",
+        },
+    )
+    assert old.status_code == 400
+
+    current = await auth_client.post(
+        RESET,
+        json={
+            "tenant_slug": tenant_users.tenant_slug,
+            "token": second_token,
+            "new_password": "senha-nova-token",
+        },
+    )
+    assert current.status_code == 204

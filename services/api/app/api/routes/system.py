@@ -1,5 +1,6 @@
 """Console master do provedor: perfis de negócio e billing dos tenants."""
 
+import hashlib
 import hmac
 import secrets
 from decimal import Decimal
@@ -62,12 +63,34 @@ def _attempts_key(ip: str) -> str:
     return f"system:admin:attempts:{ip}"
 
 
+def _session_generation(password: str) -> str:
+    """Impressão vinculada à senha master atual (invalida sessões antigas)."""
+    return hmac.new(
+        password.encode("utf-8"),
+        b"major-system-admin-session-v1",
+        hashlib.sha256,
+    ).hexdigest()
+
+
 async def require_system_admin(
     token: str = Header(default="", alias="X-System-Token"),
     redis: Redis = Depends(get_redis),
 ) -> str:
     """Valida a sessão master emitida pelo console do provedor."""
-    if not token or await redis.get(_session_key(token)) is None:
+    password = settings.system_admin_password
+    if not token or not password:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Sessão do sistema inválida ou expirada",
+        )
+    stored = await redis.get(_session_key(token))
+    if stored is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Sessão do sistema inválida ou expirada",
+        )
+    stored_value = stored.decode("utf-8") if isinstance(stored, bytes) else str(stored)
+    if not hmac.compare_digest(stored_value, _session_generation(password)):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Sessão do sistema inválida ou expirada",
@@ -191,7 +214,11 @@ async def system_login(
         )
     await redis.delete(attempts_key)
     token = secrets.token_urlsafe(40)
-    await redis.set(_session_key(token), "1", ex=SESSION_TTL_SECONDS)
+    await redis.set(
+        _session_key(token),
+        _session_generation(settings.system_admin_password),
+        ex=SESSION_TTL_SECONDS,
+    )
     return SystemLoginResponse(token=token, expires_in=SESSION_TTL_SECONDS)
 
 

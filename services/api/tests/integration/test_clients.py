@@ -277,7 +277,7 @@ async def test_attachment_presign_and_url(
     assert presign.status_code == 201
     data = presign.json()
     assert data["expires_in"] == 60
-    assert "X-Amz-Expires=60" in data["upload_url"]
+    assert data["upload_url"].startswith("/api/v1/storage/upload/")
 
     url = await auth_client.get(
         f"{CLIENTS}/{client['id']}/records/{record['id']}"
@@ -287,11 +287,52 @@ async def test_attachment_presign_and_url(
 
     assert url.status_code == 200
     assert url.json()["expires_in"] == 60
-    assert "X-Amz-Expires=60" in url.json()["url"]
+    assert url.json()["url"].startswith("/api/v1/storage/download/")
 
     actions = await _audit_actions(database_urls, tenant_users.tenant_id)
     assert "attachment.presign_upload" in actions
     assert "attachment.view_url" in actions
+
+
+async def test_attachment_upload_and_download_through_api_with_s3(
+    auth_client,
+    tenant_users,
+) -> None:
+    owner_token = await _login(auth_client, tenant_users.users[UserRole.OWNER])
+    client = await _create_client(auth_client, owner_token, uuid4().hex[:8])
+    record = await _create_record(auth_client, owner_token, client["id"])
+    presign = await auth_client.post(
+        f"{CLIENTS}/{client['id']}/records/{record['id']}/attachments/presign",
+        headers=_auth(owner_token),
+        json={
+            "filename": "s3.jpg",
+            "content_type": "image/jpeg",
+            "size_bytes": 16,
+        },
+    )
+    assert presign.status_code == 201, presign.text
+    data = presign.json()
+    payload = b"\xff\xd8\xff\xe0fake-s3-jpeg"
+    uploaded = await auth_client.put(
+        data["upload_url"],
+        content=payload,
+        headers={"Content-Type": "image/jpeg"},
+    )
+    assert uploaded.status_code == 204, uploaded.text
+
+    url = await auth_client.get(
+        f"{CLIENTS}/{client['id']}/records/{record['id']}"
+        f"/attachments/{data['attachment_id']}/url",
+        headers=_auth(owner_token),
+    )
+    assert url.status_code == 200, url.text
+    downloaded = await auth_client.get(url.json()["url"])
+    assert downloaded.status_code == 200
+    assert downloaded.content == payload
+    assert downloaded.headers["content-type"].startswith(
+        "application/octet-stream"
+    )
+    assert downloaded.headers["content-disposition"].startswith("attachment;")
 
 
 async def test_invalid_attachment_mime_is_rejected(

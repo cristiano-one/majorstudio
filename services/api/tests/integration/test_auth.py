@@ -3,7 +3,15 @@
 import asyncio
 
 import pytest
-from app.core.auth.security import TokenType, decode_token, refresh_reuse_key
+from app.core.auth.security import (
+    TokenType,
+    create_access_token,
+    create_refresh_token,
+    decode_token,
+    refresh_key,
+    refresh_reuse_key,
+)
+from app.core.auth.service import revoke_all_sessions
 from app.core.config import settings
 from app.db.session import create_engine, create_session_factory
 from app.models import Tenant
@@ -277,3 +285,84 @@ async def test_disabled_user_cannot_login(
     response = await auth_client.post(LOGIN, json=_login_payload(auth_user))
 
     assert response.status_code == 401
+
+
+async def test_revocation_version_rejects_inflight_tokens(
+    auth_client,
+    auth_user,
+    test_redis,
+) -> None:
+    await _login(auth_client, auth_user)
+    await revoke_all_sessions(
+        test_redis,
+        tenant_id=auth_user.tenant_id,
+        user_id=auth_user.user_id,
+    )
+
+    forged_access, _, _ = create_access_token(
+        auth_user.user_id,
+        auth_user.tenant_id,
+        auth_user.role,
+        auth_version=0,
+    )
+    denied = await auth_client.get(
+        ME,
+        headers={"Authorization": f"Bearer {forged_access}"},
+    )
+    assert denied.status_code == 401
+
+    forged_refresh, jti, _ = create_refresh_token(
+        auth_user.user_id,
+        auth_user.tenant_id,
+        auth_user.role,
+        auth_version=0,
+    )
+    await test_redis.set(
+        refresh_key(auth_user.tenant_id, jti),
+        str(auth_user.user_id),
+        ex=60,
+    )
+    refused = await auth_client.post(
+        REFRESH,
+        json={"refresh_token": forged_refresh},
+    )
+    assert refused.status_code == 401
+
+    fresh = await _login(auth_client, auth_user)
+    assert (
+        await auth_client.get(
+            ME,
+            headers={"Authorization": f"Bearer {fresh['access_token']}"},
+        )
+    ).status_code == 200
+
+
+async def test_logout_with_stale_refresh_revokes_rotated_session(
+    auth_client,
+    auth_user,
+) -> None:
+    tokens = await _login(auth_client, auth_user)
+    refreshed = await auth_client.post(
+        REFRESH,
+        json={"refresh_token": tokens["refresh_token"]},
+    )
+    assert refreshed.status_code == 200
+    pair = refreshed.json()
+
+    logout = await auth_client.post(
+        LOGOUT,
+        headers={"Authorization": f"Bearer {pair['access_token']}"},
+        json={"refresh_token": tokens["refresh_token"]},
+    )
+    assert logout.status_code == 204
+
+    reuse = await auth_client.post(
+        REFRESH,
+        json={"refresh_token": pair["refresh_token"]},
+    )
+    assert reuse.status_code == 401
+    me = await auth_client.get(
+        ME,
+        headers={"Authorization": f"Bearer {pair['access_token']}"},
+    )
+    assert me.status_code == 401
