@@ -105,6 +105,17 @@ if [ "$NEUTRALIZE" -eq 1 ] && [ -n "$STORAGE_SRC" ]; then
   die "pacote contém storage-snapshot; --neutralize exige pacote gerado com --db-only (o storage não é sanitizado)."
 fi
 
+# Valida o storage ANTES de qualquer operação destrutiva: pacote integral
+# (com storage-snapshot) não pode ser restaurado sem restaurar os anexos.
+STORAGE_PROVIDER="$(env_get STORAGE_PROVIDER)"
+STORAGE_BUCKET="$(env_get STORAGE_BUCKET)"
+if [ -n "$STORAGE_SRC" ]; then
+  if [ "$STORAGE_PROVIDER" != "s3" ] || [ -z "$STORAGE_BUCKET" ]; then
+    die "pacote contém storage-snapshot (anexos), mas o storage não está configurado (STORAGE_PROVIDER=s3 e STORAGE_BUCKET obrigatórios)."
+  fi
+  command -v rclone >/dev/null 2>&1 || die "rclone não instalado (necessário para restaurar o storage)."
+fi
+
 if [ "$ASSUME_YES" -ne 1 ]; then
   printf 'Isso substituirá os dados atuais da base%s. Digite "RESTAURAR" para continuar: ' \
     "$( [ -n "$STORAGE_SRC" ] && echo ' e do storage' )" >&2
@@ -146,15 +157,8 @@ reapply_restore_privileges
 
 log "== 5/7 Restaurando storage (se houver no pacote) =="
 if [ -n "$STORAGE_SRC" ]; then
-  STORAGE_PROVIDER="$(env_get STORAGE_PROVIDER)"
-  STORAGE_BUCKET="$(env_get STORAGE_BUCKET)"
-  if [ "$STORAGE_PROVIDER" = "s3" ] && [ -n "$STORAGE_BUCKET" ]; then
-    command -v rclone >/dev/null 2>&1 || die "rclone não instalado (necessário para restaurar o storage)."
-    rclone_src_env
-    rclone sync "$STORAGE_SRC/" "src:${STORAGE_BUCKET}" --transfers 8 --checkers 16
-  else
-    log "AVISO: pacote tem storage-snapshot, mas o bucket não está configurado — storage não restaurado."
-  fi
+  rclone_src_env
+  rclone sync "$STORAGE_SRC/" "src:${STORAGE_BUCKET}" --transfers 8 --checkers 16
 else
   log "   pacote sem storage-snapshot (backup --db-only) — storage não alterado."
 fi

@@ -510,11 +510,11 @@ documentada em [`docs/plan/backup.md`](../docs/plan/backup.md). Resumo:
 
 | Script | Ação |
 | :--- | :--- |
-| `infra/scripts/backup.sh` | Backup completo: dump + storage + restic offsite + retenção + check |
-| `infra/scripts/backup-postgres.sh` | Dump **só da base** (uso manual) |
-| `infra/scripts/backup-package.sh` | Gera pacote `.tar` portátil (base + storage) no servidor |
-| `infra/scripts/backup-to-local.sh` | Baixa o pacote para a máquina local via SSH (com SHA-256 + sidecar `.sha256` 600) |
-| `infra/scripts/restore-package.sh` | Valida SHA-256/membros do `.tar` e restaura (`--neutralize` só com pacote `--db-only`; reaplica ACLs) |
+| `infra/scripts/backup.sh` | Backup integral (`--full`, padrão): dump + storage/anexos + restic offsite + retenção + check; `--db-only` só base |
+| `infra/scripts/backup-postgres.sh` | Dump **só da base** (uso manual; não inclui anexos) |
+| `infra/scripts/backup-package.sh` | Gera pacote `.tar` integral portátil (`--full`, padrão: base + `storage-snapshot`/anexos) ou `--db-only` (só base) no servidor |
+| `infra/scripts/backup-to-local.sh` | Baixa o pacote (`--full` padrão ou `--db-only`) para a máquina local via SSH (com SHA-256 + sidecar `.sha256` 600) |
+| `infra/scripts/restore-package.sh` | Valida SHA-256/membros do `.tar` e restaura (integral restaura anexos; falha antes de dropar se storage não configurado; `--neutralize` só com pacote `--db-only`; reaplica ACLs) |
 | `infra/scripts/restore-from-local.sh` | Confere SHA-256 local, envia com staging 700/arquivo 600 e restaura no nó via SSH |
 | `infra/scripts/sanitize-db.py` | Anonimiza/apaga PII (inclui `fiscal_invoices.payload` e textos livres) com verificação transacional |
 | `infra/scripts/restore.sh` | Restore guiado (base + storage) a partir do restic |
@@ -539,10 +539,14 @@ source /root/.restic-env && restic init   # uma única vez
 ### Backup manual
 
 ```bash
-sudo -i ./infra/scripts/backup.sh
-sudo -i ./infra/scripts/test-restore.sh   # valida restore do dump + conteúdo do snapshot
+sudo -i ./infra/scripts/backup.sh             # --full: base + anexos
+sudo -i ./infra/scripts/backup.sh --full      # explícito
+sudo -i ./infra/scripts/backup.sh --db-only   # só base (sem anexos)
+sudo -i ./infra/scripts/test-restore.sh       # valida restore do dump + anexos do snapshot
 ```
 
+- **Dump do PostgreSQL não contém anexos**: os anexos dos prontuários só entram no `backup.sh --full` (ou no pacote `.tar` `backup-package.sh --full`, equivalente ao zip integral) via `storage-snapshot/`. O `backup.sh --full` falha se o storage não estiver configurado.
+- Para pacote integral sob demanda: `backup-package.sh --full` (padrão) / `backup-to-local.sh prod-1 --full`; só base: `--db-only`. `restore-package.sh` restaura anexos quando `storage-snapshot` está no pacote e falha antes de dropar a base se o storage não estiver configurado. `restore.sh` exige `--allow-db-only` para restaurar snapshot só de base.
 - Dump validado (`pg_restore --list`) em `backups/postgres/major-<ts>.dump`.
 - Snapshot do bucket de storage (prontuários/anexos) via `rclone sync` (falha se o storage não estiver configurado; `SKIP_STORAGE_BACKUP=1` só em dev).
 - Snapshot restic (criptografado) de dump + storage + `.env` + **`infra/` completo** (compose, Traefik, SeaweedFS, scripts, init SQL) + `Makefile`.

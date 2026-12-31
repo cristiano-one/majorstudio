@@ -37,14 +37,14 @@ do dump/storage e do cenário — ver §6).
 
 | Arquivo | Papel |
 | :--- | :--- |
-| `infra/scripts/backup.sh` | Orquestra: dump + storage + restic + retenção + check + alerta |
+| `infra/scripts/backup.sh` | Orquestra: `--full` (padrão: dump + storage/anexos + restic + retenção + check + alerta) ou `--db-only` (só a base, sem anexos, em tag `<host>-db-only`) |
 | `infra/scripts/backup-postgres.sh` | Primitive de dump **só da base** (mantido para uso manual) |
-| `infra/scripts/backup-package.sh` | Gera pacote `.tar` portátil (base + storage + manifest) + sidecar `.tar.sha256` (modo 600) no servidor |
-| `infra/scripts/backup-to-local.sh` | Baixa o pacote para a máquina local via SSH com SHA-256 e grava sidecar local `.tar.sha256` |
-| `infra/scripts/restore-package.sh` | Valida SHA-256/membros do `.tar` e restaura no servidor (opcional `--neutralize`, exige pacote `--db-only`) |
+| `infra/scripts/backup-package.sh` | Gera pacote `.tar` integral portátil (`--full`, padrão: base + `storage-snapshot` de anexos + manifest) ou `--db-only` (só base) + sidecar `.tar.sha256` (modo 600) no servidor |
+| `infra/scripts/backup-to-local.sh` | Baixa o pacote para a máquina local via SSH com SHA-256 e grava sidecar local `.tar.sha256` (`--full` padrão ou `--db-only`) |
+| `infra/scripts/restore-package.sh` | Valida SHA-256/membros do `.tar` e restaura no servidor (pacote integral restaura anexos; `--neutralize` exige pacote `--db-only`) |
 | `infra/scripts/restore-from-local.sh` | Confere SHA-256 local, envia o pacote (staging 700/arquivo 600) e restaura no nó via SSH |
 | `infra/scripts/sanitize-db.py` | Anonimiza/apaga PII para homologação (nome, contato, notas, chat, auditoria, `fiscal_invoices.payload` e textos livres) com verificação em transação |
-| `infra/scripts/restore.sh` | Restore guiado **in-place** a partir do restic |
+| `infra/scripts/restore.sh` | Restore guiado **in-place** a partir do restic (snapshot integral restaura base + anexos; `--allow-db-only` para snapshot só de base) |
 | `infra/scripts/test-restore.sh` | Teste mensal: restaura o dump num PG efêmero e valida |
 | `infra/scripts/restic-env.example` | Template de `/root/.restic-env` (NUNCA comitar com valores reais) |
 | `infra/scripts/common.sh` | Helpers compartilhados (`compose`, `env_get`, `rclone_src_env`, `log`, `die`) |
@@ -119,11 +119,24 @@ sudo -i /opt/major-studio/infra/scripts/test-restore.sh
 
 ### Backup manual
 
+O `backup.sh` tem dois modos explícitos:
+
 ```bash
+# Integral (padrão): base + anexos dos prontuários + .env + infra
 sudo -i /opt/major-studio/infra/scripts/backup.sh
+sudo -i /opt/major-studio/infra/scripts/backup.sh --full
+
+# Só a base (NÃO inclui anexos/storage)
+sudo -i /opt/major-studio/infra/scripts/backup.sh --db-only
 ```
 
-O que faz, em ordem:
+> O **dump do PostgreSQL sozinho não contém anexos**. Os anexos dos prontuários
+> ficam no storage S3/SeaweedFS e só entram no backup `--full` (via
+> `rclone sync` para `storage-snapshot/`) ou no pacote `.tar` `--full` do
+> `backup-package.sh`. O modo `--db-only` gera um snapshot separado com tag
+> `<host>-db-only` e não substitui a retenção dos snapshots integrais.
+
+No modo `--full`, o que faz em ordem:
 
 1. `backup-postgres.sh` → `backups/postgres/major-<ts>.dump` (validado, retenção local 7d).
 2. `rclone sync` do bucket de storage (SeaweedFS/S3) → `backups/storage-snapshot/` (incremental; falha se o storage não estiver configurado, salvo `SKIP_STORAGE_BACKUP=1` em dev).
@@ -136,14 +149,20 @@ O que faz, em ordem:
 Roda no **seu computador**, não no servidor:
 
 ```bash
-./infra/scripts/backup-to-local.sh prod-1                # base + storage
-./infra/scripts/backup-to-local.sh prod-1 --db-only      # só a base
+./infra/scripts/backup-to-local.sh prod-1                # --full: base + anexos
+./infra/scripts/backup-to-local.sh prod-1 --full         # base + anexos (explícito)
+./infra/scripts/backup-to-local.sh prod-1 --db-only      # só a base (sem anexos)
 ./infra/scripts/backup-to-local.sh prod-1 --no-verify    # pula a conferência
 ```
 
-- Gera o pacote no nó via `backup-package.sh` (`.tar` com `major-<ts>.dump`,
-  `storage-snapshot/` e `MANIFEST.txt`), com `umask 077`, tar criado já em
-  `0600` e sidecar `major-<ts>.tar.sha256` (`chmod 600`).
+- Gera o pacote no nó via `backup-package.sh` (`.tar` integral com
+  `major-<ts>.dump`, `storage-snapshot/` e `MANIFEST.txt`), com `umask 077`,
+  tar criado já em `0600` e sidecar `major-<ts>.tar.sha256` (`chmod 600`).
+- O `.tar` é o equivalente ao zip integral: `--full` exige storage configurado
+  e inclui os anexos; se `STORAGE_PROVIDER`/`STORAGE_BUCKET` não estiverem
+  configurados, falha em vez de gerar pacote incompleto. Use `--db-only` só
+  quando quiser deliberadamente um pacote sem anexos.
+- `MANIFEST.txt` registra `backup_type=full|db_only` e `storage_included=0|1`.
 - Baixa por `rsync --partial --inplace` (retoma após queda) e confere tamanho +
   SHA-256 contra o que o nó reportou; grava sidecar local `.sha256` (`0600`).
 - `restore-from-local.sh` exige esse sidecar (ou `--sha256=<hex>`), confere o
@@ -197,6 +216,12 @@ sudo -i /opt/major-studio/infra/scripts/restore.sh <snapshot> # snapshot especí
 O script lista os snapshots, pede confirmação (`RESTAURAR`), faz **dump de
 segurança** do estado atual, para os serviços de aplicação, recria a base,
 restaura o storage e sobe tudo de volta.
+
+- Snapshot integral restaura base + anexos; se o snapshot tiver
+  `storage-snapshot` e o storage não estiver configurado, o script **falha
+  antes de dropar a base**.
+- Snapshot gerado com `--db-only` (sem `storage-snapshot`) só é restaurado com
+  `--allow-db-only --yes`, e os anexos atuais do bucket são preservados.
 
 Após o `pg_restore`, `restore.sh`, `restore-package.sh` e `restore-postgres.sh`
 reaplicam explicitamente os grants/revokes (role `major_app` `NOBYPASSRLS`,
@@ -265,10 +290,15 @@ restore do snapshot, DNS e rollback, está em
 - **Consistência do storage vs. base**: a base e o bucket são copiados em
   momentos diferentes (janela de segundos). Anexo criado entre o dump e o
   `rclone sync` pode ficar órfão no snapshot do storage (janela pequena, aceita).
-- **Storage `s3`/SeaweedFS**: `backup.sh` falha explicitamente se o storage não
-  estiver configurado (`STORAGE_PROVIDER=s3` e `STORAGE_BUCKET`); em dev pode
-  usar `SKIP_STORAGE_BACKUP=1`. O pacote portátil `backup-package.sh` continua
-  sem `.env` (use restic para DR completo com segredos).
+- **Storage `s3`/SeaweedFS**: `backup.sh --full` e `backup-package.sh --full`
+  falham explicitamente se o storage não estiver configurado
+  (`STORAGE_PROVIDER=s3` e `STORAGE_BUCKET`); use `--db-only` para backup só da
+  base. Em dev, `SKIP_STORAGE_BACKUP=1` continua permitido no `backup.sh`. O
+  pacote portátil não inclui `.env` (use restic para DR completo com segredos).
+- **Restore fail-closed**: `restore.sh` e `restore-package.sh` validam a
+  configuração do storage antes de operação destrutiva; pacote/snapshot com
+  anexos não é restaurado sem storage configurado. Restore de snapshot
+  `--db-only` no `restore.sh` exige `--allow-db-only`.
 - `restore.sh`/`restore-package.sh` exigem e validam o `MANIFEST.txt`
   (dump declarado no diretório do manifesto, sem symlink/path traversal,
   tamanho e SHA-256 exatos) e o SHA-256 do próprio pacote `.tar` antes de
@@ -278,6 +308,8 @@ restore do snapshot, DNS e rollback, está em
   storage; por isso `--neutralize` só aceita pacote `--db-only`. O bucket do
   ambiente de homologação deve ser separado e vazio antes do restore.
 - **Backup de anexos:** o `test-restore.sh` valida a presença do snapshot de
-  storage e o dump; faça também um teste manual de abrir um anexo após restore.
+  storage, conta os arquivos em `storage-snapshot` e falha se a base tiver
+  anexos (`medical_record_attachments`) sem arquivos no snapshot; faça também
+  um teste manual de abrir um anexo após restore.
 - **Versões de `restic`/`rclone`**: o bootstrap instala `restic` via release
   oficial fixada; `rclone` vem do apt. Registre/atualize conforme necessário.

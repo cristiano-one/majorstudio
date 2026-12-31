@@ -10,6 +10,8 @@
 #   sudo -i ./infra/scripts/restore.sh latest --yes  # sem confirmação
 #   sudo RESTORE_TAG=host-antigo ./infra/scripts/restore.sh latest --yes
 #     (use RESTORE_TAG ao restaurar em um servidor novo com outro hostname)
+#   sudo -i ./infra/scripts/restore.sh <snapshot-db-only> --yes --allow-db-only
+#     (restaura só a base; exige flag explícita e preserva o storage atual)
 #
 # Antes de dropar a base, faz um dump de segurança do estado atual em
 # backups/pre-restore/. Pode ser dispensado com --no-safety-dump.
@@ -25,12 +27,15 @@ RESTIC_ENV_FILE="${RESTIC_ENV_FILE:-/root/.restic-env}"
 SNAPSHOT="latest"
 ASSUME_YES=0
 SAFETY_DUMP=1
+ALLOW_DB_ONLY=0
 
 for a in "$@"; do
   case "$a" in
     --yes|-y) ASSUME_YES=1 ;;
     --no-safety-dump) SAFETY_DUMP=0 ;;
-    -*) die "opção desconhecida: $a (use --help ou veja o cabeçalho do script)" ;;
+    --allow-db-only) ALLOW_DB_ONLY=1 ;;
+    -h|--help) sed -n '1,30p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    -*) die "opção desconhecida: $a (use --yes, --no-safety-dump, --allow-db-only ou veja o cabeçalho do script)" ;;
     *) SNAPSHOT="$a" ;;
   esac
 done
@@ -102,6 +107,24 @@ MANIFEST_FILE="$(find "$RESTORE_DIR" -type f -path '*/backups/postgres/MANIFEST.
 DUMP_FILE="$(resolve_manifest_dump "$MANIFEST_FILE")"
 STORAGE_SRC="$(find "$RESTORE_DIR" -type d -name 'storage-snapshot' 2>/dev/null | head -n1)"
 
+# Valida o storage ANTES de qualquer operação destrutiva: um snapshot integral
+# não pode ser restaurado sem restaurar anexos; um snapshot --db-only exige
+# confirmação explícita (--allow-db-only).
+STORAGE_PROVIDER="$(env_get STORAGE_PROVIDER)"
+STORAGE_BUCKET="$(env_get STORAGE_BUCKET)"
+STORAGE_CONFIGURED=0
+if [ "$STORAGE_PROVIDER" = "s3" ] && [ -n "$STORAGE_BUCKET" ]; then
+  STORAGE_CONFIGURED=1
+fi
+if [ -n "$STORAGE_SRC" ]; then
+  if [ "$STORAGE_CONFIGURED" -ne 1 ]; then
+    die "snapshot contém storage-snapshot (anexos), mas o storage não está configurado (STORAGE_PROVIDER=s3 e STORAGE_BUCKET obrigatórios)."
+  fi
+  command -v rclone >/dev/null 2>&1 || die "rclone não instalado (necessário para restaurar o storage)."
+elif [ "$STORAGE_CONFIGURED" -eq 1 ] && [ "$ALLOW_DB_ONLY" -ne 1 ]; then
+  die "snapshot não contém storage-snapshot (backup --db-only); use --allow-db-only para restaurar somente a base e preservar os anexos atuais."
+fi
+
 log "== 2/6 Dump de segurança do estado atual =="
 if [ "$SAFETY_DUMP" -eq 1 ]; then
   SAFETY_DIR="$BACKUP_DIR/pre-restore"
@@ -136,12 +159,13 @@ compose exec -T postgres pg_restore \
 reapply_restore_privileges
 
 log "== 5/6 Restaurando storage =="
-STORAGE_PROVIDER="$(env_get STORAGE_PROVIDER)"
-STORAGE_BUCKET="$(env_get STORAGE_BUCKET)"
-if [ -n "$STORAGE_SRC" ] && [ "$STORAGE_PROVIDER" = "s3" ] && [ -n "$STORAGE_BUCKET" ]; then
-  command -v rclone >/dev/null 2>&1 || die "rclone não instalado (necessário para restaurar o storage)."
+if [ -n "$STORAGE_SRC" ] && [ "$STORAGE_CONFIGURED" -eq 1 ]; then
   rclone_src_env
   rclone sync "$STORAGE_SRC/" "src:${STORAGE_BUCKET}" --transfers 8 --checkers 16
+elif [ -n "$STORAGE_SRC" ]; then
+  die "storage não configurado — não é possível restaurar os anexos do snapshot."
+elif [ "$STORAGE_CONFIGURED" -eq 1 ]; then
+  log "AVISO: snapshot --db-only — base restaurada e anexos atuais preservados (--allow-db-only)."
 else
   log "AVISO: storage não restaurado (sem snapshot no repositório ou bucket não configurado)."
 fi

@@ -9,6 +9,7 @@
 #   host-ssh   origem: alias do ~/.ssh/config ou usuario@ip
 #
 # Opções:
+#   --full           pacote integral: base + anexos (padrão)
 #   --db-only        só a base (pg_dump), sem o storage/anexos
 #   --dir=CAMINHO    diretório de destino local (default: $MAJOR_BACKUPS_DIR)
 #   --out=ARQUIVO    caminho/nome exato do arquivo de saída
@@ -32,6 +33,8 @@ OUT_FILE=""
 VERIFY=1
 FORCE=0
 DB_ONLY=0
+FULL_SEEN=0
+DB_ONLY_SEEN=0
 KEEP_REMOTE=0
 ARGS=()
 
@@ -40,7 +43,8 @@ for a in "$@"; do
     --dir=*)         OUT_DIR="${a#*=}" ;;
     --out=*)         OUT_FILE="${a#*=}" ;;
     --remote-base=*) REMOTE_BASE="${a#*=}" ;;
-    --db-only)       DB_ONLY=1 ;;
+    --full)          FULL_SEEN=1; DB_ONLY=0 ;;
+    --db-only)       DB_ONLY=1; DB_ONLY_SEEN=1 ;;
     --no-verify)     VERIFY=0 ;;
     --force)         FORCE=1 ;;
     --keep-remote)   KEEP_REMOTE=1 ;;
@@ -48,6 +52,10 @@ for a in "$@"; do
     *)  ARGS+=("$a") ;;
   esac
 done
+if (( FULL_SEEN && DB_ONLY_SEEN )); then
+  echo "ERRO: escolha apenas uma opção: --full ou --db-only." >&2
+  exit 1
+fi
 
 if [[ ${#ARGS[@]} -ne 1 ]]; then
   grep '^# ' "$0" | head -22

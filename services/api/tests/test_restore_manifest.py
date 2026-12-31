@@ -412,3 +412,92 @@ def test_backup_and_restore_scripts_harden_permissions_and_acl() -> None:
     assert "validate_backup_tar" in common
     assert "verify_package_checksum" in common
     assert "verify_dump_checksum" in common
+
+
+def test_backup_scripts_expose_full_and_db_only_options() -> None:
+    backup = (REPO_ROOT / "infra" / "scripts" / "backup.sh").read_text(encoding="utf-8")
+    restore = (REPO_ROOT / "infra" / "scripts" / "restore.sh").read_text(encoding="utf-8")
+    test_restore = (REPO_ROOT / "infra" / "scripts" / "test-restore.sh").read_text(
+        encoding="utf-8"
+    )
+    assert "--full" in backup and "--db-only" in backup
+    assert "-db-only" in backup  # tag separada para não deslocar snapshots integrais
+    assert "--allow-db-only" in restore
+    assert "medical_record_attachments" in test_restore
+    assert "storage-snapshot" in test_restore
+
+
+def test_backup_to_local_rejects_conflicting_modes() -> None:
+    result = subprocess.run(
+        ["bash", str(BACKUP_TO_LOCAL), "prod-1", "--full", "--db-only"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode != 0
+    assert "apenas uma opção" in result.stderr
+
+
+def test_backup_package_rejects_conflicting_modes(tmp_path: Path) -> None:
+    missing_env = tmp_path / "missing.env"
+    result = subprocess.run(
+        ["bash", str(BACKUP_PACKAGE), "--full", "--db-only"],
+        env={**os.environ, "MAJOR_ENV_FILE": str(missing_env)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode != 0
+    assert "apenas uma opção" in result.stderr
+
+
+def test_backup_package_full_requires_storage_before_dump(tmp_path: Path) -> None:
+    env_file = tmp_path / "infra.env"
+    env_file.write_text(
+        "POSTGRES_DB=major\nPOSTGRES_USER=major\nSTORAGE_PROVIDER=local\n",
+        encoding="utf-8",
+    )
+    env_file.chmod(0o600)
+    out_dir = tmp_path / "local"
+    result = subprocess.run(
+        ["bash", str(BACKUP_PACKAGE), "--full"],
+        env={
+            **os.environ,
+            "MAJOR_ENV_FILE": str(env_file),
+            "BACKUP_LOCAL_DIR": str(out_dir),
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode != 0
+    assert "modo --full exige" in result.stderr
+    assert "== pg_dump ==" not in result.stderr
+
+
+def test_restore_package_full_requires_storage_before_destructive_steps(
+    tmp_path: Path,
+) -> None:
+    tar_path, digest = _make_package(tmp_path, include_storage=True)
+    env_file = _write_env(tmp_path)
+    result = subprocess.run(
+        [
+            "bash",
+            str(RESTORE_PACKAGE),
+            str(tar_path),
+            "--yes",
+            f"--sha256={digest}",
+        ],
+        env={
+            **os.environ,
+            "MAJOR_ENV_FILE": str(env_file),
+            "BACKUP_DIR": str(tmp_path / "backups"),
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode != 0
+    assert "storage não está configurado" in result.stderr
+    assert "Parando serviços" not in result.stderr
+    assert "Dump de segurança" not in result.stderr

@@ -70,10 +70,13 @@ printf '%s\n' "$SNAPSHOT_LIST" | grep -qE '/infra(/|$)' \
   || fail "diretório infra/ não encontrado no snapshot (backup incompleto)."
 STORAGE_PROVIDER="$(env_get STORAGE_PROVIDER)"
 STORAGE_BUCKET="$(env_get STORAGE_BUCKET)"
+STORAGE_CONFIGURED=0
 if [ "$STORAGE_PROVIDER" = "s3" ] && [ -n "$STORAGE_BUCKET" ]; then
+  STORAGE_CONFIGURED=1
   printf '%s\n' "$SNAPSHOT_LIST" | grep -qE '/backups/storage-snapshot/?$' \
-    || fail "snapshot de storage não encontrado (backup incompleto)."
+    || fail "snapshot de storage não encontrado (snapshot --db-only ou backup incompleto)."
 fi
+STORAGE_FILES="$(printf '%s\n' "$SNAPSHOT_LIST" | grep -cE '/backups/storage-snapshot/.+' || true)"
 
 log "== 2/5 Baixando $DUMP_PATH =="
 restic dump latest --tag "$RESTORE_TAG" "$DUMP_PATH" > "$WORK_DIR/major.dump" \
@@ -96,9 +99,13 @@ log "== 4/5 Validando contagens =="
 TENANTS="$(docker exec "$CONTAINER" psql -U postgres -d major -tAc "SELECT count(*) FROM tenants;" | tr -dc '0-9')"
 USERS="$(docker exec "$CONTAINER" psql -U postgres -d major -tAc "SELECT count(*) FROM users;" | tr -dc '0-9')"
 CLIENTS="$(docker exec "$CONTAINER" psql -U postgres -d major -tAc "SELECT count(*) FROM clients;" | tr -dc '0-9')"
+ATTACHMENTS="$(docker exec "$CONTAINER" psql -U postgres -d major -tAc "SELECT count(*) FROM medical_record_attachments;" | tr -dc '0-9')"
 
 [ "${TENANTS:-0}" -gt 0 ] || fail "tenants vazio ($TENANTS)"
 [ "${USERS:-0}" -gt 0 ] || fail "users vazio ($USERS)"
+if [ "$STORAGE_CONFIGURED" -eq 1 ] && [ "${ATTACHMENTS:-0}" -gt 0 ] && [ "${STORAGE_FILES:-0}" -eq 0 ]; then
+  fail "base tem $ATTACHMENTS anexo(s), mas o storage-snapshot do snapshot não contém arquivos (anexos ausentes)."
+fi
 
 log "== 5/5 Verificação concluída =="
-notify "✅ Teste de restore OK ($HOSTNAME_TAG/$RESTORE_TAG): $TENANTS tenants, $USERS users, ${CLIENTS:-0} clients."
+notify "✅ Teste de restore OK ($HOSTNAME_TAG/$RESTORE_TAG): $TENANTS tenants, $USERS users, ${CLIENTS:-0} clients, ${ATTACHMENTS:-0} anexos (${STORAGE_FILES:-0} arquivo(s) no snapshot)."

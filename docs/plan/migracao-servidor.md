@@ -47,9 +47,13 @@ Resumo do que levar:
 No servidor antigo:
 
 ```bash
-sudo -i /opt/major-studio/infra/scripts/backup.sh
+sudo -i /opt/major-studio/infra/scripts/backup.sh --full   # base + anexos
 sudo -i /opt/major-studio/infra/scripts/test-restore.sh
 ```
+
+> Use `--full` (padrão) para migração: o dump sozinho não contém os anexos dos
+> prontuários; eles vêm do `storage-snapshot/` (S3/SeaweedFS). O modo
+> `--db-only` gera snapshot separado sem anexos.
 
 - Confirme que o snapshot aparece no repositório externo e guarde o ID/tag:
   ```bash
