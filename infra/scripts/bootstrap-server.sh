@@ -374,7 +374,7 @@ AI_API_KEY=
 WHISPER_PROVIDER=groq
 WHISPER_API_KEY=
 
-# OBRIGATÓRIO: defina o provedor real de pagamentos. `mock` é proibido em produção.
+# OBRIGATÓRIO: defina o provedor real de pagamentos. "mock" é proibido em produção.
 PAYMENT_PROVIDER=
 PAYMENT_API_KEY=
 PAYMENT_WEBHOOK_SECRET=$WEBHOOK_SECRET
@@ -473,7 +473,7 @@ cat <<EOF
       tenant.unblock, tenant.cancel, tenant.reactivate.
       Em ambientes existentes sem SYSTEM_STEP_UP_SECRET, adicione a variável
       com 64 chars alfanuméricos fortes ao .env e recrie a API; aplique a
-      migration 0057 pelo serviço one-off `migrate` (funções SECURITY DEFINER
+      migration 0057 pelo serviço one-off migrate (funções SECURITY DEFINER
       com owner major_system NOLOGIN/BYPASSRLS).
 
  3. GHCR (se os pacotes forem privados):

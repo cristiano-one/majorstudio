@@ -229,6 +229,26 @@ def test_deploy_rejects_missing_or_latest_image_tag(tmp_path: Path) -> None:
     assert "latest" in latest.stderr
 
 
+def test_bootstrap_unquoted_heredocs_do_not_contain_backticks() -> None:
+    """Backticks em heredoc sem aspas viram command substitution no bash."""
+    in_unquoted_heredoc = False
+    for lineno, line in enumerate(
+        BOOTSTRAP.read_text(encoding="utf-8").splitlines(), start=1
+    ):
+        if not in_unquoted_heredoc:
+            if line.rstrip().endswith("<<EOF"):
+                in_unquoted_heredoc = True
+            continue
+        if line == "EOF":
+            in_unquoted_heredoc = False
+            continue
+        assert "`" not in line, (
+            f"backtick em heredoc não citado em bootstrap-server.sh:{lineno} "
+            "será executado como comando"
+        )
+    assert not in_unquoted_heredoc
+
+
 def test_zero_leak_security_gate_fails_when_no_tests_collected() -> None:
     text = PIPELINE.read_text(encoding="utf-8")
     assert "|| [ $? -eq 5 ]" not in text
