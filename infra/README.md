@@ -607,6 +607,7 @@ docker compose --env-file .env -f infra/compose/docker-compose.prod.yml config -
 | Sintoma | Verificação |
 | :--- | :--- |
 | Certificado não emitido | DNS aponta para o servidor? Portas 80/443 abertas? Logs do Traefik. |
+| Traefik não descobre containers / `client version 1.24 is too old. Minimum supported API version is 1.40` | Docker Engine 29+ exige API >= 1.40; Traefik precisa ser >= v3.6.1 (o compose já fixa v3.8.0). Recrie o serviço: `docker compose ... up -d --force-recreate traefik`. |
 | `502 Bad Gateway` | Container `api`/`web` saudável? Rota/label correta? |
 | `permission denied` no Docker | Usuário precisa reconectar após entrar no grupo `docker`. |
 | Wildcard TLS falhando | Overlay aplicado? `CF_DNS_API_TOKEN` válido? |

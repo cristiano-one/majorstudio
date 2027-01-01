@@ -197,6 +197,17 @@ def test_production_images_require_immutable_tag_and_digests() -> None:
             assert "@sha256:" in image, (dockerfile, image)
 
 
+def test_traefik_image_negotiates_docker_api_version() -> None:
+    """Docker Engine 29+ exige API >= 1.40; Traefik só negocia a partir da v3.6.1."""
+    for compose in (COMPOSE, DEV_COMPOSE):
+        services = yaml.safe_load(compose.read_text(encoding="utf-8"))["services"]
+        image = str(services["traefik"]["image"]).split("@", 1)[0]
+        match = re.fullmatch(r"traefik:v(\d+)\.(\d+)\.(\d+)", image)
+        assert match, image
+        version = tuple(int(part) for part in match.groups())
+        assert version >= (3, 6, 1), (compose.name, image)
+
+
 def test_deploy_rejects_missing_or_latest_image_tag(tmp_path: Path) -> None:
     env_file = tmp_path / ".env"
     env_file.write_text("APP_ENV=production\n", encoding="utf-8")

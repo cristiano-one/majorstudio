@@ -33,7 +33,7 @@ name: major-dev
 
 services:
   traefik:
-    image: traefik:v3.3
+    image: traefik:v3.8.0
     restart: unless-stopped
     command:
       - --global.checknewversion=false
