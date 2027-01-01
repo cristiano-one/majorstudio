@@ -293,6 +293,9 @@ def test_ci_actions_pinned_to_full_sha_and_toolchains_exact() -> None:
     assert "UV_VERSION=\"0.13.13\"" in text
     assert "282acd989aab172885143c209d8ecf3b5cce1d38a8756f243567853039f26dde" in text
     assert "sha256sum -c -" in text
+    # `uv --version` inclui metadados (commit/data/arch); comparar só o prefixo.
+    assert '[ "$installed" = "uv $UV_VERSION" ]' not in text
+    assert 'case "$installed" in' in text
     for job, expected in (("test-web", "9.15.9"), ("test-mobile", "12.28.0")):
         steps = data["jobs"][job]["steps"]
         pnpm_steps = [s for s in steps if str(s.get("uses", "")).startswith("pnpm/action-setup@")]

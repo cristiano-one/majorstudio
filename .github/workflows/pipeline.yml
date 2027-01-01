@@ -276,7 +276,10 @@ jobs:
           printf '%s  %s\n' "$UV_WHEEL_SHA256" "$tmp_dir/$UV_WHEEL" | sha256sum -c -
           python -m pip install --no-deps --disable-pip-version-check "$tmp_dir/$UV_WHEEL"
           installed="$(uv --version)"
-          [ "$installed" = "uv $UV_VERSION" ] || { echo "uv inesperado: $installed" >&2; exit 1; }
+          case "$installed" in
+            "uv $UV_VERSION"|"uv $UV_VERSION "*) ;;
+            *) echo "uv inesperado: $installed" >&2; exit 1 ;;
+          esac
 
       - name: Instalar dependências da API (lockfile congelado)
         working-directory: services/api
