@@ -218,6 +218,8 @@ def test_traefik_static_config_uses_env_vars_so_acme_resolvers_exist() -> None:
         "TRAEFIK_CERTIFICATESRESOLVERS_LE_ACME_HTTPCHALLENGE_ENTRYPOINT",
     ):
         assert key in env, key
+    # healthcheck `traefik healthcheck --ping` consulta o ping na porta padrão 8080
+    assert env["TRAEFIK_ENTRYPOINTS_TRAEFIK_ADDRESS"] == ":8080"
 
     overlay = yaml.safe_load(TLS_OVERLAY.read_text(encoding="utf-8"))
     overlay_env = overlay["services"]["traefik"]["environment"]
