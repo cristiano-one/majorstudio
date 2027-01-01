@@ -37,7 +37,7 @@ feature/* ──PR──> develop ──PR──> main
 | Dockerfile da API | `services/api/Dockerfile` (contexto `./services/api`) |
 | Dockerfile do Web | `apps/web/Dockerfile` (contexto: raiz do monorepo) |
 | Overlay TLS wildcard (Cloudflare) | `infra/compose/docker-compose.tls-dns.yml` |
-| Config estática do Traefik | `infra/traefik/traefik.yml` |
+| Config estática do Traefik | Variáveis `TRAEFIK_*` no `infra/compose/docker-compose.prod.yml` (não usar arquivo estático junto) |
 | Middlewares do Traefik | `infra/traefik/dynamic.yml` |
 | Rotas locais de dev | `infra/traefik/dynamic-dev.yml` |
 | Bootstrap do servidor | `infra/scripts/bootstrap-server.sh` |
@@ -608,6 +608,7 @@ docker compose --env-file .env -f infra/compose/docker-compose.prod.yml config -
 | :--- | :--- |
 | Certificado não emitido | DNS aponta para o servidor? Portas 80/443 abertas? Logs do Traefik. |
 | Traefik não descobre containers / `client version 1.24 is too old. Minimum supported API version is 1.40` | Docker Engine 29+ exige API >= 1.40; Traefik precisa ser >= v3.6.1 (o compose já fixa v3.8.0). Recrie o serviço: `docker compose ... up -d --force-recreate traefik`. |
+| `Router uses a nonexistent certificate resolver certificateResolver=le` | Config estática do Traefik está sendo lida de arquivo (`traefik.yml`), o que faz o Traefik ignorar todas as env vars `TRAEFIK_*` (incluindo `le`/`ledns`). Remova o mount do `traefik.yml` e recrie o Traefik; a config estática agora fica só nas env vars do compose. |
 | `502 Bad Gateway` | Container `api`/`web` saudável? Rota/label correta? |
 | `permission denied` no Docker | Usuário precisa reconectar após entrar no grupo `docker`. |
 | Wildcard TLS falhando | Overlay aplicado? `CF_DNS_API_TOKEN` válido? |

@@ -99,7 +99,7 @@ nmap -Pn -p- <IP_PUBLICO>          # executar de fora da VCN
 
 - [ ] TLS Let's Encrypt ativo nos hosts `app`, `api`, `storage` (e wildcard
       `*.dominio` se usar subdomínio por clínica); HTTP 80 redireciona para
-      HTTPS 443; `minVersion: VersionTLS12` no `traefik.yml`.
+      HTTPS 443; `minVersion: VersionTLS12` via `TRAEFIK_TLS_OPTIONS_DEFAULT_MINVERSION` no compose (config estática só por env vars).
 - [ ] Headers de segurança aplicados a todos os routers (HSTS com preload,
       `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, Referrer
       Policy, Permissions Policy, remoção de `Server`/`X-Powered-By`).

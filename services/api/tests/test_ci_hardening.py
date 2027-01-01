@@ -15,6 +15,7 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 PIPELINE = REPO_ROOT / ".github" / "workflows" / "pipeline.yml"
 COMPOSE = REPO_ROOT / "infra" / "compose" / "docker-compose.prod.yml"
 DEV_COMPOSE = REPO_ROOT / "infra" / "compose" / "docker-compose.dev.yml"
+TLS_OVERLAY = REPO_ROOT / "infra" / "compose" / "docker-compose.tls-dns.yml"
 ENV_EXAMPLE = REPO_ROOT / "infra" / ".env.prod.example"
 DEV_ENV_EXAMPLE = REPO_ROOT / ".env.example"
 BOOTSTRAP = REPO_ROOT / "infra" / "scripts" / "bootstrap-server.sh"
@@ -195,6 +196,37 @@ def test_production_images_require_immutable_tag_and_digests() -> None:
             if image in stage_names:
                 continue
             assert "@sha256:" in image, (dockerfile, image)
+
+
+def test_traefik_static_config_uses_env_vars_so_acme_resolvers_exist() -> None:
+    """Traefik ignora env vars se houver arquivo estático; `le`/`ledns` devem existir."""
+    data = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
+    traefik = data["services"]["traefik"]
+    volumes = [str(item) for item in traefik.get("volumes", [])]
+    assert not any("traefik.yml" in item for item in volumes), volumes
+
+    env = traefik["environment"]
+    for key in (
+        "TRAEFIK_ENTRYPOINTS_WEB_ADDRESS",
+        "TRAEFIK_ENTRYPOINTS_WEBSECURE_ADDRESS",
+        "TRAEFIK_PROVIDERS_DOCKER_EXPOSEDBYDEFAULT",
+        "TRAEFIK_PROVIDERS_FILE_FILENAME",
+        "TRAEFIK_TLS_OPTIONS_DEFAULT_MINVERSION",
+        "TRAEFIK_CERTIFICATESRESOLVERS_LE_ACME_EMAIL",
+        "TRAEFIK_CERTIFICATESRESOLVERS_LE_ACME_STORAGE",
+        "TRAEFIK_CERTIFICATESRESOLVERS_LE_ACME_HTTPCHALLENGE",
+        "TRAEFIK_CERTIFICATESRESOLVERS_LE_ACME_HTTPCHALLENGE_ENTRYPOINT",
+    ):
+        assert key in env, key
+
+    overlay = yaml.safe_load(TLS_OVERLAY.read_text(encoding="utf-8"))
+    overlay_env = overlay["services"]["traefik"]["environment"]
+    for key in (
+        "CF_DNS_API_TOKEN",
+        "TRAEFIK_CERTIFICATESRESOLVERS_LEDNS_ACME_EMAIL",
+        "TRAEFIK_CERTIFICATESRESOLVERS_LEDNS_ACME_DNSCHALLENGE_PROVIDER",
+    ):
+        assert key in overlay_env, key
 
 
 def test_traefik_image_negotiates_docker_api_version() -> None:
