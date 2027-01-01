@@ -4,7 +4,13 @@
   },
   "build": {
     "preview": {
-      "distribution": "internal"
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://api.hml-dev.majorstudio.com.br"
+      }
     },
     "production": {
       "autoIncrement": true

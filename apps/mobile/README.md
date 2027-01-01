@@ -97,6 +97,10 @@ npx eas-cli build --profile production --platform android
 npx eas-cli build --profile production --platform ios
 ```
 
+> O perfil `preview` já gera APK Android apontando para a API de homologação
+> (`https://api.hml-dev.majorstudio.com.br`). Para produção, configure
+> `EXPO_PUBLIC_API_URL` do perfil `production` com o domínio de produção.
+
 - **Android:** o build `preview` gera APK de distribuição interna; para clientes
   em geral publique na Play Store ou hospede o APK na landing do próprio
   servidor (download direto).
